@@ -183,7 +183,7 @@ function firstOfEachRelease() {
     const name = String(r.fileName || '')
       .toLowerCase()
       .replace(/\.(mkv|mp4|avi|torrent)$/, '')
-      .replace(/\[[^\]]*\]/g, '') // site tags: [Example.Site], and the ones Jackett adds
+      .replace(/\[[^[\]]*\]/g, '') // site tags: [Example.Site], and the ones Jackett adds
       .replace(/[^a-z0-9]/g, '');
     const size = Number(r.fileSize) || 0;
     const sizes = seen.get(name) || [];
@@ -318,7 +318,7 @@ async function ownPaths(torrent, readFiles) {
  */
 function releaseKey(name) {
   const text = name.toLowerCase();
-  return text.replace(/\[[^\]]*\]/g, '').replace(/[^\p{L}\p{N}]/gu, '') || text;
+  return text.replace(/\[[^[\]]*\]/g, '').replace(/[^\p{L}\p{N}]/gu, '') || text;
 }
 
 /** @typedef {{ tmdbId: number, from: number, to: number }} Seasons */

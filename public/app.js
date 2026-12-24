@@ -2240,7 +2240,7 @@ createApp({
     }
     // The same release listed by another site: "Show.S01.1080p-NPMS [SomeSite]" and
     // "Show S01 1080p NPMS [Torrent Downloads]" are one release.
-    const releaseKey = (name) => String(name || '').toLowerCase().replace(/\[[^\]]*\]/g, '').replace(/[^a-z0-9]/g, '');
+    const releaseKey = (name) => String(name || '').toLowerCase().replace(/\[[^[\]]*\]/g, '').replace(/[^a-z0-9]/g, '');
     function sameReleaseElsewhere(result, tried) {
       const key = releaseKey(result.fileName);
       return sources.results.find(r => r !== result && !tried.has(r.fileUrl) && !r.added && releaseKey(r.fileName) === key);
