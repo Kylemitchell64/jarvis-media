@@ -1,0 +1,36 @@
+node_modules/
+.env
+# One install's settings and secrets (Setup.cmd); jarvis-config.example.json is the template
+jarvis-config.json
+*.ini
+*.ini.bak-*
+*.log
+*.log.1
+*.bak
+config.local.js
+# This install's own stack choice (scripts\configure-stack.ps1); stack.example.json is the default in git
+stack.json
+ntfy-topic.txt
+
+# This install's own search sources (docs/SOURCES.md) and notes about one PC
+search-sources/
+HANDOFF.md
+
+# Runtime state
+data/
+cache/
+logs/
+
+# The TV app is built by CI and fetched by scripts/get-tv-app.ps1
+tv/*.apk
+tv/jarvis-tv.version
+
+# Copies update.ps1 takes before each deploy
+backups/
+browser-screenshots/
+
+# The tray app's build output (desktop/build.ps1); the exe is not committed
+desktop/out/
+
+# Which commit a copy without git runs (src/routes/setup.js)
+/COMMIT

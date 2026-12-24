@@ -1,0 +1,62 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Address baked in as the default; it can be changed on the TV at any time.
+// Override at build time with:  gradle assembleDebug -PserverUrl=http://10.0.0.5:8090
+def serverUrl = project.findProperty('serverUrl') ?: 'http://192.168.1.50:8090'
+// CI passes a rising versionCode and a fixed signing key (from repository
+// secrets), so each new build installs over the old one on the TV.
+def buildVersion = (project.findProperty('versionCode') ?: '1') as Integer
+def keystoreFile = project.findProperty('jarvisKeystore') ? file(project.findProperty('jarvisKeystore')) : null
+
+android {
+    namespace = 'media.jarvis.tv'
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = 'media.jarvis.tv'
+        minSdk = 23
+        targetSdk = 34
+        versionCode = buildVersion
+        versionName = "1.${buildVersion}"
+        buildConfigField 'String', 'DEFAULT_SERVER_URL', "\"${serverUrl}\""
+    }
+
+    signingConfigs {
+        if (keystoreFile != null && keystoreFile.exists()) {
+            jarvis {
+                storeFile = keystoreFile
+                storeType = 'pkcs12'
+                storePassword = project.findProperty('jarvisKeystorePassword')
+                keyAlias = project.findProperty('jarvisKeyAlias') ?: 'jarvis-tv'
+                keyPassword = project.findProperty('jarvisKeystorePassword')
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            if (keystoreFile != null && keystoreFile.exists()) signingConfig = signingConfigs.jarvis
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError = true
+        // A TV-only shell: these phone/Play Store checks do not apply to a sideloaded app.
+        disable 'MissingApplicationIcon', 'IconMissingDensityFolder', 'IconLocation', 'IconDensities', 'OldTargetApi', 'ExpiredTargetSdkVersion', 'SourceLockedOrientationActivity', 'DiscouragedApi'
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}

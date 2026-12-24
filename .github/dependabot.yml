@@ -1,0 +1,40 @@
+# Dependency update pull requests. Dependabot is GitHub's own bot: it costs
+# nothing, and nothing merges without a review. Grouped so one week of minor
+# and patch updates arrives as a single PR.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: saturday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      runtime:
+        dependency-type: production
+        update-types: [minor, patch]
+      tooling:
+        dependency-type: development
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: saturday
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ['*']
+
+  - package-ecosystem: gradle
+    directory: /android-tv
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: build
+      include: scope

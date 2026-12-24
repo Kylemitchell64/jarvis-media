@@ -1,0 +1,29 @@
+.live-now { position: relative; display: flex; gap: 20px; align-items: center; padding: 20px; border-radius: 16px; background: rgb(var(--fg-rgb) / 0.06); }
+.live-now img, .live-next img { flex: none; border-radius: 10px; object-fit: cover; background: rgb(var(--fg-rgb) / 0.08); }
+.live-now img { width: 120px; aspect-ratio: 2 / 3; }
+.live-now h2 { margin: 6px 0 2px; font-size: 24px; }
+.live-tag { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.live-tag::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #ef4444; }
+.live-bar { height: 4px; margin: 14px 0; border-radius: 2px; background: rgb(var(--fg-rgb) / 0.15); overflow: hidden; }
+.live-bar span { display: block; height: 100%; background: var(--primary); transition: width 1s linear; }
+.live-body { flex: 1; min-width: 0; }
+.live-next { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.live-next li { display: flex; align-items: center; gap: 14px; }
+.live-next img { width: 44px; height: 66px; }
+.live-next time { width: 76px; flex: none; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.live-sub { color: var(--text-muted); font-size: 14px; }
+.live-screen { position: fixed; inset: 0; z-index: 400; background: #000; color: #fff; }
+.live-screen video { width: 100%; height: 100%; object-fit: contain; }
+.live-over { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 12px; padding: 16px max(16px, env(safe-area-inset-left)); transition: opacity 0.3s; }
+.live-over.top { top: 0; padding-top: max(16px, env(safe-area-inset-top)); background: linear-gradient(rgb(0 0 0 / 0.75), transparent); }
+.live-over .live-sub { color: rgb(255 255 255 / 0.75); }
+.live-screen.quiet .live-over { opacity: 0; }
+.live-screen.quiet { cursor: none; }
+.live-note { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; pointer-events: none; }
+.live-note button { pointer-events: auto; }
+@media (max-width: 480px) { .live-now { padding: 14px; gap: 14px; } .live-now img { width: 84px; } .live-now h2 { font-size: 19px; } }
+@media (prefers-reduced-motion: reduce) { .live-bar span, .live-over { transition: none; } }
+.live-heading { margin: 28px 0 0; font-size: 18px; }
+.live-ads { position: absolute; inset: 0; display: grid; place-content: center; background: linear-gradient(135deg, #1d3557, #7b2cbf); font-size: clamp(24px, 6vw, 56px); font-weight: 700; text-align: center; }
+.live-ads video { position: absolute; inset: 0; background: #000; }
+.live-ads video.done { visibility: hidden; }

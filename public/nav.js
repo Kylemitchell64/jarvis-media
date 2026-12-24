@@ -1,0 +1,179 @@
+/**
+ * Remote-control and keyboard navigation.
+ *
+ * Arrow keys move focus to the nearest focusable element in that direction
+ * (spatial navigation), Enter or Space activates it. This is what makes the site usable
+ * with a TV remote's D-pad; it also works with a keyboard on a computer.
+ *
+ * Exposes window.JarvisNav:
+ *   isTV          true on a TV (the Jarvis TV app, a TV browser, or ?tv=1)
+ *   focusFirst()  focus the first sensible element in the current layer
+ *   motion        'auto' when the person asks for reduced motion, else 'smooth'
+ *   back          set by app.js; called by the TV app when Back is pressed
+ */
+(function () {
+  // The skip link is for Tab only: arrow keys and the TV should not land on it.
+  const FOCUSABLE = 'button, [tabindex="0"], input, select, a[href]:not(.skip-link)';
+  const TV_AGENT = /JarvisTV|Android TV|GoogleTV|Google TV|CrKey|BRAVIA|AFT[A-Z]|SMART-TV|Tizen|Web0S/i;
+  /** Items whose top edges are within this many pixels count as one row. */
+  const ROW_TOLERANCE = 40;
+  const motion = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+
+  const params = new URLSearchParams(location.search);
+  let tvFlag;
+  try {
+    if (params.has('tv')) sessionStorage.setItem('jarvis-tv', params.get('tv') === '0' ? '0' : '1');
+    tvFlag = sessionStorage.getItem('jarvis-tv') === '1';
+  } catch {
+    tvFlag = params.get('tv') === '1'; // storage blocked: fall back to the URL alone
+  }
+  const isTV = tvFlag || TV_AGENT.test(navigator.userAgent);
+  if (isTV) document.documentElement.classList.add('tv');
+
+  /** The topmost open layer (sheet or dialog), or the whole page. */
+  function scope() {
+    let top = null;
+    for (const layer of document.querySelectorAll('[data-layer]')) {
+      if (!top || Number(layer.dataset.layer) >= Number(top.dataset.layer)) top = layer;
+    }
+    return top || document.body;
+  }
+
+  function candidates() {
+    return [...scope().querySelectorAll(FOCUSABLE)].filter((el) => {
+      if (el.disabled || el.getAttribute('aria-hidden') === 'true') return false;
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+    });
+  }
+
+  function focus(el) {
+    el.focus({ preventScroll: true });
+    if (!el.closest('.header, .tabbar')) {
+      el.scrollIntoView({ block: 'center', inline: 'center', behavior: motion });
+    }
+  }
+
+  function focusFirst() {
+    const all = candidates();
+    const preferred = scope().querySelector('[data-autofocus]');
+    // Prefer real content over the header and over a sheet's close button. A text box is
+    // only focused when marked: focusing one opens the on-screen keyboard on a phone.
+    const inContent = all.find((el) => !el.closest('.header, .tabbar') && !el.classList.contains('detail-close') && !el.matches('input, select, textarea'));
+    const target = (preferred && all.includes(preferred) && preferred) || inContent || all[0];
+    // On a phone, focusing a sheet must not scroll the page under it.
+    if (target && isTV) focus(target);
+    else if (target) target.focus({ preventScroll: true });
+  }
+
+  // Where focus was last, and what it was inside. A button that disables itself
+  // or a row that is removed drops focus to the page without a word.
+  let trail = [];
+  document.addEventListener('focusin', (event) => {
+    trail = [];
+    for (let el = event.target; el && el !== document.body; el = el.parentElement) trail.push(el);
+  });
+
+  /** The place focus was lost from: the element itself, or what is left around it. */
+  function lostPlace() {
+    const el = trail.find((n) => n.isConnected);
+    if (!el || !scope().contains(el) || el.querySelector('.header')) return null;
+    return el.getBoundingClientRect().height > 0 ? el : null;
+  }
+
+  /**
+   * @param {'up' | 'down' | 'left' | 'right'} direction
+   * @returns {boolean} whether focus moved
+   */
+  function move(direction) {
+    const all = candidates();
+    let current = document.activeElement;
+    if (!current || current === document.body || !all.includes(current)) {
+      current = lostPlace();
+      const inside = current !== trail[0] && all.find((el) => current?.contains(el));
+      if (inside) focus(inside);
+      else if (!current) focusFirst();
+      if (inside || !current) return true;
+    }
+    const from = current.getBoundingClientRect();
+    const horizontal = direction === 'left' || direction === 'right';
+    const sign = direction === 'right' || direction === 'down' ? 1 : -1;
+    const fromCenter = { x: from.left + from.width / 2, y: from.top + from.height / 2 };
+
+    if (!horizontal) {
+      // Up/down go to the nearest row first, then to the item in it closest
+      // to where focus is. Scoring every item at once used to skip a short row
+      // (My List with one poster at the far left) for a fuller row below it.
+      const ahead = all.filter((el) => {
+        if (el === current) return false;
+        const r = el.getBoundingClientRect();
+        return (r.top + r.height / 2 - fromCenter.y) * sign > 1;
+      });
+      if (!ahead.length) return false;
+      const gap = (/** @type {DOMRect} */ r) => Math.max(0, sign > 0 ? r.top - from.bottom : from.top - r.bottom);
+      const nearest = Math.min(...ahead.map((el) => gap(el.getBoundingClientRect())));
+      let pick = null;
+      let pickDistance = Infinity;
+      for (const el of ahead) {
+        const r = el.getBoundingClientRect();
+        if (gap(r) > nearest + ROW_TOLERANCE) continue;
+        const distance = Math.abs(r.left + r.width / 2 - fromCenter.x);
+        if (distance < pickDistance) {
+          pickDistance = distance;
+          pick = el;
+        }
+      }
+      if (!pick) return false;
+      focus(pick);
+      return true;
+    }
+
+    // Left/right: the nearest item in the same row; never jump to another row.
+    let best = null;
+    let bestDistance = Infinity;
+    for (const el of all) {
+      if (el === current) continue;
+      const rect = el.getBoundingClientRect();
+      const distance = (rect.left + rect.width / 2 - fromCenter.x) * sign;
+      if (distance <= 1) continue; // not in that direction
+      if (!(rect.top < from.bottom && rect.bottom > from.top)) continue; // another row
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = el;
+      }
+    }
+    if (!best) return false;
+    focus(best);
+    return true;
+  }
+
+  const ARROWS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+
+  document.addEventListener('keydown', (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const el = document.activeElement;
+    const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
+    const direction = ARROWS[event.key];
+
+    if (direction) {
+      // In a text box, left and right move the caret; a select keeps up and down.
+      if (typing && (direction === 'left' || direction === 'right')) return;
+      if (el && el.tagName === 'SELECT' && (direction === 'up' || direction === 'down')) return;
+      if (move(direction)) event.preventDefault();
+      return;
+    }
+
+    // Cards and rows are divs with role="button": Space and Enter open them as they would a button.
+    if ((event.key === 'Enter' || event.key === ' ') && el && el.matches('[role="button"][tabindex="0"]')) {
+      event.preventDefault();
+      el.click();
+      return;
+    }
+
+    if ((event.key === 'Escape' || event.key === 'GoBack' || event.key === 'BrowserBack') && window.JarvisNav.back) {
+      if (window.JarvisNav.back()) event.preventDefault();
+    }
+  });
+
+  window.JarvisNav = { isTV, focusFirst, move, motion, back: null };
+})();

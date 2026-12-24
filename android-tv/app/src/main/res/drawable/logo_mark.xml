@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Same mark as public/icon.svg, in solid colours: vector gradients need Android 7 and minSdk is 23. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp" android:height="96dp" android:viewportWidth="96" android:viewportHeight="96">
+    <path android:fillColor="#15133A" android:pathData="M24,4h48a20,20 0 0 1 20,20v48a20,20 0 0 1 -20,20h-48a20,20 0 0 1 -20,-20v-48a20,20 0 0 1 20,-20z" />
+    <path android:strokeColor="#A78BFA" android:strokeWidth="5" android:strokeLineCap="round"
+        android:pathData="M73.37,38.77A27,27 0 1 1 57.15,22.6" />
+    <path android:fillColor="#FFFFFF" android:strokeColor="#FFFFFF" android:strokeWidth="3" android:strokeLineJoin="round"
+        android:pathData="M42,35.5L61,48L42,60.5z" />
+</vector>

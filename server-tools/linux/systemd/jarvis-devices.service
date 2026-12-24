@@ -1,0 +1,8 @@
+[Unit]
+Description=Mount the media of every paired device, and drop the ones that were removed
+After=jarvis-media.service
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/opt/jarvis-tools/jarvis-devices.py
+TimeoutStartSec=5min

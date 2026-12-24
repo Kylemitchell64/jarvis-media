@@ -1,0 +1,18 @@
+[Unit]
+Description=FlareSolverr (127.0.0.1:8191)
+After=jarvis-warp.service
+[Service]
+User=jarvis-search
+WorkingDirectory=/opt/jarvis-tools/flaresolverr
+Environment=HOME=/var/lib/jarvis-search HOST=127.0.0.1 PORT=8191 LOG_LEVEL=info LANG=C.UTF-8
+ExecStart=/opt/jarvis-tools/flaresolverr/flaresolverr
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+Restart=always
+RestartSec=5
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1/32 ::1/128
+[Install]
+WantedBy=multi-user.target

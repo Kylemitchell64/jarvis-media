@@ -1,0 +1,10 @@
+#!/bin/bash
+# qBittorrent's search runs one site per processor core and leaves stuck helpers behind.
+# This runs ten sites at once and ends the whole group when the search ends, or after a time limit.
+limit=${SEARCH_LIMIT:-150}
+timeout --kill-after=3 "$limit" /usr/bin/python3 -X cpu_count=10 "$@" &
+p=$!
+trap 'kill -TERM $p 2>/dev/null' TERM INT HUP
+wait $p; code=$?
+while kill -0 $p 2>/dev/null; do wait $p; code=$?; done
+exit $code

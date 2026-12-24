@@ -1,0 +1,19 @@
+[Unit]
+Description=Jarvis Media (127.0.0.1:8090)
+After=network-online.target plexmediaserver.service jarvis-qbittorrent.service
+Wants=network-online.target
+[Service]
+User=jarvis
+SupplementaryGroups=media qbittorrent
+UMask=0002
+WorkingDirectory=/var/lib/jarvis/app
+Environment=NODE_ENV=production QBT_NOVA_DIR=/var/lib/qbittorrent/qBittorrent/data/nova3 AUDIO_CHECK_DIR=/srv/media/incomplete/audio-check
+ExecStart=/usr/bin/node server.js
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

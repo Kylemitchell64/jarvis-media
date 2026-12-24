@@ -1,0 +1,17 @@
+[Unit]
+Description=The shared media of the paired device %i, read-only, at /mnt/jarvis/%i
+After=tailscaled.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+[Service]
+Type=notify
+ExecStartPre=-/usr/bin/fusermount3 -uz /mnt/jarvis/%i
+ExecStartPre=/usr/bin/mkdir -p /mnt/jarvis/%i
+ExecStart=/usr/bin/rclone mount device: /mnt/jarvis/%i --config /run/jarvis-devices/%i.conf --read-only --allow-other --umask 022 --dir-cache-time 8760h --attr-timeout 1s --vfs-cache-mode off --vfs-read-chunk-size 8M --vfs-read-chunk-size-limit 64M --buffer-size 8M --contimeout 10s --timeout 30s --low-level-retries 2 --log-level NOTICE
+ExecStop=/usr/bin/fusermount3 -uz /mnt/jarvis/%i
+ExecStopPost=-/usr/bin/rmdir /mnt/jarvis/%i
+Restart=on-failure
+RestartSec=30
+# The tailnet, and this computer's own resolver to find it.
+IPAddressDeny=any
+IPAddressAllow=100.64.0.0/10 fd7a:115c:a1e0::/48 127.0.0.53/32

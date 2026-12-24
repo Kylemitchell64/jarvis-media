@@ -1,0 +1,112 @@
+name: Setup test (clean Windows)
+
+# Runs Setup.cmd's installer on a fresh Windows machine, the way a new user
+# would after "Code > Download ZIP": no .git folder, no Node or Python. Plex
+# sign-in can't be automated, so Plex is installed and started but has no
+# libraries. Runs on pull requests that touch the installer, and by hand from
+# the Actions tab (gh workflow run setup-test.yml). Windows runners bill at
+# twice the Linux rate, which is why it is limited to these paths.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'Setup.cmd'
+      - 'scripts/**'
+      - 'server-tools/**'
+      - 'jarvis-config.example.json'
+      - 'stack.example.json'
+      - '.github/setup-test/**'
+      - '.github/workflows/setup-test.yml'
+
+concurrency:
+  group: setup-test-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Make the machine look new (hide Node.js and Python)
+        shell: powershell
+        run: |
+          foreach ($scope in 'Machine', 'User') {
+            $kept = ([Environment]::GetEnvironmentVariable('Path', $scope) -split ';') |
+              Where-Object { $_ -and $_ -notmatch 'nodejs|\\npm|Python|hostedtoolcache\\windows\\node' }
+            [Environment]::SetEnvironmentVariable('Path', ($kept -join ';'), $scope)
+          }
+          if (Test-Path 'C:\Program Files\nodejs') { Rename-Item 'C:\Program Files\nodejs' 'nodejs-hidden' }
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            Install-PackageProvider -Name NuGet -Force | Out-Null
+            Install-Module -Name Microsoft.WinGet.Client -Force -Repository PSGallery | Out-Null
+            Repair-WinGetPackageManager -AllUsers
+          }
+          winget --version
+
+      - name: Unpack like "Download ZIP" and add a test config
+        shell: powershell
+        run: |
+          git archive --format=zip -o "$env:RUNNER_TEMP\jarvis.zip" HEAD
+          Expand-Archive "$env:RUNNER_TEMP\jarvis.zip" "$env:USERPROFILE\Desktop\jarvis-media"
+          $cfg = Get-Content "$env:USERPROFILE\Desktop\jarvis-media\jarvis-config.example.json" -Raw | ConvertFrom-Json
+          $cfg.tmdbApiKey = 'ci-test-key'
+          # A plugin that finds nothing, to test that Setup installs what is in the folder.
+          $sources = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\search-sources"
+          $plugin = "# VERSION: 1.0`nclass citest(object):`n    url = 'https://example.org'`n    name = 'CI test'`n    supported_categories = {'all': '0'}`n    def search(self, what, cat='all'):`n        pass`n"
+          [IO.File]::WriteAllText("$sources\citest.py", $plugin)
+          $cfg.downloads.searchSourcesFolder = "$sources"
+          [IO.File]::WriteAllText("$env:USERPROFILE\Desktop\jarvis-media\jarvis-config.json", ($cfg | ConvertTo-Json -Depth 8))
+
+      - name: Run Setup
+        shell: powershell
+        run: |
+          Set-Location "$env:USERPROFILE\Desktop\jarvis-media"
+          Start-Transcript "$env:RUNNER_TEMP\setup-transcript.txt" | Out-Null
+          & .\scripts\install.ps1 -Unattended
+          $code = $LASTEXITCODE
+          Stop-Transcript | Out-Null
+          exit $code
+
+      # Setup promises it is safe to run again: the second run must find
+      # everything right and leave it alone.
+      - name: Run Setup again (nothing should change)
+        shell: powershell
+        run: |
+          Set-Location "$env:USERPROFILE\Desktop\jarvis-media"
+          $log = "$env:RUNNER_TEMP\setup-again-transcript.txt"
+          Start-Transcript $log | Out-Null
+          & .\scripts\install.ps1 -Unattended
+          $code = $LASTEXITCODE
+          Stop-Transcript | Out-Null
+          if ($code -ne 0) { exit $code }
+          $result = @(Select-String -Path $log -Pattern '^RESULT: ')
+          if ($result.Count -ne 1) { Write-Host "expected one RESULT line, found $($result.Count)"; exit 1 }
+          if ($result[0].Line -notmatch 'no settings changed') { Write-Host 'the second run changed something'; exit 1 }
+          exit 0
+
+      - name: Check the result
+        if: always()
+        shell: powershell
+        run: '& "$env:GITHUB_WORKSPACE\.github\setup-test\verify.ps1"'
+
+      - name: Gather the logs
+        if: always()
+        shell: powershell
+        run: |
+          $out = New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\setup-logs"
+          foreach ($p in "$env:RUNNER_TEMP\setup-transcript.txt", "$env:RUNNER_TEMP\setup-again-transcript.txt", "$env:RUNNER_TEMP\verify.txt", "$env:USERPROFILE\JarvisMedia\logs", "$env:LOCALAPPDATA\qBittorrent\logs") {
+            if (Test-Path $p) { Copy-Item $p $out -Recurse -Force }
+          }
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: setup-logs
+          path: setup-logs
+          if-no-files-found: ignore

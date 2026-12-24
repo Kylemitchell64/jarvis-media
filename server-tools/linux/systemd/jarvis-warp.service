@@ -1,0 +1,16 @@
+[Unit]
+Description=Cloudflare WARP proxy for torrents and searches (127.0.0.1:40000)
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=jarvis-warp
+WorkingDirectory=/var/lib/jarvis-warp
+ExecStart=/opt/jarvis-tools/warp/sing-box run -c /var/lib/jarvis-warp/sing-box.json
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

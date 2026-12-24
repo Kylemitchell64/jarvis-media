@@ -1,0 +1,8 @@
+[Unit]
+Description=Save disk health for Jarvis
+Before=jarvis-media.service
+[Service]
+Type=oneshot
+ExecStart=/opt/jarvis-tools/save-smart.sh
+[Install]
+WantedBy=multi-user.target

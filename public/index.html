@@ -1,0 +1,1315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0a0a">
+  <title>Jarvis Media</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Jarvis">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <!-- Applies the saved theme before first paint, and loads the web font unless performance mode is on. -->
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="app">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <!-- Header -->
+    <header class="header" :class="{ scrolled: scrolled }">
+      <button class="logo" @click="goHome" aria-label="Jarvis Media home">JARVIS <span>MEDIA</span></button>
+      <nav class="nav-links" aria-label="Main">
+        <button class="nav-link" :class="{ active: tab === 'home' }" :aria-current="tab === 'home' ? 'page' : null" @click="setTab('home')">Home</button>
+        <button class="nav-link" :class="{ active: tab === 'library' }" :aria-current="tab === 'library' ? 'page' : null" @click="setTab('library')">Library</button>
+        <button class="nav-link" :class="{ active: tab === 'live' }" :aria-current="tab === 'live' ? 'page' : null" @click="setTab('live')">Live TV</button>
+        <button class="nav-link" :class="{ active: tab === 'mylist' }" :aria-current="tab === 'mylist' ? 'page' : null" @click="setTab('mylist')">My List</button>
+        <button class="nav-link" :class="{ active: tab === 'downloads' }" :aria-current="tab === 'downloads' ? 'page' : null" @click="setTab('downloads')">Downloads</button>
+      </nav>
+      <div class="header-right">
+        <div class="search-box" :class="{ open: searchOpen }">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input
+            ref="searchInput"
+            type="text"
+            placeholder="Titles, people, genres"
+            aria-label="Search titles, people and genres"
+            :inert="!searchOpen || null"
+            v-model="searchQuery"
+            @input="onSearch"
+            @keydown.escape.stop="goBack"
+          >
+        </div>
+        <button class="search-toggle" @click="toggleSearch" aria-label="Search" :aria-expanded="searchOpen ? 'true' : 'false'">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        </button>
+        <button v-if="!isTvApp" class="icon-btn" @click="openConnect" aria-label="Connect apps">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+        </button>
+        <button v-if="can.manage" class="icon-btn" @click="openSettings" aria-label="Settings">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+        </button>
+        <button class="icon-btn" @click="openAppearance" aria-label="Appearance">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.56-2.5 5.56-5.55C21.96 6.01 17.46 2 12 2z"/></svg>
+        </button>
+        <button class="icon-btn notif-bell" @click="openNotifications"
+          :aria-label="notif.unread ? notif.unread + ' unread notifications' : 'Notifications'">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          <span class="notif-badge" v-if="notif.unread">{{ notif.unread > 9 ? '9+' : notif.unread }}</span>
+        </button>
+        <div class="status-pill" v-if="can.download">
+          <span class="dot" :class="qbt.connected ? 'on' : 'off'"></span>
+          <span class="status-text">{{ qbt.connected ? 'qBt ' + qbt.version : 'Offline' }}</span>
+        </div>
+        <div class="status-pill" v-if="can.download && vpn.state !== 'unconfigured'" :title="vpn.state === 'on' ? 'Torrents and searches go through Cloudflare WARP' : 'WARP tunnel is down: downloads and searches are paused until it is back'">
+          <span class="dot" :class="vpn.state === 'on' ? 'on' : vpn.state === 'off' ? 'off' : ''"></span>
+          <span class="status-text">{{ vpn.state === 'on' ? 'VPN' : vpn.state === 'off' ? 'VPN off' : 'VPN…' }}</span>
+        </div>
+      </div>
+    </header>
+
+    <main id="content" tabindex="-1">
+    <div class="notice" v-if="notice && tab === 'home' && !detail && !offline" role="status">{{ notice }}</div>
+    <div class="offline" v-if="offline" role="status">Can't reach the Jarvis server. Check that Tailscale is on. Retrying…</div>
+
+    <!-- Home Tab -->
+    <div v-if="tab === 'home' || searchQuery">
+
+      <!-- Hero -->
+      <!-- Rotates through heroPool (app.js). It stands still while the pointer or focus is in it. -->
+      <section class="hero" v-if="hero && !searchQuery" @pointerenter="heroHold = true" @pointerleave="heroHold = false" @focusin="heroHold = true" @focusout="heroHold = false">
+        <transition name="hero-fade">
+          <div class="hero-bg" :key="hero.id" :style="{ backgroundImage: 'url(' + backdrop(hero.backdrop_path) + ')' }"></div>
+        </transition>
+        <div class="hero-content">
+          <!-- The dots stay outside the keyed part, so the one pressed keeps its focus. -->
+          <div class="hero-text" :key="hero.id">
+            <h1 class="hero-title">{{ hero.title || hero.name }}</h1>
+            <div class="hero-meta">
+              <span class="hero-rating" v-if="hero.vote_average > 0">{{ Math.round(hero.vote_average * 10) }}% Match</span>
+              <span>{{ (hero.release_date || hero.first_air_date || '').slice(0,4) }}</span>
+              <span>{{ hero.media_type === 'tv' ? 'TV Series' : 'Movie' }}</span>
+            </div>
+            <p class="hero-overview">{{ hero.overview }}</p>
+            <div class="hero-actions">
+              <button class="btn btn-white" @click="openDetail(hero)">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg>
+                More Info
+              </button>
+              <button class="btn btn-gray" @click="openDetail(hero)">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+                Details
+              </button>
+            </div>
+          </div>
+          <div class="hero-dots" v-if="heroPool.length > 1">
+            <button v-for="(h, i) in heroPool" :key="h.id" class="hero-dot" :aria-label="'Show ' + h.title" :aria-current="i === heroIndex % heroPool.length ? 'true' : null" @click="heroGo(i)"></button>
+          </div>
+        </div>
+      </section>
+      <!-- While the first trending titles load: the hero's shape, with no picture -->
+      <section class="hero" v-else-if="heroLoading && !searchQuery">
+        <div class="hero-content sk-hero">
+          <div aria-hidden="true"><div class="sk sk-h1"></div><div class="sk sk-line"></div><div class="sk sk-line short"></div></div>
+          <span class="sk-sr" role="status">Loading the home screen…</span>
+        </div>
+      </section>
+
+      <div class="content" :class="{ 'content-no-hero': searchQuery || (!hero && !heroLoading) }">
+        <!-- Home could not load: say so and offer another try -->
+        <div class="empty state" v-if="homeFailed && !searchQuery" role="status">
+          <svg class="state-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 8v5 M12 16v.01"/></svg>
+          <div class="state-title">Home didn't load</div>
+          <p class="state-text">The listings did not answer. Try again in a minute.</p>
+          <button class="btn btn-accent btn-sm" @click="loadHome">Try again</button>
+        </div>
+        <!-- Search: what is already in Plex first -->
+        <div v-if="searchQuery && libraryMatches.length" class="row-section">
+          <div class="row-header">
+            <h2 class="row-title">In your library</h2>
+            <button v-if="!searchResults.length" class="btn btn-ghost btn-sm" @click="goBack">Clear</button>
+          </div>
+          <div class="row-scroll">
+            <template v-for="m in libraryMatches" :key="'lm' + m.item.key">
+              <div v-if="m" class="card card-plex" tabindex="0" role="button" @click="openLibItem(m.item, m.kind)">
+                <img v-if="m.item.thumb" class="card-img" :src="libThumb(m.item)" :alt="m.item.title" loading="lazy">
+                <div v-else class="card-img lib-poster-blank">{{ m.item.title }}</div>
+                <div class="card-caption"><strong>{{ m.item.title }}</strong><span>{{ m.kind === 'movie' ? (m.item.year || 'Movie') : 'TV show' }}</span></div>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- Search Results -->
+        <div v-if="searchQuery && searchResults.length" class="row-section">
+          <div class="row-header">
+            <h2 class="row-title">Results for "{{ searchQuery }}"</h2>
+            <button class="btn btn-ghost btn-sm" @click="goBack">Clear</button>
+          </div>
+          <div class="search-grid">
+            <template v-for="item in searchResults" :key="item.id">
+              <div class="card" tabindex="0" role="button" v-if="item.poster_path" @click="openDetail(item)">
+                <img class="card-img" :src="poster(item.poster_path)" :alt="item.title || item.name" loading="lazy">
+                <span v-if="ownedLabel(item, item.media_type)" class="card-owned">{{ ownedLabel(item, item.media_type) }}</span>
+              </div>
+            </template>
+          </div>
+        </div>
+        <div v-if="searchQuery && !searchResults.length && !(libraryMatches.length && searchState === 'done')" class="row-section">
+          <div class="empty" role="status" v-if="searchState === 'searching' || searchState === ''">Searching…</div>
+          <div class="empty state" role="status" v-else-if="searchState === 'done'">
+            <svg class="state-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3z M3 13h5l1 2h6l1-2h5"/></svg>
+            <div class="state-title">No results</div>
+            <p class="state-text">Nothing matched "{{ searchQuery }}". Try another title, person or genre.</p>
+          </div>
+          <div class="empty state" role="status" v-else>
+            <svg class="state-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 8v5 M12 16v.01"/></svg>
+            <div class="state-title">Search didn't work</div>
+            <p class="state-text">The listings did not answer. Try again in a minute.</p>
+            <button class="btn btn-accent btn-sm" @click="onSearch">Try again</button>
+          </div>
+        </div>
+
+        <div v-if="!searchQuery && can.manage && nowPlaying.length" class="row-section">
+          <div class="row-header"><h2 class="row-title">Now playing</h2></div>
+          <div class="row-scroll">
+            <template v-for="(p, i) in nowPlaying" :key="'np' + i">
+              <div v-if="p" class="card card-plex card-static" :title="playingNote(p)">
+                <img v-if="p.thumb" class="card-img" :src="plexThumb(p.thumb)" :alt="p.title" loading="lazy">
+                <div class="card-caption"><strong>{{ p.title }}</strong><span>{{ p.subtitle }}</span><span>{{ playingNote(p) }}</span></div>
+                <div class="card-progress" v-if="p.progress"><div :style="{ width: (p.progress * 100) + '%' }"></div></div>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- From your Plex library -->
+        <div v-if="!searchQuery && plexHome.continueWatching.length" class="row-section">
+          <div class="row-header"><h2 class="row-title">Continue Watching</h2></div>
+          <div class="row-scroll">
+            <template v-for="c in plexHome.continueWatching" :key="'cw' + c.key">
+              <div v-if="c" class="card card-plex" tabindex="0" role="button" @click="openHomeCard(c)">
+                <img v-if="c.thumb" class="card-img" :src="plexThumb(c.thumb)" :alt="c.title" loading="lazy">
+                <div class="card-caption"><strong>{{ c.title }}</strong><span>{{ c.subtitle }}</span></div>
+                <div class="card-progress" v-if="c.progress"><div :style="{ width: (c.progress * 100) + '%' }"></div></div>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <div v-if="!searchQuery && requestRow.length" class="row-section">
+          <div class="row-header">
+            <h2 class="row-title">{{ can.manage ? 'Requests' : 'Your requests' }}</h2>
+          </div>
+          <div class="row-scroll">
+            <template v-for="r in requestRow" :key="'rq' + r.media_type + r.id">
+              <div v-if="r" class="card" tabindex="0" role="button" @click="openDetail(r)">
+                <img v-if="r.poster_path" class="card-img" :src="poster(r.poster_path)" :alt="r.title" loading="lazy">
+                <div v-else class="card-img lib-poster-blank">{{ r.title }}</div>
+                <span class="card-owned">{{ ownedLabel(r, r.media_type) || (can.manage ? askers(r) : requestLabel(r)) }}</span>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <div v-if="!searchQuery && upcoming.length" class="row-section">
+          <div class="row-header">
+            <h2 class="row-title">Coming up</h2>
+          </div>
+          <div class="row-scroll">
+            <template v-for="u in upcoming" :key="'up' + u.id">
+              <div v-if="u" class="card" tabindex="0" role="button" @click="openDetail(u)" :title="u.name">
+                <img v-if="u.poster_path" class="card-img" :src="poster(u.poster_path)" :alt="u.title" loading="lazy">
+                <div v-else class="card-img lib-poster-blank">{{ u.title }}</div>
+                <span class="card-owned">{{ airLabel(u) }}</span>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <div v-if="!searchQuery && myList.length" class="row-section">
+          <div class="row-header">
+            <h2 class="row-title">My List</h2>
+            <button class="btn btn-ghost btn-sm" @click="setTab('mylist')">See all</button>
+          </div>
+          <div class="row-scroll">
+            <template v-for="w in myList" :key="'ml' + w.media_type + w.id">
+              <div v-if="w && w.poster_path" class="card" tabindex="0" role="button" @click="openDetail(w)">
+                <img class="card-img" :src="poster(w.poster_path)" :alt="w.title" loading="lazy">
+                <span v-if="ownedLabel(w, w.media_type)" class="card-owned">{{ ownedLabel(w, w.media_type) }}</span>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <div v-if="!searchQuery && plexHome.recentlyAdded.length" class="row-section">
+          <div class="row-header"><h2 class="row-title">Recently Added to Your Library</h2></div>
+          <div class="row-scroll">
+            <template v-for="c in plexHome.recentlyAdded" :key="'ra' + c.key">
+              <div v-if="c" class="card card-plex" tabindex="0" role="button" @click="openHomeCard(c)">
+                <img v-if="c.thumb" class="card-img" :src="plexThumb(c.thumb)" :alt="c.title" loading="lazy">
+                <div class="card-caption"><strong>{{ c.title }}</strong><span>{{ c.subtitle }}</span></div>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- Trending Movies -->
+        <div v-if="!searchQuery && !homeFailed" class="row-section">
+          <div class="row-header">
+            <h2 class="row-title">Trending Movies</h2>
+          </div>
+          <div v-if="heroLoading" class="row-scroll" aria-hidden="true"><div class="sk sk-card" v-for="n in 6" :key="n"></div></div>
+          <div v-else class="row-scroll">
+            <template v-for="(item, i) in trendingMovies" :key="item.id">
+              <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })">
+                <img class="card-img" :src="poster(item.poster_path)" :alt="item.title" loading="lazy">
+                <span v-if="i < 10" class="card-rank">{{ i + 1 }}</span>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- Trending TV -->
+        <div v-if="!searchQuery && !homeFailed" class="row-section">
+          <div class="row-header">
+            <h2 class="row-title">Trending TV Shows</h2>
+          </div>
+          <div v-if="loading.trendingTV && !trendingTV.length" class="row-scroll" aria-hidden="true"><div class="sk sk-card" v-for="n in 6" :key="n"></div></div>
+          <div v-else class="row-scroll">
+            <template v-for="(item, i) in trendingTV" :key="item.id">
+              <div v-if="item && !hideOwned(item, 'tv')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'tv' })">
+                <img class="card-img" :src="poster(item.poster_path)" :alt="item.name" loading="lazy">
+                <span v-if="i < 10" class="card-rank">{{ i + 1 }}</span>
+                <span v-if="ownedLabel(item, 'tv')" class="card-owned">{{ ownedLabel(item, 'tv') }}</span>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- Popular Movies -->
+        <div v-if="!searchQuery && !homeFailed" class="row-section">
+          <div class="row-header">
+            <h2 class="row-title">Popular Movies</h2>
+          </div>
+          <div v-if="loading.popularMovies && !popularMovies.length" class="row-scroll" aria-hidden="true"><div class="sk sk-card" v-for="n in 6" :key="n"></div></div>
+          <div v-else class="row-scroll">
+            <template v-for="item in popularMovies" :key="item.id">
+              <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })">
+                <img class="card-img" :src="poster(item.poster_path)" :alt="item.title" loading="lazy">
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- Hot Picks -->
+        <div v-if="!searchQuery" class="row-section">
+          <div class="row-header">
+            <h2 class="row-title">Hot Picks</h2>
+            <button class="btn btn-accent btn-sm" @click="refreshHotPicks" :disabled="hotPicksLoading">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/></svg>
+              {{ hotPicksLoading ? 'Shuffling...' : 'Shuffle' }}
+            </button>
+          </div>
+          <div v-if="hotPicksLoading && !hotPicks.length" class="loading-bar"><span class="spinner-sm"></span> Loading...</div>
+          <div v-else-if="failed.hotPicks && !hotPicks.length" class="loading-bar">These didn't load. Try Shuffle in a minute.</div>
+          <div v-else class="row-scroll">
+            <template v-for="item in hotPicks" :key="item.id">
+              <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })">
+                <img class="card-img" :src="poster(item.poster_path)" :alt="item.title" loading="lazy">
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <div v-if="!searchQuery && recommended.length" class="row-section">
+          <div class="row-header">
+            <h2 class="row-title">Recommended for you</h2>
+          </div>
+          <div class="row-scroll">
+            <template v-for="item in recommended" :key="'rc' + item.media_type + item.id">
+              <div v-if="item && !hideOwned(item, item.media_type)" class="card" tabindex="0" role="button" @click="openDetail(item)">
+                <img class="card-img" :src="poster(item.poster_path)" :alt="item.title || item.name" loading="lazy">
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- Dynamic Category Rows -->
+        <template v-for="row in extraRows" :key="row.title">
+          <div v-if="!searchQuery && row.items.length" class="row-section row-lazy">
+            <div class="row-header">
+              <h2 class="row-title">{{ row.title }}</h2>
+            </div>
+            <div class="row-scroll">
+              <template v-for="item in row.items" :key="item.id">
+                <div v-if="item && !hideOwned(item, row.type)" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: row.type })">
+                  <img class="card-img" :src="poster(item.poster_path)" :alt="item.title || item.name" loading="lazy">
+                  <span v-if="ownedLabel(item, row.type)" class="card-owned">{{ ownedLabel(item, row.type) }}</span>
+                </div>
+              </template>
+            </div>
+          </div>
+        </template>
+
+        <!-- Browse All Movies -->
+        <div v-if="!searchQuery" class="row-section">
+          <div class="row-header">
+            <h2 class="row-title">More Movies</h2>
+          </div>
+          <div v-if="!showBrowse" style="padding:0 4%;text-align:center;">
+            <button class="btn btn-accent" @click="openBrowse" style="width:100%;max-width:400px;">Browse 100+ Movies</button>
+          </div>
+          <div v-if="showBrowse" class="search-grid">
+            <template v-for="item in browseMovies" :key="item.id">
+              <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })">
+                <img class="card-img" :src="poster(item.poster_path)" :alt="item.title" loading="lazy">
+              </div>
+            </template>
+          </div>
+          <div v-if="showBrowse && browseLoading" class="loading-bar"><span class="spinner-sm"></span> Loading movies...</div>
+          <div v-if="showBrowse && browseHasMore && !browseLoading" style="text-align:center;padding:20px 0;">
+            <button class="btn btn-ghost" @click="loadMoreBrowse">Load More</button>
+          </div>
+        </div>
+
+        <!-- Recommendations (shown after viewing a detail) -->
+        <div v-if="!searchQuery && recommendations.length" class="row-section">
+          <div class="row-header">
+            <h2 class="row-title">Because You Viewed</h2>
+          </div>
+          <div class="row-scroll">
+            <template v-for="item in recommendations" :key="item.id">
+              <div v-if="item && !hideOwned(item, item.media_type || 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: item.media_type || 'movie' })">
+                <img class="card-img" :src="poster(item.poster_path)" :alt="item.title || item.name" loading="lazy">
+                <span v-if="ownedLabel(item, item.media_type || 'movie')" class="card-owned">{{ ownedLabel(item, item.media_type || 'movie') }}</span>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+      <!-- Quiet footer at the end of Home; the version opens About. Hidden while searching. -->
+      <footer class="home-foot" v-if="!searchQuery">
+        <button @click="openAbout">{{ versionLabel }}</button>
+      </footer>
+    </div>
+
+    <!-- Downloads Tab -->
+    <div v-if="tab === 'downloads' && !searchQuery" class="dl-section">
+      <div class="dl-header">
+        <h2 class="dl-title">Downloads</h2>
+        <button class="btn btn-ghost btn-sm" @click="loadTorrents">Refresh</button>
+      </div>
+      <!-- What happens when a download finishes (downloads.stopSeedingWhenDone) -->
+      <div class="seed-choice" v-if="health && can.manage" role="radiogroup" aria-label="When a download finishes">
+        <span class="seed-choice-label">When a download finishes:</span>
+        <button class="btn btn-sm" role="radio" :aria-checked="health.stopSeedingWhenDone ? 'true' : 'false'"
+          :class="health.stopSeedingWhenDone ? 'btn-white' : 'btn-ghost'" :disabled="busy.has('seeding')" @click="setSeeding(true)">Stop sharing right away</button>
+        <button class="btn btn-sm" role="radio" :aria-checked="health.stopSeedingWhenDone ? 'false' : 'true'"
+          :class="health.stopSeedingWhenDone ? 'btn-ghost' : 'btn-white'" :disabled="busy.has('seeding')" @click="setSeeding(false)">Share for {{ health.seedRemoveMinutes || 30 }} min</button>
+        <span class="seed-choice-hint">{{ health.stopSeedingWhenDone ? 'Nothing is uploaded once a download is complete.' : 'Others can download from you until it leaves qBittorrent (the file stays).' }}</span>
+      </div>
+      <p class="dl-off" v-if="computersOff.length" role="status">Off, so downloads there are not listed: {{ computersOff.join(', ') }}.</p>
+      <div v-if="torrentsState === 'loading' && !torrents.length"><span class="sk-sr" role="status">Loading downloads…</span><div class="dl-grid" aria-hidden="true"><div class="sk sk-dl" v-for="n in 3" :key="n"></div></div></div>
+      <div v-else-if="torrentsState !== 'ok' && !torrents.length" class="empty state" role="status">
+        <svg class="state-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 8v5 M12 16v.01"/></svg>
+        <div class="state-title">Can't reach qBittorrent</div>
+        <p class="state-text">Jarvis restarts it automatically within a minute.</p>
+        <button class="btn btn-accent btn-sm" @click="loadTorrents()">Try again</button>
+      </div>
+      <div v-else-if="!torrents.length" class="empty state" role="status">
+        <svg class="state-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3z M3 13h5l1 2h6l1-2h5"/></svg>
+        <div class="state-title">No downloads</div>
+        <p class="state-text">{{ can.download ? "Find something on a movie's page and tap Add." : 'Nothing is downloading right now.' }}</p>
+      </div>
+      <div v-else class="dl-grid">
+        <div class="dl-card" v-for="t in torrents" :key="t.key" :data-hash="t.key" tabindex="0" role="button" :aria-expanded="openTorrent === t.key ? 'true' : 'false'"
+             :class="{ highlight: t.key === highlightHash, done: torrentDone(t) }"
+             @click="openTorrent = openTorrent === t.key ? '' : t.key">
+          <div class="dl-name" :title="t.name">{{ t.name }}</div>
+          <div class="dl-bar dl-bar-lg">
+            <div class="dl-bar-fill" :style="{ width: (t.progress * 100) + '%' }"></div>
+          </div>
+          <div class="dl-meta">
+            <span>{{ (t.progress * 100).toFixed(1) }}%</span>
+            <span v-if="!torrentDone(t)">{{ formatBytes(t.dlspeed) }}/s</span>
+            <span v-if="!torrentDone(t) && formatEta(t.eta)">{{ formatEta(t.eta) }}</span>
+            <span v-if="!torrentDone(t)" class="dl-seeds" :class="{ none: !t.num_seeds }">{{ seedsText(t) }}</span>
+            <span>{{ formatBytes(t.size) }}</span>
+            <span class="dl-state">{{ torrentLabel(t) }}<template v-if="computers.length"> · {{ computerName(t.computer) }}</template></span>
+          </div>
+          <div class="dl-warn" v-if="slowText(t)">{{ slowText(t) }}</div>
+          <template v-if="openTorrent === t.key">
+            <div class="dl-card-full">{{ t.name }}</div>
+            <div class="dl-card-full" v-if="autoRemoveText(t)">{{ autoRemoveText(t) }}</div>
+            <div class="dl-card-actions" v-if="can.download">
+              <button v-if="!torrentDone(t)" class="btn btn-white btn-sm" @click.stop="togglePause(t)" :disabled="busy.has('pause:' + t.key)">{{ torrentPaused(t) ? 'Resume' : 'Pause' }}</button>
+              <button class="btn btn-ghost btn-sm" @click.stop="removeTorrent(t)" :disabled="busy.has('rm:' + t.key)">{{ torrentDone(t) ? 'Remove from qBittorrent (keep file)' : 'Stop download' }}</button>
+              <button class="btn btn-danger btn-sm" @click.stop="askDeleteTorrent(t)">Delete download and file</button>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <!-- Library Tab -->
+    <div v-if="tab === 'library' && !searchQuery" class="dl-section">
+      <div class="dl-header">
+        <h2 class="dl-title">Library</h2>
+        <button class="btn btn-ghost btn-sm" @click="refreshLibrary" :disabled="library.loading">Refresh</button>
+      </div>
+
+      <div class="lib-storage" v-if="disk">
+        <div class="lib-storage-line">
+          <strong>{{ disk.freeGB }} GB free</strong>
+          <span>of {{ disk.totalGB }} GB</span>
+        </div>
+        <div class="dl-bar"><div class="dl-bar-fill" :class="{ low: disk.freeGB < 10 }" :style="{ width: disk.percentUsed + '%' }"></div></div>
+        <div class="lib-storage-sub" v-if="library.loaded">
+          Movies {{ formatBytes(libraryTotals.movies) }} · TV {{ formatBytes(libraryTotals.shows) }}
+        </div>
+        <div class="lib-storage-free" v-if="library.loaded && canFree.count">
+          <span>{{ formatBytes(canFree.bytes) }} in {{ canFree.count }} {{ canFree.count === 1 ? 'title' : 'titles' }} watched and untouched for {{ STALE_DAYS }}+ days</span>
+          <button v-if="!library.onlyFinished" class="btn btn-ghost btn-xs" @click="showCanFree">Show them</button>
+          <button v-else class="btn btn-ghost btn-xs" @click="library.onlyFinished = false">Show all</button>
+        </div>
+      </div>
+
+      <div class="import-box" v-if="can.manage && imports.files.length">
+        <div class="import-head"><strong>Import folder</strong><small>{{ imports.folder }}</small></div>
+        <template v-for="f in imports.files" :key="'imp' + f.name">
+          <div v-if="f" class="import-row">
+            <div class="import-file"><span>{{ f.name }}</span><small>{{ formatBytes(f.size) }}</small></div>
+            <button v-if="imports.picking !== f.name" class="btn btn-ghost btn-xs" @click="pickImport(f)">Which movie?</button>
+            <div v-else class="import-pick">
+              <input type="search" v-model="imports.query" @keydown.enter="searchImport" aria-label="Movie title">
+              <button class="btn btn-ghost btn-xs" @click="searchImport" :disabled="imports.searching">Search</button>
+              <template v-for="m in imports.results" :key="'impm' + m.id">
+                <button v-if="m" class="btn btn-white btn-xs" @click="importMovie(f, m)" :disabled="busy.has('import:' + f.name)">{{ m.title }} ({{ m.release_date.slice(0, 4) }})</button>
+              </template>
+              <small v-if="!imports.searching && !imports.results.length">No movie found; try another title.</small>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <div class="lib-controls">
+        <div class="seg lib-source" v-if="can.libraryChoice && jellyfinUp" role="group" aria-label="Where the library comes from">
+          <button class="seg-btn" :class="{ active: librarySource === 'plex' }" :aria-pressed="librarySource === 'plex' ? 'true' : 'false'" @click="chooseLibrary('plex')">Plex</button>
+          <button class="seg-btn" :class="{ active: librarySource === 'jellyfin' }" :aria-pressed="librarySource === 'jellyfin' ? 'true' : 'false'" @click="chooseLibrary('jellyfin')">Jellyfin</button>
+        </div>
+        <div class="seg">
+          <button class="seg-btn" :class="{ active: library.view === 'movies' }" :aria-pressed="library.view === 'movies' ? 'true' : 'false'" @click="library.view = 'movies'">Movies<span class="seg-count" v-if="library.loaded">{{ library.movies.length }}</span></button>
+          <button class="seg-btn" :class="{ active: library.view === 'shows' }" :aria-pressed="library.view === 'shows' ? 'true' : 'false'" @click="library.view = 'shows'">TV Shows<span class="seg-count" v-if="library.loaded">{{ library.shows.length }}</span></button>
+        </div>
+        <input class="lib-filter" type="search" v-model="library.filter" placeholder="Search your library" aria-label="Search your library" @keydown.escape="library.filter && ($event.stopPropagation(), library.filter = '')">
+        <select class="lib-sort" v-model="library.sort" aria-label="Sort library">
+          <option value="added">Recently added</option>
+          <option value="size">Largest first</option>
+          <option value="stale">Longest untouched</option>
+          <option value="title">Title A–Z</option>
+        </select>
+      </div>
+
+      <div v-if="library.error" class="empty state" role="status">
+        <svg class="state-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 8v5 M12 16v.01"/></svg>
+        <div class="state-title">{{ librarySource === 'jellyfin' ? "Jellyfin didn't answer" : "Library didn't load" }}</div>
+        <p class="state-text" v-if="librarySource === 'jellyfin'">Jellyfin is not answering, so its library cannot be shown. Check that it is running on the PC, then try again, or use Plex for now.</p>
+        <p class="state-text" v-else>Check that Plex is running on the PC, then try again.</p>
+        <button class="btn btn-accent btn-sm" @click="loadLibrary()">Try again</button>
+        <button v-if="librarySource === 'jellyfin' && can.libraryChoice" class="btn btn-ghost btn-sm" @click="chooseLibrary('plex')">Use Plex</button>
+      </div>
+      <div v-else-if="library.loading && !library.loaded"><span class="sk-sr" role="status">Reading {{ librarySourceName }}…</span><div class="lib-grid" aria-hidden="true"><div class="sk sk-poster" v-for="n in 12" :key="n"></div></div></div>
+      <div v-else-if="library.loaded && !sortedLibrary.length && library.filter" class="empty state" role="status">
+        <svg class="state-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3z M3 13h5l1 2h6l1-2h5"/></svg>
+        <div class="state-title">No matches</div>
+        <p class="state-text">Nothing in your library matches "{{ library.filter }}". The search at the top finds things to download.</p>
+      </div>
+      <div v-else-if="library.loaded && !sortedLibrary.length" class="empty state" role="status">
+        <svg class="state-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3z M3 13h5l1 2h6l1-2h5"/></svg>
+        <div class="state-title">Nothing here yet</div>
+        <p class="state-text">Movies and shows appear here once they are in {{ librarySourceName }}.</p>
+      </div>
+      <div v-else class="lib-grid">
+        <template v-for="item in sortedLibrary" :key="item.key">
+          <div v-if="item" class="lib-card" tabindex="0" role="button" @click="openLibItem(item, library.view === 'movies' ? 'movie' : 'show')">
+            <div class="lib-poster">
+              <img v-if="item.thumb" :src="libThumb(item)" :alt="item.title" loading="lazy">
+              <div v-else class="lib-poster-blank">{{ item.title }}</div>
+            </div>
+            <div class="lib-name">{{ item.title }}</div>
+            <div class="lib-meta">
+              <span>{{ formatBytes(item.size) }}</span>
+              <!-- Jellyfin keeps watch history per user, so it has no seen counts to show here. -->
+              <span v-if="item.source === 'plex' && library.view === 'movies'">{{ item.watched ? 'Watched' : 'Unwatched' }}</span>
+              <span v-else-if="item.source === 'plex'">{{ item.watchedCount }}/{{ item.episodeCount }} seen</span>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- My List Tab -->
+    <div v-if="tab === 'live' && !searchQuery" class="dl-section">
+      <live-tv :watching="liveOn" @watch="watchLive" @close="goBack"></live-tv>
+    </div>
+
+    <div v-if="tab === 'mylist' && !searchQuery" class="dl-section">
+      <div class="dl-header"><h2 class="dl-title">My List</h2></div>
+      <div v-if="!myList.length" class="empty state" role="status">
+        <svg class="state-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3z M3 13h5l1 2h6l1-2h5"/></svg>
+        <div class="state-title">{{ failed.myList ? "My List didn't load" : 'Nothing saved yet' }}</div>
+        <p class="state-text">{{ failed.myList ? 'Try again in a minute.' : 'Open a title and choose "+ My List".' }}</p>
+      </div>
+      <div v-else class="search-grid mylist-grid">
+        <template v-for="w in myList" :key="w.media_type + w.id">
+          <div v-if="w" class="card" tabindex="0" role="button" @click="openDetail(w)">
+            <img v-if="w.poster_path" class="card-img" :src="poster(w.poster_path)" :alt="w.title" loading="lazy">
+            <div v-else class="card-img lib-poster-blank">{{ w.title }}</div>
+            <span v-if="ownedLabel(w, w.media_type)" class="card-owned">{{ ownedLabel(w, w.media_type) }}</span>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- Library item sheet -->
+    <div class="detail-backdrop lib-backdrop" data-layer="2" v-if="libItem" @click.self="goBack">
+      <div class="detail-modal lib-sheet" role="dialog" aria-modal="true" :aria-label="libItem.title">
+        <button class="detail-close" @click="goBack" aria-label="Close">&times;</button>
+        <div class="lib-sheet-head">
+          <img v-if="libItem.thumb" class="lib-sheet-poster" :src="libThumb(libItem)" :alt="libItem.title">
+          <div class="lib-sheet-info">
+            <h2 class="lib-sheet-title">{{ libItem.title }}</h2>
+            <div class="lib-facts">
+              <span v-if="libItem.year">{{ libItem.year }}</span>
+              <span>{{ formatBytes(libItem.size) }}</span>
+              <span v-if="libItem.kind === 'movie' && libItem.resolution">{{ formatRes(libItem.resolution) }}</span>
+              <span v-if="libItem.kind === 'show'">{{ libItem.episodeCount }} episodes</span>
+            </div>
+            <div class="lib-facts dim">
+              <span>Added {{ formatDate(libItem.addedAt) }}</span>
+              <span v-if="libItem.source === 'plex'">Last watched {{ formatDate(libItem.lastViewedAt) }}</span>
+            </div>
+            <button v-if="libItem.source === 'plex'" class="btn btn-white btn-sm" data-autofocus @click="openInPlex(libItem.key)">&#9654; Play in Plex</button>
+            <button v-else-if="libItem.jellyfinUrl" class="btn btn-white btn-sm" data-autofocus @click="openInJellyfin(libItem.jellyfinUrl)">&#9654; Play in Jellyfin</button>
+            <button v-if="libItem.canDelete && can.delete && libItem.kind === 'movie'" class="btn btn-danger btn-sm" @click="delMovie(libItem)">Delete movie</button>
+            <button v-if="libItem.kind === 'show' && libItem.source === 'plex'" class="btn btn-accent btn-sm" @click="openMissingFor(libItem)">Missing episodes</button>
+            <button v-if="libItem.canDelete && can.delete && libItem.kind === 'show'" class="btn btn-danger btn-sm" @click="delShow(libItem)">Delete whole show</button>
+          </div>
+        </div>
+
+        <div class="lib-seasons" v-if="libItem.kind === 'show'">
+          <template v-for="sn in libItem.seasons" :key="sn.key">
+            <div v-if="sn.episodes.length" class="lib-season">
+              <div class="lib-season-row" tabindex="0" role="button" :aria-expanded="openSeasons[sn.key] ? 'true' : 'false'" @click="openSeasons[sn.key] = !openSeasons[sn.key]">
+                <span class="lib-chevron" :class="{ open: openSeasons[sn.key] }">&#9656;</span>
+                <span class="lib-season-name">{{ sn.title }}</span>
+                <span class="lib-season-meta">{{ sn.episodes.length }} ep · {{ formatBytes(sn.size) }}</span>
+                <button v-if="libItem.canDelete && can.delete" class="btn btn-danger-ghost btn-sm" @click.stop="delSeason(libItem, sn)">Delete</button>
+              </div>
+              <div v-if="openSeasons[sn.key]" class="lib-episodes">
+                <template v-for="e in sn.episodes" :key="e.key">
+                  <div v-if="e" class="lib-episode">
+                    <span class="lib-ep-num">E{{ e.index }}</span>
+                    <span class="lib-ep-title">{{ e.title }}</span>
+                    <span class="lib-ep-seen" v-if="e.watched" title="Watched">&#10003;</span>
+                    <span class="lib-ep-size">{{ formatBytes(e.size) }}</span>
+                    <button v-if="libItem.canDelete && can.delete" class="lib-ep-del" @click="delEpisode(libItem, sn, e)" :aria-label="'Delete episode ' + e.index">&times;</button>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </template>
+        </div>
+        <div class="lib-note" v-if="libItem.source === 'plex' && !libItem.canDelete && can.delete">Deleting is off. Add DELETE_PIN to .env on the PC to turn it on.</div>
+        <div class="lib-note" v-if="libItem.source === 'jellyfin' && isTvApp">Play it in the Jellyfin app on this TV.</div>
+      </div>
+    </div>
+
+    <!-- Removing an unfinished download: warn that the partial file is deleted -->
+    <div class="confirm-backdrop" data-layer="4" v-if="rm.show && rm.torrent" @click.self="goBack">
+      <form class="confirm-box" role="dialog" aria-modal="true" aria-labelledby="rm-title" @submit.prevent="confirmRemove">
+        <h3 class="confirm-title" id="rm-title">Download isn't finished</h3>
+        <p class="confirm-name">{{ rm.torrent.name }}</p>
+        <p class="confirm-text">
+          It's {{ Math.floor(rm.torrent.progress * 100) }}% done. Removing it from qBittorrent stops the download
+          and deletes the partial file<template v-if="rm.torrent.downloaded"> ({{ formatBytes(rm.torrent.downloaded) }})</template> from {{ computerName(rm.torrent.computer) }}.
+        </p>
+        <p class="confirm-error" v-if="rm.error">{{ rm.error }}</p>
+        <div class="confirm-actions">
+          <button type="button" class="btn btn-ghost" data-autofocus @click="goBack" :disabled="rm.busy">Keep downloading</button>
+          <button type="submit" class="btn btn-danger" :disabled="rm.busy">{{ rm.busy ? 'Removing...' : 'Stop and delete' }}</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Delete confirmation -->
+    <div class="confirm-backdrop" data-layer="4" v-if="del.show" @click.self="goBack">
+      <form class="confirm-box" role="dialog" aria-modal="true" aria-labelledby="del-title" @submit.prevent="confirmDelete">
+        <h3 class="confirm-title" id="del-title">Delete permanently?</h3>
+        <p class="confirm-name">{{ del.target.title }}</p>
+        <p class="confirm-text">
+          {{ del.target.what }} · frees {{ formatBytes(del.target.size) }}.
+          The files are removed from {{ computerName(del.target.computer || 'this') }} and cannot be recovered.
+        </p>
+        <input
+          ref="pinInput"
+          class="confirm-pin"
+          data-autofocus
+          type="password"
+          inputmode="numeric"
+          autocomplete="off"
+          placeholder="PIN"
+          aria-label="Delete PIN"
+          v-model="del.pin"
+          :disabled="del.busy"
+        >
+        <p class="confirm-error" v-if="del.error">{{ del.error }}</p>
+        <div class="confirm-actions">
+          <button type="button" class="btn btn-ghost" @click="goBack" :disabled="del.busy">Cancel</button>
+          <button type="submit" class="btn btn-danger" :disabled="del.busy || !del.pin">{{ del.busy ? 'Deleting...' : 'Delete' }}</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Detail Modal -->
+    <div class="detail-backdrop" data-layer="1" v-if="detail" @click.self="goBack">
+      <div class="detail-modal" role="dialog" aria-modal="true" :aria-label="detail.title || detail.name">
+        <div class="detail-hero" :style="{ backgroundImage: 'url(' + backdrop(detail.backdrop_path) + ')' }">
+          <button class="detail-close" @click="goBack" aria-label="Close">&times;</button>
+        </div>
+        <div class="detail-body">
+          <h2 class="detail-title">{{ detail.title || detail.name }}</h2>
+          <div class="detail-meta">
+            <span class="detail-match" v-if="detail.vote_average > 0">{{ Math.round(detail.vote_average * 10) }}% Match</span>
+            <span>{{ (detail.release_date || detail.first_air_date || '').slice(0,4) }}</span>
+            <span v-if="detail.runtime">{{ Math.floor(detail.runtime / 60) }}h {{ detail.runtime % 60 }}m</span>
+            <span v-if="detail.number_of_seasons">{{ detail.number_of_seasons }} Season{{ detail.number_of_seasons > 1 ? 's' : '' }}</span>
+            <span class="detail-tag" v-if="detailRating">{{ detailRating }}</span>
+          </div>
+          <div v-if="detailLoading && !detail.genres"><span class="sk-sr" role="status">Loading details…</span><div aria-hidden="true"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line short"></div></div></div>
+          <p class="detail-overview">{{ detail.overview }}</p>
+          <div class="detail-genres" v-if="detail.genres">
+            Genres: <span>{{ detail.genres.map(g => g.name).join(', ') }}</span>
+          </div>
+          <div class="detail-cast" v-if="detail.credits && detail.credits.cast">
+            Cast: <span>{{ detail.credits.cast.slice(0, 6).map(c => c.name).join(', ') }}</span>
+          </div>
+
+          <div class="detail-actions">
+            <button v-if="detailOwned" class="btn btn-white" data-autofocus @click="openInPlex(detailOwned.key)">&#9654; Play in Plex</button>
+            <button v-if="detailJellyfin" class="btn btn-gray" @click="openInJellyfin(detailJellyfin)">&#9654; Play in Jellyfin</button>
+            <button v-if="trailerKey" class="btn btn-gray" @click="openTrailer">Trailer</button>
+            <button class="btn btn-gray" @click="toggleMyList(detail, detail.media_type)">
+              {{ inMyList(detail, detail.media_type) ? '&#10003; In My List' : '+ My List' }}
+            </button>
+            <button v-if="can.request && !detailOwned" class="btn btn-gray" @click="toggleRequest(detail, detail.media_type)">{{ requestButton }}</button>
+          </div>
+          <!-- A request waiting for the owner -->
+          <div class="request-box" v-if="can.manage && titleRequest">
+            <span>Requested by {{ askers(titleRequest) }}<template v-if="titleRequest.status !== 'pending'"> &middot; {{ titleRequest.status === 'approved' ? 'approved' : 'declined' }}</template></span>
+            <template v-if="titleRequest.status === 'pending'">
+              <button class="btn btn-accent btn-sm" @click="decideRequest(titleRequest, true)">Approve</button>
+              <button class="btn btn-ghost btn-sm" @click="decideRequest(titleRequest, false)">Decline</button>
+            </template>
+            <button v-else class="btn btn-ghost btn-sm" @click="clearRequest(titleRequest)">Clear</button>
+          </div>
+          <div class="free-watch" v-if="freeProviders.length && !detailOwned">
+            <span class="quality-badge badge-free">Free</span>
+            <span>Free to watch on {{ freeProviders.join(', ') }}</span>
+          </div>
+          <div class="detail-genres" v-if="providers.length">Streaming on: <span>{{ providers.join(', ') }}</span> <small>(JustWatch)</small></div>
+
+          <!-- Already in Plex -->
+          <div class="owned-box" v-if="detailOwned">
+            <div class="owned-head">
+              <span class="owned-tick">&#10003;</span>
+              <span v-if="detailOwned.type === 'movie'">
+                In your library<template v-if="detailOwned.size"> · {{ formatBytes(detailOwned.size) }}</template><template v-if="detailOwned.resolution"> · {{ formatRes(detailOwned.resolution) }}</template>
+              </span>
+              <span v-else>
+                In your library: {{ detailOwned.have }}<template v-if="detailOwned.aired"> of {{ detailOwned.aired }} aired</template> episodes
+              </span>
+              <button v-if="can.download && detailMissing.length" class="btn btn-accent btn-sm owned-manage" @click="catchUp" :disabled="!canAdd || busy.has('catchup')">{{ busy.has('catchup') ? 'Starting…' : 'Catch up' }}</button>
+              <button class="btn btn-ghost btn-sm" :class="{ 'owned-manage': !detailMissing.length }" @click="manageOwned">Manage</button>
+            </div>
+            <div class="owned-seasons" v-if="detailSeasons.length">
+              <template v-for="s in detailSeasons" :key="s.number">
+                <div class="owned-season" :class="{ full: s.have === s.total, none: s.have === 0 }">
+                  <span class="owned-season-name">Season {{ s.number }}</span>
+                  <span class="owned-season-count">{{ s.have }}/{{ s.total }}</span>
+                  <span class="owned-season-missing" v-if="s.missing">Missing {{ s.missing }}</span>
+                  <button v-if="can.download && s.missingList.length" class="btn btn-ghost btn-xs owned-get" @click="getMissing(s)">{{ s.have ? 'Get missing' : 'Get season' }}</button>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <!-- Already in qBittorrent: show its progress instead of offering it again -->
+          <div class="dl-status" v-for="t in detailTorrents" :key="t.key" :class="{ done: torrentDone(t) }">
+            <div class="dl-status-head">
+              <span class="dl-status-label">{{ torrentLabel(t) }}<template v-if="computers.length"> · {{ computerName(t.computer) }}</template></span>
+              <span class="dl-status-pct">{{ Math.floor(t.progress * 100) }}%</span>
+            </div>
+            <div class="dl-bar dl-bar-lg"><div class="dl-bar-fill" :style="{ width: (t.progress * 100) + '%' }"></div></div>
+            <div class="dl-meta">
+              <span v-if="!torrentDone(t)">{{ formatBytes(t.dlspeed) }}/s</span>
+              <span v-if="!torrentDone(t) && formatEta(t.eta)">{{ formatEta(t.eta) }}</span>
+              <span v-if="!torrentDone(t)" class="dl-seeds" :class="{ none: !t.num_seeds }">{{ seedsText(t) }}</span>
+              <span>{{ formatBytes(t.size) }}</span>
+            </div>
+            <div class="dl-warn" v-if="slowText(t)">{{ slowText(t) }}</div>
+            <div class="dl-status-name">{{ t.name }}</div>
+            <div class="dl-status-actions">
+              <button class="btn btn-white btn-sm" @click="viewInDownloads(t.key)">View in Downloads</button>
+              <template v-if="can.download">
+                <button v-if="!torrentDone(t)" class="btn btn-ghost btn-sm" @click="togglePause(t)" :disabled="busy.has('pause:' + t.key)">{{ torrentPaused(t) ? 'Resume' : 'Pause' }}</button>
+                <button class="btn btn-ghost btn-sm" @click="removeTorrent(t)" :disabled="busy.has('rm:' + t.key)">{{ torrentDone(t) ? 'Remove from qBittorrent' : 'Stop download' }}</button>
+                <button class="btn btn-danger-ghost btn-sm" @click="askDeleteTorrent(t)">Delete</button>
+              </template>
+              <span class="dl-status-hint" v-if="torrentDone(t) && !detailOwned">Plex adds it within a minute or so.</span>
+              <span class="dl-status-hint" v-if="autoRemoveText(t)">{{ autoRemoveText(t) }}</span>
+            </div>
+          </div>
+
+          <button v-if="can.download && (detailTorrents.length || detailOwned)" class="btn btn-ghost btn-sm" @click="findSources" :disabled="sources.loading">
+            {{ sources.loading ? 'Searching...' : 'Find another version' }}
+          </button>
+          <button v-else-if="can.download" class="btn btn-accent" @click="findSources" :disabled="sources.loading">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            {{ sources.loading ? 'Searching...' : 'Find Downloads' }}
+          </button>
+
+          <!-- Which computer downloads it, when more than one runs Jarvis -->
+          <div class="seed-choice where-pick" v-if="can.download && computers.length" role="radiogroup" aria-label="Download to">
+            <span class="seed-choice-label">Download to:</span>
+            <template v-for="c in computers" :key="c.id">
+              <button class="btn btn-sm" role="radio" :aria-checked="downloadTo === c.id ? 'true' : 'false'" :class="downloadTo === c.id ? 'btn-white' : 'btn-ghost'"
+                :disabled="!c.online" @click="downloadTo = c.id">{{ c.name }} · {{ !c.online ? 'off' : c.freeGB === null ? 'on' : Math.floor(c.freeGB) + ' GB free' }}</button>
+            </template>
+            <span class="seed-choice-hint" v-if="!canAdd" role="status">{{ computerName(downloadTo) }} is off. Turn it on, or pick another computer.</span>
+          </div>
+
+          <!-- Pick one season of a show to download -->
+          <div class="catchup-status" v-if="catchUpState.id === detail.id && catchUpState.message" role="status" :class="{ done: !catchUpState.active }">
+            <span v-if="catchUpState.active" class="spinner-sm"></span>
+            <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>
+            <span>{{ catchUpState.message }}</span>
+          </div>
+          <div class="whole-show" v-else-if="detail.media_type === 'tv' && !detailOwned && !detailTorrents.length && airedSeasons.length">
+            <button class="btn btn-white btn-sm" @click="catchUp({ all: true })" :disabled="!canAdd || busy.has('catchup')">
+              {{ busy.has('catchup') ? 'Starting…' : 'Add whole show' }}
+            </button>
+            <span class="season-pick-label">Best quality, every season, no list to pick from</span>
+          </div>
+          <div class="season-pick" v-if="airedSeasons.length > 1">
+            <span class="season-pick-label">Or one season:</span>
+            <template v-for="s in airedSeasons" :key="s.number">
+              <button class="btn btn-ghost btn-xs season-chip" :class="{ active: sources.season === s.number }"
+                @click="findSeason(s.number)" :disabled="sources.loading" :aria-pressed="sources.season === s.number">S{{ s.number }}</button>
+            </template>
+          </div>
+
+          <!-- Quality Picker -->
+          <div class="quality-section" v-if="sources.results.length || sources.loading || sources.message">
+            <h3 class="quality-title">Available Downloads<template v-if="sources.season !== null"> · Season {{ sources.season }}</template></h3>
+            <div class="episode-pick" v-if="sources.season !== null && sources.total > 1">
+              <span class="season-pick-label">Episodes:</span>
+              <template v-for="n in sources.total" :key="n">
+                <button class="btn btn-ghost btn-xs season-chip" :class="{ active: episodeChosen(n) }"
+                  @click="toggleEpisode(n)" :aria-pressed="episodeChosen(n)">E{{ n }}</button>
+              </template>
+              <button v-if="sources.want.length" class="btn btn-ghost btn-xs" @click="sources.want = []">All</button>
+            </div>
+            <div class="quality-note" v-if="sources.season !== null">
+              <template v-if="sources.want.length">Adding a full season downloads only the episodes picked above ({{ sources.want.length }} of {{ sources.total }}).</template>
+              <template v-else>Full-season downloads. Tap episodes above to leave some out.</template>
+            </div>
+            <div class="quality-note" v-if="sources.season !== null && !sources.loading && sources.results.length && !seasonResults.packs.length && visibleSources.length">
+              No full-season download found yet, so these are single episodes.
+            </div>
+            <div class="loading-bar" role="status" v-if="sources.season !== null && !sources.loading && !sources.more && sources.results.length && !visibleSources.length">
+              No downloads found for season {{ sources.season }}<template v-if="sources.want.length"> with those episodes</template>.
+            </div>
+            <div class="quality-banner" v-if="qualityNotice" role="status">
+              <span>{{ qualityNotice }}</span>
+              <button v-if="hiddenSources" class="btn btn-ghost btn-sm" @click="sources.showLow = true">Show {{ hiddenSources }} lower-quality result{{ hiddenSources === 1 ? '' : 's' }} anyway</button>
+            </div>
+            <div v-if="sources.loading && !sources.results.length" class="loading-bar">
+              <span class="spinner-sm"></span> Searching sources...
+            </div>
+            <div v-else-if="!sources.results.length" class="loading-bar" role="status">{{ sources.message }}</div>
+            <div v-if="sources.more && sources.results.length" class="loading-bar more-bar">
+              <span class="spinner-sm"></span> Searching more sites…
+            </div>
+            <div class="results-stack">
+            <div v-if="showBundle" class="quality-row bundle-row" :class="{ 'bundle-below': hasComplete }">
+              <div class="quality-row-main">
+                <div class="quality-badges">
+                  <span class="quality-badge badge-scope">All seasons</span>
+                  <span class="quality-badge badge-best">BUNDLE</span>
+                </div>
+                <div class="quality-stats bundle-text">
+                  <template v-if="hasComplete">Or build it yourself: </template>
+                  <template v-else>No single download has every season, so </template>Jarvis adds the best full-season download of each
+                  ({{ allSeasonsWanted.length }} season{{ allSeasonsWanted.length === 1 ? '' : 's' }}<template v-if="detailOwned"> you're missing</template>).
+                </div>
+                <div class="quality-add">
+                  <button class="btn btn-accent btn-sm" @click.stop="catchUp({ all: true })" :disabled="!canAdd || busy.has('catchup')">
+                    {{ busy.has('catchup') ? 'Adding…' : 'Add all' }}
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div v-if="visibleSources.length" class="quality-list">
+              <div class="quality-row" v-for="(r, i) in visibleSources" :key="r.fileUrl || i" :class="{ best: r === bestSource }" tabindex="0" role="button" :aria-expanded="r.expanded ? 'true' : 'false'" @click="toggleSourceDetail(r)">
+                <div class="quality-row-main">
+                  <div class="quality-badges">
+                    <span class="quality-badge badge-scope" v-if="detail.media_type === 'tv' && r.scope?.label">{{ r.scope.label }}</span>
+                    <span class="quality-badge badge-best" v-if="r === bestSource">BEST</span>
+                    <span class="quality-badge badge-fastest" v-if="visibleSources.length > 1 && r.nbSeeders === Math.max(...visibleSources.map(s => s.nbSeeders)) && r !== bestSource">FASTEST</span>
+                    <span class="quality-badge badge-hq" v-if="visibleSources.length > 1 && r.quality.score === Math.max(...visibleSources.map(s => s.quality.score)) && r !== bestSource">HQ</span>
+                    <span class="quality-badge badge-res" v-if="r.quality.resolution">{{ r.quality.resolution }}</span>
+                    <span class="quality-badge badge-src" v-if="r.quality.source">{{ r.quality.source }}</span>
+                    <span class="quality-badge badge-codec" v-if="r.quality.codec">{{ r.quality.codec }}</span>
+                    <span class="quality-badge badge-transcode" v-if="r.quality.transcode" :title="r.quality.transcode === 'video' ? 'The TV cannot play this video format, so Plex converts it while it plays. That is heavy on the mini PC and can stutter.' : 'The TV cannot play this audio format, so Plex converts the sound while it plays. Light, usually fine.'">{{ r.quality.transcode === 'video' ? 'TV converts video' : 'TV converts audio' }}</span>
+                    <span class="quality-badge badge-hdr" v-if="r.quality.hdr">{{ r.quality.hdr }}</span>
+                    <span class="quality-badge badge-rate" v-if="r.bitrateMbps">{{ r.bitrateMbps }} Mbps</span>
+                    <span class="quality-badge badge-lang" v-if="r.quality.language" :title="r.quality.language === 'Multi' ? 'Several languages, usually including English' : 'Not English: dubbed or with foreign subtitles'">{{ r.quality.language }}</span>
+                    <span class="quality-badge badge-audio-checked" v-if="r.audioCheck?.state === 'done'" :title="'Read from the file: ' + r.audioCheck.tracks.map(t => t.language + ' ' + t.codec + (t.channels ? ' ' + t.channels + 'ch' : '')).join(', ')">✓ {{ r.audioCheck.summary }}</span>
+                    <span class="quality-badge badge-audio" v-else-if="r.quality.audio" :title="r.quality.audio === 'English + Japanese' ? 'Dual audio: switch between the English dub and the Japanese original' : r.quality.audio === 'Japanese' ? 'Japanese audio, usually with English subtitles' : 'English audio'">{{ r.quality.audio === 'English + Japanese' ? 'Dual audio' : r.quality.audio === 'English' ? 'English dub' : r.quality.audio }}</span>
+                    <span class="quality-badge badge-audio-unknown" v-else-if="audioUnstated(r)" title="The release name does not say which audio it has. It may be the original language only, or include an English dub.">Audio not listed</span>
+                  </div>
+                  <div class="quality-stats">
+                    <span class="quality-size" :title="partialPack(r) ? `About ${shownSizeGB(r)} of ${r.quality.sizeGB} GB for the episodes picked` : null">
+                      <template v-if="partialPack(r)">~{{ shownSizeGB(r) }} GB <s class="quality-size-full">{{ r.quality.sizeGB }}</s></template>
+                      <template v-else>{{ r.quality.sizeGB }} GB</template>
+                    </span>
+                    <span class="quality-seeds">{{ r.nbSeeders }} seeds</span>
+                  </div>
+                  <div class="quality-add">
+                    <button v-if="can.download && !resultInDownloads(r)" class="btn btn-ghost btn-sm" @click.stop="checkAudio(r)" :disabled="r.audioCheck?.state === 'busy'"
+                      title="Fetch the first few MB of the first episode and read which audio tracks it really has">
+                      {{ r.audioCheck?.state === 'busy' ? 'Checking…' : r.audioCheck?.state === 'done' ? 'Check again' : 'Check audio' }}
+                    </button>
+                    <button v-if="resultInDownloads(r)" class="btn btn-white btn-sm" @click.stop="viewInDownloads(resultTorrent(r)?.key)">View download</button>
+                    <button v-else class="btn btn-accent btn-sm" @click.stop="download(r)" :disabled="r.added || !canAdd || busy.has('add:' + r.fileUrl)">
+                      {{ r.added ? 'Added' : busy.has('add:' + r.fileUrl) ? 'Adding…' : 'Add' }}
+                    </button>
+                  </div>
+                </div>
+                <div class="audio-check-note" v-if="r.audioCheck && r.audioCheck.state !== 'done'" role="status">
+                  <template v-if="r.audioCheck.state === 'busy'"><span class="spinner-sm"></span> Reading the audio tracks from the file (up to a minute)…</template>
+                  <template v-else>{{ r.audioCheck.error }}</template>
+                </div>
+                <div class="audio-check-note" v-else-if="r.audioCheck" role="status">
+                  Audio in {{ r.audioCheck.file }}: <template v-for="(t, ti) in r.audioCheck.tracks" :key="ti"><strong>{{ t.language }}</strong> ({{ t.codec }}<template v-if="t.channels">, {{ t.channels }} ch</template>)<template v-if="ti < r.audioCheck.tracks.length - 1">, </template></template>
+                </div>
+                <div class="quality-detail" v-if="r.expanded">
+                  <div class="quality-detail-name">{{ r.fileName }}</div>
+                  <div class="quality-detail-row">
+                    <span v-if="r.quality.resolution">Resolution: {{ r.quality.resolution }}</span>
+                    <span v-if="r.quality.source">Source: {{ r.quality.source }}</span>
+                    <span v-if="r.quality.codec">Codec: {{ r.quality.codec }}</span>
+                    <span v-if="r.quality.hdr">HDR: {{ r.quality.hdr }}</span>
+                    <span v-if="r.bitrateMbps">Bitrate: about {{ r.bitrateMbps }} Mbps</span>
+                    <span v-if="r.quality.audio">Audio: {{ r.quality.audio }}</span>
+                    <span v-else-if="audioUnstated(r)">Audio: not stated in the name</span>
+                  </div>
+                  <div class="quality-detail-row">
+                    <span>Size: <template v-if="partialPack(r)">about {{ shownSizeGB(r) }} GB of {{ r.quality.sizeGB }} GB ({{ sources.want.length }} of {{ sources.total }} episodes)</template><template v-else>{{ r.quality.sizeGB }} GB</template></span>
+                    <span>Seeders: {{ r.nbSeeders }}</span>
+                    <span v-if="r.nbLeechers >= 0">Leechers: {{ r.nbLeechers }}</span>
+                    <span v-if="r.siteUrl">Site: {{ r.siteUrl.includes('//127.0.0.1') ? 'Jackett' : r.siteUrl }}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            </div>
+            <button v-if="hiddenSingles" class="btn btn-ghost btn-sm" style="margin-top:10px;" @click="sources.showSingles = true">
+              Show {{ hiddenSingles }} single-episode result{{ hiddenSingles === 1 ? '' : 's' }}
+            </button>
+          </div>
+
+          <!-- The film's series -->
+          <div v-if="collection && detail.media_type === 'movie'" class="detail-collection">
+            <h3 class="quality-title">{{ collection.name }}</h3>
+            <div class="row-scroll" style="padding:0;">
+              <template v-for="part in collection.parts" :key="'cp' + part.id">
+                <div v-if="part" class="card" :class="{ 'card-current': part.id === detail.id }" tabindex="0" role="button" @click="part.id !== detail.id && openDetail({ ...part, media_type: 'movie' })">
+                  <img v-if="part.poster_path" class="card-img" :src="poster(part.poster_path)" :alt="part.title" loading="lazy">
+                  <div v-else class="card-img lib-poster-blank">{{ part.title }}</div>
+                  <span v-if="ownedLabel(part, 'movie')" class="card-owned">{{ ownedLabel(part, 'movie') }}</span>
+                  <span v-else-if="!part.release_date" class="card-owned">Coming</span>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <!-- Recommendations in detail -->
+          <div v-if="detail.recommendations && detail.recommendations.results && detail.recommendations.results.length" style="margin-top:24px;border-top:1px solid var(--border);padding-top:20px;">
+            <h3 class="quality-title">More Like This</h3>
+            <div class="row-scroll" style="padding:0;">
+              <template v-for="item in detail.recommendations.results.slice(0, 12)" :key="item.id">
+                <div class="card" tabindex="0" role="button" v-if="item.poster_path && !hideOwned(item, item.media_type || detail.media_type || 'movie')" @click="openDetail({ ...item, media_type: item.media_type || detail.media_type || 'movie' })">
+                  <img class="card-img" :src="poster(item.poster_path)" :alt="item.title || item.name" loading="lazy">
+                  <span v-if="ownedLabel(item, item.media_type || detail.media_type || 'movie')" class="card-owned">{{ ownedLabel(item, item.media_type || detail.media_type || 'movie') }}</span>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Trailer -->
+    <!-- Connect: each service's address, one tap to copy or open -->
+    <div class="notif-backdrop" data-layer="5" v-if="connectOpen" @click.self="goBack">
+      <section class="notif-panel" role="dialog" aria-modal="true" aria-labelledby="connect-title">
+        <div class="notif-head">
+          <div>
+            <h3 class="notif-title" id="connect-title">Connect</h3>
+            <div class="panel-sub">Works on any device signed in to Tailscale</div>
+          </div>
+          <button class="btn btn-ghost btn-sm" @click="goBack" data-autofocus>Done</button>
+        </div>
+        <div class="notif-list" style="padding: 4px 16px 16px">
+          <template v-for="s in connectServices" :key="s.id">
+            <div class="connect-card">
+              <div class="connect-name">{{ s.name }}</div>
+              <div class="connect-how">{{ s.how }}</div>
+              <ol v-if="s.steps" class="connect-steps">
+                <li v-for="(step, i) in s.steps" :key="i">{{ step }}</li>
+              </ol>
+              <img v-if="s.qr" class="connect-qr" :src="s.qr" :alt="s.qrAlt" width="200" height="200">
+              <div v-if="s.address && s.addressLabel" class="connect-label">{{ s.addressLabel }}</div>
+              <code v-if="s.address" class="connect-address">{{ s.address }}</code>
+              <div class="connect-actions">
+                <button v-if="s.address" class="btn btn-white btn-sm" @click="copyAddress(s)">{{ copied === s.id ? '&#10003; Copied' : (s.addressLabel ? 'Copy' : 'Copy address') }}</button>
+                <button v-if="s.open" class="btn btn-gray btn-sm" @click="openLink(s.open)">Open</button>
+                <button v-if="s.app && isAndroid" class="btn btn-gray btn-sm" @click="openLink(s.app)">Get the app</button>
+                <template v-for="l in (s.links || [])" :key="l.url">
+                  <button class="btn btn-gray btn-sm" @click="openLink(l.url)">{{ l.label }}</button>
+                </template>
+              </div>
+            </div>
+          </template>
+        </div>
+      </section>
+    </div>
+
+    <!-- Appearance -->
+    <div class="notif-backdrop" data-layer="5" v-if="look.open" @click.self="goBack">
+      <section class="notif-panel" role="dialog" aria-modal="true" aria-labelledby="look-title">
+        <div class="notif-head">
+          <div>
+            <h3 class="notif-title" id="look-title">Appearance</h3>
+            <div class="panel-sub">Saved on this device</div>
+          </div>
+          <button class="btn btn-ghost btn-sm" @click="goBack" data-autofocus>Done</button>
+        </div>
+        <div class="notif-list" style="padding: 4px 16px 16px">
+          <div class="appearance-section">
+            <div class="appearance-label">Theme</div>
+            <div class="theme-grid" role="radiogroup" aria-label="Theme">
+              <template v-for="t in look.themes" :key="t.id">
+                <button class="theme-option" role="radio" :aria-checked="look.choice.theme === t.id ? 'true' : 'false'"
+                  :class="{ active: look.choice.theme === t.id }" @click="setLook({ theme: t.id })">
+                  <span class="theme-swatch"><span v-for="(c, i) in t.swatch" :key="i" :style="{ background: c }"></span></span>
+                  {{ t.label }}
+                </button>
+              </template>
+            </div>
+          </div>
+          <div class="appearance-section">
+            <div class="appearance-label">Accent</div>
+            <div class="accent-row" role="radiogroup" aria-label="Accent colour">
+              <template v-for="a in look.accents" :key="a.id">
+                <button class="accent-option" role="radio" :aria-label="a.label" :title="a.label"
+                  :aria-checked="look.choice.accent === a.id ? 'true' : 'false'"
+                  :class="{ active: look.choice.accent === a.id, classic: !a.color }"
+                  :style="a.color ? { background: a.color } : null" @click="setLook({ accent: a.id })"></button>
+              </template>
+            </div>
+          </div>
+          <div class="appearance-section">
+            <button class="toggle-row" role="switch" :aria-checked="look.choice.glass ? 'true' : 'false'"
+              :disabled="look.choice.performance" @click="setLook({ glass: !look.choice.glass })">
+              <span>Glass<small>Frosted, see-through bars and panels</small></span>
+              <span class="switch" :class="{ on: look.choice.glass && !look.choice.performance }"></span>
+            </button>
+            <button class="toggle-row" role="switch" :aria-checked="look.choice.performance ? 'true' : 'false'"
+              @click="setLook({ performance: !look.choice.performance })">
+              <span>Performance mode<small>No blur, lighter shadows, the device's own font. Best on older TVs.</small></span>
+              <span class="switch" :class="{ on: look.choice.performance }"></span>
+            </button>
+            <div class="toggle-row" style="cursor: default">
+              <span>Text size</span>
+              <span class="seg" role="radiogroup" aria-label="Text size">
+                <button role="radio" :aria-checked="look.choice.textSize === 'normal' ? 'true' : 'false'" :class="{ active: look.choice.textSize === 'normal' }" @click="setLook({ textSize: 'normal' })">Normal</button>
+                <button role="radio" :aria-checked="look.choice.textSize === 'large' ? 'true' : 'false'" :class="{ active: look.choice.textSize === 'large' }" @click="setLook({ textSize: 'large' })">Large</button>
+              </span>
+            </div>
+          </div>
+          <div class="appearance-section">
+            <button class="btn btn-ghost btn-sm" @click="resetLook">Reset to default</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Settings (owner) -->
+    <div class="notif-backdrop" data-layer="5" v-if="settingsPanel.open" @click.self="goBack">
+      <section class="notif-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div class="notif-head">
+          <div>
+            <h3 class="notif-title" id="settings-title">Settings</h3>
+            <div class="panel-sub">For the whole server; applied at once</div>
+          </div>
+          <button class="btn btn-ghost btn-sm" @click="goBack" data-autofocus>Done</button>
+        </div>
+        <div class="notif-list" style="padding: 4px 16px 16px">
+          <div v-if="!settingsPanel.loaded && !settingsPanel.error" class="panel-sub">Loading…</div>
+          <template v-if="settingsPanel.loaded">
+            <div class="appearance-section">
+              <div class="appearance-label">Disk</div>
+              <label class="setting-row">
+                <span>Keep free on the media drive<small>A download that would leave less than this is refused.</small></span>
+                <span class="setting-input"><input type="number" min="1" max="100000" step="1" v-model.number="settingsPanel.lowDiskGB" aria-label="Gigabytes kept free"> GB</span>
+              </label>
+            </div>
+            <div class="appearance-section">
+              <div class="appearance-label">Finished downloads</div>
+              <button class="toggle-row" role="switch" :aria-checked="settingsPanel.stopSeedingWhenDone ? 'true' : 'false'" @click="toggleStopSharing">
+                <span>Stop sharing when done<small>Off: keep sharing until taken out of qBittorrent.</small></span>
+                <span class="switch" :class="{ on: settingsPanel.stopSeedingWhenDone }"></span>
+              </button>
+              <label class="setting-row">
+                <span>Take out of qBittorrent after<small>Minutes after finishing; files stay. 0 keeps them listed.</small></span>
+                <span class="setting-input"><input type="number" min="0" max="525600" step="1" v-model.number="settingsPanel.seedRemoveMinutes" aria-label="Minutes"> min</span>
+              </label>
+            </div>
+            <div class="appearance-section">
+              <button class="btn btn-white btn-sm" @click="saveSettings" :disabled="settingsPanel.saving">{{ settingsPanel.saving ? 'Saving…' : 'Save' }}</button>
+            </div>
+          </template>
+          <div v-if="settingsPanel.error" class="panel-sub" role="alert" style="color: var(--red, #f87171); margin-top: 10px">{{ settingsPanel.error }}</div>
+
+          <div class="appearance-section">
+            <div class="appearance-label">Devices</div>
+            <div class="panel-sub">Computers running Jarvis on your Tailscale. Downloads can go to any that is on.</div>
+            <ul class="service-list device-list">
+              <template v-for="c in computers" :key="c.id"><li>
+                <span class="svc-dot" :class="c.online ? 'ok' : ''"></span>
+                <span>{{ c.name }}<small>{{ c.id === 'this' ? 'This computer' : c.online ? 'On' : 'Off' }}{{ copyNote(c.id) }}</small></span>
+                <button v-if="c.id !== 'this'" class="btn btn-ghost btn-sm" @click="removeDevice(c)" :disabled="!!devices.busy">{{ devices.removing === c.id ? 'Remove ' + c.name + '?' : 'Remove' }}</button>
+              </li></template>
+              <template v-for="f in devices.found" :key="f.host"><li>
+                <span class="svc-dot"></span>
+                <span>{{ f.name }}<small>{{ f.jarvis ? 'Ready to add' : 'Jarvis is not set up on it' }}</small></span>
+                <button v-if="f.jarvis" class="btn btn-white btn-sm" @click="addDevice(f)" :disabled="!!devices.busy">{{ devices.busy === f.host ? 'Adding…' : 'Add' }}</button>
+              </li></template>
+            </ul>
+            <div class="panel-sub" role="status" aria-live="polite">{{ devices.message }}</div>
+            <button class="btn btn-ghost btn-sm" style="margin-top: 8px" @click="findDevices" :disabled="devices.looking">{{ devices.looking ? 'Looking…' : 'Look again' }}</button>
+          </div>
+
+          <div class="appearance-section" v-if="updateShown || updateRun.message || (updateInfo.state === 'unsupported' && updateInfo.reason === 'local-changes')">
+            <div class="appearance-label">Updates</div>
+            <div v-if="updateShown" class="panel-sub" role="status" aria-live="polite">{{ updateLine }}</div>
+            <div v-if="updateShown && updateInfo.state === 'available' && updateInfo.titles.length" class="panel-sub" style="margin-top: 4px">{{ updateInfo.titles.join(' · ') }}</div>
+            <div v-if="updateInfo.state === 'unsupported' && updateInfo.reason === 'local-changes'" class="panel-sub">Updates wait until this folder has no local changes.</div>
+            <button v-if="updateInfo.canStart" class="btn btn-white btn-sm" style="margin-top: 8px" @click="startUpdate" :disabled="updateRun.busy">{{ updateRun.busy ? 'Starting…' : 'Update now' }}</button>
+            <div v-if="updateRun.message" class="panel-sub" role="alert" style="color: var(--red, #f87171); margin-top: 8px">{{ updateRun.message }}</div>
+          </div>
+
+          <div v-if="failed.status.length" class="panel-sub" role="alert" style="color: var(--red, #f87171)">Could not read: {{ failed.status.join(', ') }}. What is below may be old.</div>
+          <div class="appearance-section alert-section" v-if="serverStatus.alerts">
+            <div class="appearance-label">Needs attention</div>
+            <div v-if="!serverStatus.alerts.alerts.length" class="panel-sub">Nothing. Jarvis watches {{ serverStatus.alerts.checks.length }} things and tells you when one goes wrong.</div>
+            <ul v-else class="service-list device-list">
+              <template v-for="a in serverStatus.alerts.alerts" :key="a.id">
+                <li v-if="a"><span class="svc-dot" :class="a.level === 'info' ? '' : 'bad'"></span><span>{{ a.summary }}<small>{{ a.description }} {{ a.todo }} Since {{ timeAgo(a.since) }}.</small></span></li>
+              </template>
+            </ul>
+          </div>
+
+          <div class="appearance-section">
+            <div class="appearance-label">Services</div>
+            <div class="panel-sub" v-if="serverStatus.pc" style="margin-bottom: 8px">Memory {{ serverStatus.pc.memoryUsedGB }} of {{ serverStatus.pc.memoryTotalGB }} GB · Jarvis {{ serverStatus.pc.jarvisMemoryMB }} MB · PC up {{ serverStatus.pc.uptimeHours < 48 ? serverStatus.pc.uptimeHours + ' h' : Math.round(serverStatus.pc.uptimeHours / 24) + ' days' }}</div>
+            <ul class="service-list">
+              <template v-for="(state, key) in (health?.services || {})" :key="'svc' + key">
+                <li v-if="SERVICE_NAMES[key]"><span class="svc-dot" :class="state === 'ok' ? 'ok' : state === 'unconfigured' ? 'off' : 'bad'"></span>{{ SERVICE_NAMES[key] }}<small>{{ state === 'ok' ? 'connected' : state }}</small></li>
+              </template>
+              <template v-for="d in serverStatus.drives" :key="'drive' + d.name">
+                <li v-if="d"><span class="svc-dot" :class="d.health === 'Healthy' ? 'ok' : 'bad'"></span>{{ d.name }}<small>{{ d.health === 'Healthy' ? 'drive healthy' : d.health + (d.status ? ' \u00b7 ' + d.status : '') }}</small></li>
+              </template>
+              <template v-for="p in serverStatus.programs" :key="'prog' + p.name">
+                <li v-if="p" :title="p.note || null"><span class="svc-dot" :class="p.state === 'running' ? 'ok' : 'bad'"></span>{{ p.name }}<small>{{ p.state }}{{ p.port ? ' \u00b7 port ' + p.port : '' }}</small></li>
+              </template>
+            </ul>
+          </div>
+          <div class="appearance-section">
+            <div class="appearance-label log-head">
+              <span>Last 7 days</span>
+              <button class="btn btn-ghost btn-xs" @click="showWeek" :disabled="week.busy">{{ week.busy ? 'Loading…' : 'Show' }}</button>
+            </div>
+            <div v-if="week.error" class="panel-sub" role="alert">{{ week.error }}</div>
+            <div class="week" :ref="el => { week.box = el; }"></div>
+          </div>
+          <div class="appearance-section">
+            <div class="appearance-label">Crashes, last 30 days</div>
+            <div v-if="!serverStatus.crashes.length" class="panel-sub">{{ failed.status.includes('crashes') ? 'Not known.' : 'None.' }}</div>
+            <ul v-else class="service-list">
+              <template v-for="(c, i) in serverStatus.crashes" :key="'crash' + i">
+                <li v-if="c" :title="c.where || null"><span class="svc-dot bad"></span>{{ c.message }}<small>{{ timeAgo(c.at) }}</small></li>
+              </template>
+            </ul>
+          </div>
+          <div class="appearance-section">
+            <div class="appearance-label log-head">
+              <span>Server log</span>
+              <span>
+                <button class="btn btn-ghost btn-xs" @click="toggleWarningsOnly">{{ serverStatus.warningsOnly ? 'Show everything' : 'Problems only' }}</button>
+                <button class="btn btn-ghost btn-xs" @click="loadServices" :disabled="serverStatus.loading">Refresh</button>
+              </span>
+            </div>
+            <pre class="log-view" tabindex="0" aria-label="Server log, newest first">{{ serverStatus.log.length ? serverStatus.log.join('\n') : (serverStatus.loading ? 'Loading…' : failed.status.includes('server log') ? 'Not known.' : (serverStatus.warningsOnly ? 'No warnings or errors lately.' : 'The log is empty.')) }}</pre>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Notifications -->
+    <div class="notif-backdrop" data-layer="5" v-if="notif.open" @click.self="goBack">
+      <section class="notif-panel" role="dialog" aria-modal="true" aria-labelledby="notif-title">
+        <div class="notif-head">
+          <div>
+            <h3 class="notif-title" id="notif-title">Notifications</h3>
+            <div class="notif-who" v-if="me.access.mode === 'tailscale'">{{ me.name }} · {{ me.role }}</div>
+          </div>
+          <span v-if="can.manage" class="seg" role="tablist" aria-label="Show">
+            <button role="tab" :aria-selected="notif.view === 'notifications' ? 'true' : 'false'" :class="{ active: notif.view === 'notifications' }" @click="notif.view = 'notifications'">Alerts</button>
+            <button role="tab" :aria-selected="notif.view === 'activity' ? 'true' : 'false'" :class="{ active: notif.view === 'activity' }" @click="showActivity">Activity</button>
+          </span>
+          <button class="btn btn-ghost btn-sm" @click="goBack" data-autofocus>Close</button>
+        </div>
+        <div class="notif-list" v-if="notif.view === 'activity'">
+          <div v-if="!activity.length" class="notif-empty">{{ failed.activity ? "This didn't load. Try again in a minute." : 'Nothing has changed lately.' }}</div>
+          <template v-for="(a, i) in activity" :key="'act' + i">
+            <div v-if="a" class="notif-item" tabindex="0">
+              <div class="notif-msg"><strong>{{ a.who }}</strong> {{ a.text }}</div>
+              <div class="notif-time">{{ timeAgo(a.at) }}</div>
+            </div>
+          </template>
+        </div>
+        <div class="notif-list" v-else>
+          <div v-if="!notif.items.length" class="notif-empty">{{ failed.notices ? "This didn't load. Try again in a minute." : "You're all caught up." }}</div>
+          <template v-for="n in notif.items" :key="n.id">
+            <div class="notif-item" :class="[n.level, { unread: !n.read }]" tabindex="0">
+              <div class="notif-summary" v-if="n.summary">{{ n.summary }}</div>
+              <div class="notif-msg">{{ n.message }}</div>
+              <div class="notif-time">{{ timeAgo(n.at) }}</div>
+            </div>
+          </template>
+        </div>
+        <div class="notif-foot" v-if="can.manage">
+          <button class="btn btn-ghost btn-xs" @click="sendTestNotification" :disabled="busy.has('notif-test')">Send a test</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- About: version, what Jarvis is, credits. Opened from the footer. -->
+    <div class="notif-backdrop" data-layer="5" v-if="about.open" @click.self="goBack">
+      <section class="notif-panel" role="dialog" aria-modal="true" aria-labelledby="about-title">
+        <div class="notif-head">
+          <div>
+            <h3 class="notif-title" id="about-title">About</h3>
+            <div class="panel-sub">{{ versionLabel }}</div>
+          </div>
+          <button class="btn btn-ghost btn-sm" @click="goBack" data-autofocus>Done</button>
+        </div>
+        <div class="notif-list about-body" style="padding: 4px 16px 16px">
+          <p>Jarvis Media is a home dashboard for the Plex library on this PC. It browses what Plex has and plays it there. The owner can also find and download what is missing.</p>
+          <dl class="about-facts">
+            <dt>Version</dt><dd>{{ health?.version || 'Unknown' }}</dd>
+            <template v-if="updateShown || updateRun.message"><dt>Update</dt><dd><span v-if="updateShown" role="status" aria-live="polite">{{ updateLine }}</span> <button v-if="updateInfo.canStart" class="btn btn-white btn-sm" @click="startUpdate" :disabled="updateRun.busy">{{ updateRun.busy ? 'Starting…' : 'Update now' }}</button><span v-if="updateRun.message" role="alert" style="display: block; color: var(--red, #f87171)">{{ updateRun.message }}</span></dd></template>
+            <dt>Commit</dt><dd>{{ health?.commit || 'Unknown' }}</dd>
+            <dt>Running for</dt><dd>{{ uptimeText }}</dd>
+            <template v-if="isTvApp"><dt>TV app</dt><dd>{{ tvAppVersion || 'Unknown' }}</dd></template>
+          </dl>
+          <p>This product uses the TMDB API but is not endorsed or certified by TMDB. <a href="https://www.themoviedb.org" target="_blank" rel="noopener">themoviedb.org</a></p>
+          <p>Where-to-watch data is from JustWatch. <a href="https://www.justwatch.com" target="_blank" rel="noopener">justwatch.com</a></p>
+          <p>Built with Vue (MIT licence), Express (MIT licence) and the Inter typeface (SIL Open Font License 1.1).</p>
+          <button class="btn btn-gray btn-sm" @click="openGuide">Show the welcome guide again</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Welcome guide: once per person on each device. Back, Escape, Skip and Done all count as seen. -->
+    <div class="notif-backdrop" data-layer="5" v-if="guide.open" @click.self="goBack">
+      <section class="notif-panel" role="dialog" aria-modal="true" aria-labelledby="guide-title">
+        <div class="notif-head">
+          <h3 class="notif-title" id="guide-title">{{ guideStep.title }}</h3>
+          <span class="guide-count">{{ guide.step + 1 }} of {{ guideSteps.length }}</span>
+        </div>
+        <div class="notif-list guide-body" style="padding: 4px 16px 16px">
+          <p>{{ guideStep.text }}</p>
+          <div class="guide-dots" aria-hidden="true">
+            <template v-for="(s, i) in guideSteps" :key="i">
+              <i :class="{ on: i === guide.step }"></i>
+            </template>
+          </div>
+          <div class="guide-actions">
+            <button class="btn btn-ghost btn-sm guide-skip" @click="goBack">Skip</button>
+            <button v-if="guide.step" class="btn btn-gray btn-sm" @click="guideStepBy(-1)">Back</button>
+            <button class="btn btn-white btn-sm" ref="guideBtn" data-autofocus @click="guideForward">{{ guideLast ? 'Done' : 'Next' }}</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="trailer-backdrop" data-layer="3" v-if="trailer" @click.self="goBack">
+      <div class="trailer-box" role="dialog" aria-modal="true" aria-label="Trailer">
+        <button class="detail-close" data-autofocus @click="goBack" aria-label="Close trailer">&times;</button>
+        <iframe :src="'https://www.youtube-nocookie.com/embed/' + trailer + '?autoplay=1&rel=0'" title="Trailer" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>
+      </div>
+    </div>
+
+    </main>
+
+    <!-- Bottom tab bar (phones and tablets; the header links are hidden there) -->
+    <nav class="tabbar" aria-label="Sections">
+      <button class="tabbar-btn" :class="{ active: tab === 'home' }" :aria-current="tab === 'home' ? 'page' : null" @click="setTab('home')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>
+        Home
+      </button>
+      <button class="tabbar-btn" :class="{ active: tab === 'library' }" :aria-current="tab === 'library' ? 'page' : null" @click="setTab('library')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="16" rx="1"/><path d="m17.5 6 3 13.5"/></svg>
+        Library
+      </button>
+      <button class="tabbar-btn" :class="{ active: tab === 'live' }" :aria-current="tab === 'live' ? 'page' : null" @click="setTab('live')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="m8 3 4 4 4-4"/></svg>
+        Live TV
+      </button>
+      <button class="tabbar-btn" :class="{ active: tab === 'mylist' }" :aria-current="tab === 'mylist' ? 'page' : null" @click="setTab('mylist')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h12v18l-6-4-6 4z"/></svg>
+        My List
+      </button>
+      <button class="tabbar-btn" :class="{ active: tab === 'downloads' }" :aria-current="tab === 'downloads' ? 'page' : null" @click="setTab('downloads')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Downloads
+      </button>
+    </nav>
+
+    <!-- Toast -->
+    <div class="toast" :class="{ error: toast.error }" v-if="toast.show" role="status" aria-live="polite">{{ toast.message }}</div>
+  </div>
+
+  <script src="/vendor/vue.js"></script>
+  <script src="/nav.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

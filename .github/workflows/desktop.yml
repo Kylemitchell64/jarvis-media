@@ -1,0 +1,39 @@
+name: Desktop app
+
+# Builds and tests the tray app in desktop/ on Windows, with the compiler that
+# ships with Windows. Runs only for changes under desktop/, since Windows runners
+# bill at twice the Linux rate. The exe is kept as an artifact for a look.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop.yml'
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop.yml'
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build and run the tests
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File desktop\build.ps1 -Test
+      - name: Upload the app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jarvis-media-tray
+          path: desktop/out/Jarvis Media.exe
+          retention-days: 14
+          if-no-files-found: error

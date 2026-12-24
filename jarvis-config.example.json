@@ -1,0 +1,65 @@
+{
+  "_about": "Jarvis Media settings for one PC. Setup.cmd creates jarvis-config.json from your answers (or reads yours) and keeps a backup in backupFolder (Videos\\JARVIS-MEDIA, next to Movies and TV Shows). Keep that file: it is all you need to set this PC up again. It holds secrets, so do not share it or commit it.",
+
+  "tmdbApiKey": "",
+  "deletePin": "",
+  "port": 8090,
+  "backupFolder": "%USERPROFILE%\\Videos\\JARVIS-MEDIA",
+
+  "downloads": {
+    "folder": "%USERPROFILE%\\Videos\\Movies\\Downloads",
+    "incompleteFolder": "%USERPROFILE%\\Videos\\incomplete",
+    "seedRemoveMinutes": 30,
+    "stopSeedingWhenDone": true,
+    "searchSourcesFolder": ""
+  },
+
+  "extras": {
+    "moreSearchSites": false,
+    "warp": false
+  },
+
+  "qbittorrent": {
+    "host": "localhost",
+    "port": 8080,
+    "webUiUser": "jarvis",
+    "webUiPassword": ""
+  },
+
+  "plex": {
+    "host": "127.0.0.1",
+    "port": 32400,
+    "token": ""
+  },
+
+  "disk": {
+    "mediaDrive": "",
+    "lowDiskGB": 10
+  },
+
+  "media": {
+    "movies": [],
+    "tv": []
+  },
+
+  "allowedHosts": [],
+
+  "access": {
+    "mode": "lan",
+    "owners": [],
+    "members": "*",
+    "publicUrl": ""
+  },
+
+  "computers": {
+    "name": "",
+    "others": []
+  },
+
+  "stack": {
+    "services": [
+      { "preset": "qbittorrent" },
+      { "preset": "plex" }
+    ]
+  }
+}

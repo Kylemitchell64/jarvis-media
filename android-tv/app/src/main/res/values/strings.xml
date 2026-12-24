@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Jarvis Media</string>
+    <string name="cannot_reach">Can\'t reach Jarvis Media at %1$s.\nCheck that the PC is on, and that this TV is on the same Wi-Fi or signed in to Tailscale, or correct the address below.</string>
+    <string name="enter_address">Enter the address of the PC running Jarvis Media.</string>
+    <string name="address_hint">jarvis or 192.168.1.50:8090</string>
+    <string name="bad_address">That doesn\'t look like an address. Examples: jarvis, 192.168.1.50:8090</string>
+    <string name="connect">Connect</string>
+    <string name="retry">Try again</string>
+    <string name="find">Find automatically</string>
+    <string name="searching">Looking for Jarvis Media…</string>
+    <string name="not_found">Couldn\'t find Jarvis Media.\nIf it uses Tailscale, open the Tailscale app on this TV and sign in. Otherwise check that the PC is on and on the same Wi-Fi, then enter its address below.</string>
+    <string name="exit">Exit</string>
+    <string name="change_address">Change server address</string>
+    <string name="reload">Reload</string>
+    <string name="cancel">Cancel</string>
+    <string name="plex_missing">The Plex app isn\'t installed on this TV.</string>
+</resources>

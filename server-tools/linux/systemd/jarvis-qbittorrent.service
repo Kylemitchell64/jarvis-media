@@ -1,0 +1,20 @@
+[Unit]
+Description=qBittorrent (Web UI on 127.0.0.1:8080, all traffic through WARP)
+After=jarvis-warp.service
+Wants=jarvis-warp.service
+[Service]
+User=qbittorrent
+SupplementaryGroups=media
+UMask=0002
+ExecStart=/usr/bin/qbittorrent-nox --profile=/var/lib/qbittorrent
+TimeoutStopSec=120
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+Restart=always
+RestartSec=5
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1/32 ::1/128
+[Install]
+WantedBy=multi-user.target

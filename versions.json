@@ -1,0 +1,40 @@
+{
+  "golink": {
+    "source": "https://github.com/tailscale/golink",
+    "commit": "13ea0089111a5f467929dc2ab21932568d3a4744"
+  },
+  "jellyfin": {
+    "version": "12.4",
+    "installer": "https://repo.jellyfin.org/files/server/windows/stable/v12.4/amd64/jellyfin_12.4_windows-x64.exe",
+    "sha256": "52085ad1156450146ffdbda16c783683218bfcf9a6fa70b8232c7b6a36b4a9c6",
+    "hashFrom": "winget manifest Jellyfin.Server 12.4"
+  },
+  "jackett": {
+    "repo": "Jackett/Jackett",
+    "version": "v0.25.188",
+    "asset": "Jackett.Binaries.Windows.zip",
+    "sha256": "5c28018867af2bd0eb0109b569a8ecd4967fd58107a951c61db6c554dca2c0be",
+    "hashFrom": "GitHub release digest, published 2026-12-16"
+  },
+  "flaresolverr": {
+    "repo": "FlareSolverr/FlareSolverr",
+    "version": "v3.5.2",
+    "asset": "flaresolverr_windows_x64.zip",
+    "sha256": "309abd7c821546325ae6c509b40d969c5e39034be2314d21b3f5e0517feda7a7",
+    "hashFrom": "GitHub release digest, published 2026-09-12"
+  },
+  "wgcf": {
+    "repo": "ViRb3/wgcf",
+    "version": "v2.3.1",
+    "asset": "wgcf_2.3.1_windows_amd64.exe",
+    "sha256": "e222fd9443d7cb3264d825a3e86967797fc9c938507c5d93e3cc21e4aed11dcc",
+    "hashFrom": "GitHub release digest, published 2026-10-11"
+  },
+  "sing-box": {
+    "repo": "SagerNet/sing-box",
+    "version": "v1.14.9",
+    "asset": "sing-box-1.14.9-windows-amd64.zip",
+    "sha256": "51fe912f6b357aca1863a747e9e521603c922fdc1557eecbef5f1271186c76f1",
+    "hashFrom": "GitHub release digest, published 2026-12-11"
+  }
+}

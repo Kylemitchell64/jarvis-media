@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher tile (320x180dp). Drawn as vectors so no image files are needed. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:angle="0" android:startColor="#1E1B4B" android:endColor="#0A0A0A" />
+        </shape>
+    </item>
+    <item android:drawable="@drawable/logo_mark" android:gravity="center" android:width="96dp" android:height="96dp" />
+</layer-list>

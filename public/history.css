@@ -1,0 +1,16 @@
+.week-chart { margin: 14px 0 0; }
+.week-head { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+.week-head span { color: var(--text-muted); }
+.week-plot { position: relative; height: 64px; margin-top: 4px; touch-action: pan-y; }
+.week-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.week-grid { stroke: var(--border); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.week-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.week-cross { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--text-muted); pointer-events: none; }
+.week-days { display: flex; font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+.week-days span { flex: 1; }
+.week-table { width: 100%; margin-top: 12px; font-size: 12px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.week-table th { color: var(--text-muted); font-weight: 500; }
+.week-table th, .week-table td { text-align: right; padding: 4px 0 4px 8px; border-bottom: 1px solid var(--border); }
+.week-table th:first-child, .week-table td:first-child { text-align: left; padding-left: 0; }
+.week-more { margin-top: 12px; font-size: 13px; }
+.week-more summary { cursor: pointer; }
