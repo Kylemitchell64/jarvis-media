@@ -5,12 +5,22 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createSourceHealth, newer } = require('../src/sourceHealth');
+const { createSourceHealth, killTree, newer } = require('../src/sourceHealth');
 
 test('versions compare numerically', () => {
   assert.equal(newer('1.10', '1.9'), true);
   assert.equal(newer('1.2', '1.2'), false);
   assert.equal(newer('2.0', '10.1'), false);
+});
+
+test('a hung plugin is ended with its workers on Windows and on Linux', () => {
+  /** @type {any[]} */
+  const done = [];
+  const system = { run: (/** @type {any[]} */ ...a) => { done.push(['run', ...a]); }, kill: (/** @type {any[]} */ ...a) => { done.push(['kill', ...a]); } };
+  killTree(42, { ...system, platform: 'win32' });
+  killTree(42, { ...system, platform: 'linux' });
+  assert.deepEqual(done, [['run', 'taskkill', ['/PID', '42', '/T', '/F']], ['kill', -42, 'SIGKILL']]);
+  assert.doesNotThrow(() => killTree(42, { platform: 'linux', kill: () => { throw new Error('ESRCH'); } }));
 });
 
 test('source check: updates official, switches dead sources off after 2 fails and back on when they work, announces community updates', async (t) => {

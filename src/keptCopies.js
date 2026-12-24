@@ -27,6 +27,8 @@ const FIRST_TICK_MS = 5 * 60 * 1000;
 const COPY_EVERY_MS = 22 * HOUR_MS;
 const RECHECK_EVERY_MS = 7 * DAY_MS;
 const KEEP = 7;
+/** A file that stops arriving is given up after this long; a large one may take as long as it needs. */
+const STALLED_MS = 60 * 1000;
 /** Left free on this drive whatever happens. */
 const RESERVE_BYTES = 5 * 1024 ** 3;
 const PARTIAL = '.new';
@@ -40,8 +42,9 @@ const CHECKED = 'checked.json';
  * @param {import('./logger').Logger} deps.logger
  * @param {() => number} [deps.now]
  * @param {(dir: string) => Promise<{ bsize: number, bavail: number }>} [deps.statfs]
+ * @param {number} [deps.stalledMs]
  */
-function createKeptCopies({ computers, dir, logger, now = Date.now, statfs = fsp.statfs }) {
+function createKeptCopies({ computers, dir, logger, now = Date.now, statfs = fsp.statfs, stalledMs = STALLED_MS }) {
   /** @type {Map<string, { onSince: number | null, old: boolean, checkedAt: number, retriedAt: number, bad: string[] }>} */
   const states = new Map();
   /** @type {Promise<void> | null} */
@@ -85,11 +88,17 @@ function createKeptCopies({ computers, dir, logger, now = Date.now, statfs = fsp
         let left = f.size;
         const limit = new Transform({
           transform(chunk, _encoding, done) {
+            stalled.refresh();
             left -= chunk.length;
             done(left < 0 ? new Error(`${f.path} is longer than announced`) : null, chunk);
           },
         });
-        await pipeline(Readable.fromWeb(/** @type {any} */ (body)), limit, fs.createWriteStream(to));
+        const stalled = setTimeout(() => limit.destroy(new Error(`${f.path} stopped arriving`)), stalledMs);
+        try {
+          await pipeline(Readable.fromWeb(/** @type {any} */ (body)), limit, fs.createWriteStream(to));
+        } finally {
+          clearTimeout(stalled);
+        }
       }
       await fsp.writeFile(path.join(partial, MANIFEST), JSON.stringify(manifest, null, 2));
       await verifyApart(partial);

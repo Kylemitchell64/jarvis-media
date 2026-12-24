@@ -9,6 +9,9 @@ const MAX_LIST = 500;
 /** Request body fields worth recording. PINs, links and tokens are never among them. */
 const DETAIL_FIELDS = ['title', 'name', 'type', 'mediaType', 'id', 'tmdbId', 'key', 'season', 'hash', 'hashes', 'label', 'stopSeedingWhenDone', 'deleteFiles', 'approve'];
 const MAX_DETAIL_LENGTH = 200;
+/** Refused requests of one device written down in full per minute. More are only counted, or they would push everything else out of the file. */
+const REFUSED_PER_MINUTE = 30;
+const MINUTE_MS = 60 * 1000;
 
 /**
  * @typedef {object} AuditEntry
@@ -33,7 +36,7 @@ function details(body) {
     const value = /** @type {Record<string, unknown>} */ (body)[field];
     if (value === undefined) continue;
     out[field] = typeof value === 'string' ? value.slice(0, MAX_DETAIL_LENGTH)
-      : Array.isArray(value) ? value.slice(0, 20).map((v) => String(v).slice(0, 64))
+      : Array.isArray(value) ? value.slice(0, 20).map((v) => (typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, 64) : '?')) // String() throws on an object with its own toString
       : typeof value === 'number' || typeof value === 'boolean' ? value
       : undefined;
   }
@@ -62,6 +65,30 @@ function createAudit({ file, now = Date.now, logger }) {
     return queue;
   }
 
+  /** @param {import('./access').User | undefined} user */
+  const who = (user) => ({ user: user?.id || 'unknown', name: user?.name || '', role: user?.role || '', via: user?.via || '' });
+
+  /** Refused requests in this minute, by device: one must not hide what another tried. @type {Map<string, { count: number, user?: import('./access').User }>} */
+  const refused = new Map();
+  /** @type {NodeJS.Timeout | null} */
+  let minute = null;
+  /** Whether to write a refused request down. @param {import('./access').User | undefined} user */
+  function roomForRefused(user) {
+    minute ??= setTimeout(() => {
+      minute = null;
+      for (const { count, user: whose } of refused.values()) {
+        const more = count - REFUSED_PER_MINUTE;
+        if (more > 0) append({ at: new Date(now()).toISOString(), ...who(whose), method: 'POST', path: '/api', status: 429, details: { title: `${more} more refused requests` } });
+      }
+      refused.clear();
+    }, MINUTE_MS).unref();
+    const device = user?.clientKey || 'unknown';
+    const entry = refused.get(device) || { count: 0, user };
+    entry.count += 1;
+    refused.set(device, entry);
+    return entry.count <= REFUSED_PER_MINUTE;
+  }
+
   return {
     /** Resolves once every entry recorded so far is on disk. */
     idle() {
@@ -79,14 +106,12 @@ function createAudit({ file, now = Date.now, logger }) {
         const record = (/** @type {boolean} */ left) => {
           /** @type {import('./access').User | undefined} */
           const user = res.locals.user;
+          if (!left && res.statusCode >= 400 && !roomForRefused(user)) return;
           append({
             at: new Date(now()).toISOString(),
-            user: user?.id || 'unknown',
-            name: user?.name || '',
-            role: user?.role || '',
-            via: user?.via || '',
+            ...who(user),
             method: req.method,
-            path: req.baseUrl + req.path,
+            path: (req.baseUrl + req.path).slice(0, MAX_DETAIL_LENGTH),
             status: left ? 0 : res.statusCode, // 0: not known, and it may still be refused
             details: details(req.body),
             ...(left ? { left } : {}),

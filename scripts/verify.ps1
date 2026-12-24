@@ -14,18 +14,19 @@ if (-not $running) { $problems.Add('qBittorrent is not running') }
 Show 'Web UI password set' ([bool](Select-String -Path $ini -Pattern '^(WebUI\\)?Password_PBKDF2=.+' -Quiet -ErrorAction SilentlyContinue))
 
 # The Web UI must listen on loopback only: localhost logins skip the password.
-$listen = @(Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { $_.LocalAddress } | Sort-Object -Unique)
-Show 'Port 8080 listens on' ($(if ($listen.Count) { $listen -join ', ' } else { 'nothing' }))
-if (-not $listen.Count) { $problems.Add('nothing listens on port 8080') }
+$qbtPort = Get-QbtPort
+$listen = @(Get-NetTCPConnection -LocalPort $qbtPort -State Listen -ErrorAction SilentlyContinue | ForEach-Object { $_.LocalAddress } | Sort-Object -Unique)
+Show "Port $qbtPort listens on" ($(if ($listen.Count) { $listen -join ', ' } else { 'nothing' }))
+if (-not $listen.Count) { $problems.Add("nothing listens on port $qbtPort") }
 $wide = @($listen | Where-Object { $_ -notin '127.0.0.1', '::1' })
 if ($wide.Count) { $problems.Add("Web UI is reachable beyond this PC ($($wide -join ', ')); run configure-qbt.ps1 with qBittorrent closed") }
 
 try {
-    $r = Invoke-WebRequest -Uri 'http://127.0.0.1:8080/' -UseBasicParsing -TimeoutSec 8
+    $r = Invoke-WebRequest -Uri "$(Get-QbtUrl)/" -UseBasicParsing -TimeoutSec 8
     Show 'Web UI on localhost' "HTTP $($r.StatusCode)"
 } catch {
     Show 'Web UI on localhost' "FAILED: $($_.Exception.Message)"
-    $problems.Add('Web UI does not answer on 127.0.0.1:8080')
+    $problems.Add("Web UI does not answer on 127.0.0.1:$qbtPort")
 }
 
 # No task of its own: the JarvisMedia task starts Jarvis, which starts

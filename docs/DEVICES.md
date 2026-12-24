@@ -66,7 +66,7 @@ curl -fsSO https://<a computer that runs Jarvis>.ts.net/api/setup/linux.sh
 sudo bash linux.sh https://<that computer>.ts.net
 ```
 
-`setup-spare.sh` installs Node, qBittorrent behind its own WARP tunnel, and Jarvis, each with a systemd unit. Run it again to update: the settings, data and tunnel keys stay, and the old version goes back if the new one does not start. It turns qBittorrent off if the computer does not enforce the network limit that keeps downloads in the tunnel. It does not pair by itself: add the computer in Settings, Devices.
+`setup-spare.sh` installs Node, qBittorrent behind its own WARP tunnel, and Jarvis, each with a systemd unit. Run it again to update: the settings, data and tunnel keys stay, and the old version goes back if the new one does not start. Before qBittorrent starts it checks that the computer enforces the network limit that keeps downloads in the tunnel; if it does not, qBittorrent stays off. It does not pair by itself: add the computer in Settings, Devices.
 
 Not tested yet: a computer that is really signed in to Tailscale, publishing its site with Serve, and pairing it afterwards.
 

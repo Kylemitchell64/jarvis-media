@@ -53,6 +53,8 @@ Naming trap: `/api/library/*` is the qBittorrent search/add API. The Plex librar
 | `requests.js` | Requests: one entry per title in `data/requests.json` with everyone who asked; the owner approves or declines. Deciding only records it and tells the askers (per-person notices, audience `user:<id>`); nothing is added by itself |
 | `watchlist.js` | My List: one JSON file in `data/`, serialised atomic writes |
 | `replaceFile.js` | How every small state file is saved: whole or not at all, also through a power cut or while another program has it open |
+| `episodes.js` | Which seasons and episodes a release name covers. After a pack is added for some missing episodes, switches the others off once its file list is there; what is still to be done is kept in `data/episode-skips.json` |
+| `torrentFile.js` | The info-hash of a .torrent file, so an add knows its download before qBittorrent lists it |
 | `tvLayout.js` | Which folder a TV download goes to. The show each folder is for is kept in `data/show-folders.json`, since Plex knows it only once episodes are in |
 | `update.js` | "Update available" (owner): the newest green commit on main, found the way `scripts\update.ps1` finds it (git and gh, at most every four hours or on demand). Starts that script with fixed arguments, detached, logging to `logs\update.log`; one run at a time |
 | `qr.js` | QR codes for the Connect panel, as SVG (`qrcode-generator`, pinned). `GET /api/connect/qr/:target` serves `tailscale` (the download page) or `jarvis` (the public address, owner and members; no public address, 404). The text is never taken from the request |

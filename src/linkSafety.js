@@ -18,7 +18,7 @@ function isPrivateIp(ip) {
   }
   if (net.isIPv6(ip)) {
     const v = ip.toLowerCase();
-    return v === '::1' || v === '::' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80') || v.startsWith('::ffff:');
+    return v === '::1' || v === '::' || v.startsWith('fc') || v.startsWith('fd') || /^fe[89ab]/.test(v) || v.startsWith('::ffff:');
   }
   return false;
 }
@@ -40,7 +40,8 @@ function isSafeTorrentLink(link) {
     return false;
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
-  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  // "localhost." is the same name as "localhost", so the closing dot goes first.
+  const host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
   if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.lan') || host.endsWith('.home')) return false;
   if (!host.includes('.') && !net.isIP(host)) return false; // a bare name resolves on the home network
   return !isPrivateIp(host);

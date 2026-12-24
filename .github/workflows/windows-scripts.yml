@@ -1,0 +1,40 @@
+name: Windows scripts
+
+# The tests of the PowerShell scripts, in the Windows PowerShell 5.1 the PC has.
+# CI's own parse check runs on Linux in a newer PowerShell, and skips these tests.
+# Runs only when a script changed, since Windows runners bill at twice the Linux rate.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**/*.ps1'
+      - 'test/powershell.test.js'
+      - 'jarvis-config.example.json'
+      - '.github/workflows/windows-scripts.yml'
+  pull_request:
+    paths:
+      - '**/*.ps1'
+      - 'test/powershell.test.js'
+      - 'jarvis-config.example.json'
+      - '.github/workflows/windows-scripts.yml'
+
+concurrency:
+  group: windows-scripts-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Parse and test in Windows PowerShell
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File .github\scripts\Test-PowerShell.ps1
+      # Node's own modules only, so nothing has to be installed.
+      - run: node --test test/powershell.test.js

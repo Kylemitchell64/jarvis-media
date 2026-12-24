@@ -39,6 +39,8 @@ function Write-Step([string]$text, [string]$level = 'OK') {
     Write-Host "  [$level] $text" -ForegroundColor $color
 }
 . (Join-Path $PSScriptRoot 'tool-downloads.ps1')
+. (Join-Path $PSScriptRoot '..\scripts\common.ps1')
+$qbtUrl = Get-QbtUrl
 
 if (-not $WireOnly) {
 # --- Tools -------------------------------------------------------------------
@@ -62,16 +64,17 @@ if ((Test-InstalledVersion $recordFile 'sing-box' $boxPin.version) -and (Test-Pa
     Write-Step "sing-box $($boxPin.version) is already installed"
 } else {
     $boxZip = Save-PinnedAsset 'sing-box' $ToolsDir
-    Get-Process sing-box -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$warpDir*" } | Stop-Process -Force
     $unpack = Join-Path $ToolsDir 'sing-box-unpack'
     if (Test-Path $unpack) { Remove-Item $unpack -Recurse -Force }
     New-Item -ItemType Directory $unpack | Out-Null
-    tar.exe -xf $boxZip -C $unpack
+    & "$env:SystemRoot\System32\tar.exe" -xf $boxZip -C $unpack
+    $unpacked = ($LASTEXITCODE -eq 0)
     $boxSrc = Get-ChildItem $unpack -Recurse -Filter sing-box.exe | Select-Object -First 1
-    if (-not $boxSrc) { throw 'sing-box did not unpack' }
+    if (-not $unpacked -or -not $boxSrc) { throw 'sing-box did not unpack; the installed version was kept' }
+    # Stopped only now: downloads wait while the tunnel is down.
+    Get-Process sing-box -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$warpDir*" } | Stop-Process -Force -PassThru | Wait-Process -Timeout 10
     Copy-Item $boxSrc.FullName $boxExe -Force
     Remove-Item $unpack, $boxZip -Recurse -Force
-    Set-InstalledRecord $recordFile 'sing-box' $boxPin.version $boxPin.sha256
     Write-Step "sing-box $($boxPin.version) installed in $warpDir"
 }
 
@@ -114,8 +117,10 @@ $config = [ordered]@{
 }
 $configFile = Join-Path $warpDir 'sing-box.json'
 [IO.File]::WriteAllText($configFile, ($config | ConvertTo-Json -Depth 8), (New-Object Text.UTF8Encoding $false))
-$check = & (Join-Path $warpDir 'sing-box.exe') check -c $configFile 2>&1 | Out-String
+$check = Invoke-Native { & $boxExe check -c $configFile 2>&1 } | Out-String
 if ($LASTEXITCODE -ne 0) { throw "sing-box rejected its config: $check" }
+# Written down only once it is known to run here: until then the next run fetches it again.
+Set-InstalledRecord $recordFile 'sing-box' $boxPin.version $boxPin.sha256
 Write-Step "tunnel config written (proxy on 127.0.0.1:$ProxyPort only)"
 }
 
@@ -138,7 +143,7 @@ Write-Step 'the tunnel is up and exits through Cloudflare WARP'
 # proxy mandatory in libtorrent 1.2 (no direct fallback, no incoming
 # connections), so a dead tunnel means no torrent traffic, not a leak.
 $qs = New-Object Microsoft.PowerShell.Commands.WebRequestSession
-Invoke-WebRequest -Method Post 'http://localhost:8080/api/v2/auth/login' -Body 'username=x&password=x' -Headers @{ Referer = 'http://localhost:8080' } -WebSession $qs -UseBasicParsing | Out-Null
+Invoke-WebRequest -Method Post "$qbtUrl/api/v2/auth/login" -Body 'username=x&password=x' -Headers @{ Referer = $qbtUrl } -WebSession $qs -UseBasicParsing | Out-Null
 $prefs = [ordered]@{
     proxy_type = 'SOCKS5'; proxy_ip = '127.0.0.1'; proxy_port = $ProxyPort; proxy_auth_enabled = $false
     proxy_hostname_lookup = $true; proxy_peer_connections = $true
@@ -158,8 +163,8 @@ $prefs = [ordered]@{
     ) -join "`n")
 }
 $body = 'json=' + [uri]::EscapeDataString(($prefs | ConvertTo-Json -Compress))
-Invoke-WebRequest -Method Post 'http://localhost:8080/api/v2/app/setPreferences' -Body $body -ContentType 'application/x-www-form-urlencoded' -Headers @{ Referer = 'http://localhost:8080' } -WebSession $qs -UseBasicParsing | Out-Null
-$now = Invoke-RestMethod 'http://localhost:8080/api/v2/app/preferences' -Headers @{ Referer = 'http://localhost:8080' } -WebSession $qs
+Invoke-WebRequest -Method Post "$qbtUrl/api/v2/app/setPreferences" -Body $body -ContentType 'application/x-www-form-urlencoded' -Headers @{ Referer = $qbtUrl } -WebSession $qs -UseBasicParsing | Out-Null
+$now = Invoke-RestMethod "$qbtUrl/api/v2/app/preferences" -Headers @{ Referer = $qbtUrl } -WebSession $qs
 if ($now.proxy_type -ne 'SOCKS5' -or "$($now.proxy_port)" -ne "$ProxyPort" -or -not $now.anonymous_mode) { throw 'qBittorrent did not take the proxy settings' }
 Write-Step 'qBittorrent: peers, trackers, downloads and search plugins go through the tunnel only (anonymous mode on, UPnP off)'
 

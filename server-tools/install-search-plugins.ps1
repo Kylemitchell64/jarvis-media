@@ -25,7 +25,7 @@ if (-not $plugins.Count -and -not $switchedOff.Count) {
     return
 }
 
-$base = "http://localhost:$(Get-EnvValue 'QBT_PORT' '8080')"
+$base = Get-QbtUrl
 $ref = @{ Referer = $base }
 $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
 Invoke-WebRequest -Method Post "$base/api/v2/auth/login" -Body 'username=x&password=x' -Headers $ref -WebSession $session -UseBasicParsing | Out-Null

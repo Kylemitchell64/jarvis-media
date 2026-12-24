@@ -123,6 +123,16 @@ test('screens are limited, and one that went quiet is stopped and frees its plac
   assert.ok(!plex.calls.some((c) => c.includes(`/stop?session=${ids[0]}`)));
 });
 
+test('screens that tune in at the same moment share the limit, and a refused one takes no place', async () => {
+  const plex = fakePlex([plexItem('Show', 1)]);
+  const live = channel(plex);
+  const tuned = await Promise.allSettled(Array.from({ length: 8 }, () => live.tune('me')));
+  assert.equal(tuned.filter((r) => r.status === 'fulfilled').length, 3);
+  assert.equal(plex.calls.filter((c) => c.includes('/start.m3u8')).length, 3);
+  const empty = channel(fakePlex([]));
+  for (let i = 0; i < 5; i++) await assert.rejects(empty.tune('me'), /no episodes/);
+});
+
 test('a stream that does not start leaves nothing running', async () => {
   const plex = fakePlex([plexItem('Show', 1)]);
   plex.state.startStatus = 500;

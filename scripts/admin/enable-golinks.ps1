@@ -43,6 +43,7 @@ $Database = Join-Path $DataDir 'links.db'
 $Seed = Join-Path $DataDir 'starter-links.jsonl'
 $TailscaleExe = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe'
 $JoinTimeoutSec = 90
+$RejoinTimeoutSec = 30
 $AnswerTimeoutSec = 90
 
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -71,7 +72,7 @@ if (-not (Test-Path $TailscaleExe)) {
     Warn 'Tailscale is not installed. Run scripts\admin\enable-tailscale.ps1 first.'
     Result 'refused' 'Tailscale missing'
 }
-$status = & $TailscaleExe status --json 2>$null | ConvertFrom-Json
+$status = Invoke-Native { & $TailscaleExe status --json 2>$null } | ConvertFrom-Json
 if (-not $status -or $status.BackendState -ne 'Running') {
     Warn 'Tailscale is not connected on this PC. Run scripts\admin\enable-tailscale.ps1 first.'
     Result 'refused' 'Tailscale not connected'
@@ -90,7 +91,7 @@ $download = Join-Path ([System.IO.Path]::GetTempPath()) ("golink-" + [guid]::New
 New-Item -ItemType Directory -Force $download | Out-Null
 try {
     Push-Location $ProjectDir
-    gh release download $tag --pattern 'golink.exe*' --dir $download 2>$null
+    Invoke-Native { gh release download $tag --pattern 'golink.exe*' --dir $download 2>$null }
     $fetched = ($LASTEXITCODE -eq 0)
     Pop-Location
     if (-not $fetched) { Result 'failed' "could not download the release $tag (has CI published it? is gh signed in?)" }
@@ -133,10 +134,29 @@ $arguments = @('-sqlitedb', "`"$Database`"", '-config-dir', "`"$StateDir`"", '-s
 
 # --- 3. Join the tailnet (first time only) -----------------------------------------------------
 Step 'Joining the tailnet as "go"'
+# golink writes its state file before it has joined, so the file alone proves
+# nothing: the tailnet itself says which devices "go" are connected. It also lists
+# ones that are off, such as one from before Windows was installed again.
+function Get-GoDevices {
+    $tailnet = Invoke-Native { & $TailscaleExe status --json 2>$null } | ConvertFrom-Json
+    if (-not $tailnet -or -not $tailnet.Peer) { return }
+    $tailnet.Peer.PSObject.Properties | Where-Object { $_.Value.Online -and [string]$_.Value.DNSName -match '^go(-\d+)?\.' } | ForEach-Object { $_.Name }
+}
+# Whether one is connected that was not among $before.
+function Test-GoJoined([string[]]$before = @()) { return @(Get-GoDevices | Where-Object { $before -notcontains $_ }).Count -gt 0 }
 $stateFile = Join-Path $StateDir 'tailscaled.state'
-if (Test-Path $stateFile) {
+$joined = (Test-Path $stateFile) -and (Test-GoJoined)
+if (-not $joined -and (Test-Path $stateFile)) {
+    # It may only be stopped: with its own state it needs no key.
+    $try = Start-Process -FilePath $Exe -ArgumentList $arguments -WorkingDirectory $DataDir -WindowStyle Hidden -PassThru
+    $deadline = (Get-Date).AddSeconds($RejoinTimeoutSec)
+    while (-not ($joined = Test-GoJoined) -and (Get-Date) -lt $deadline -and -not $try.HasExited) { Start-Sleep -Seconds 2 }
+    if (-not $try.HasExited) { Stop-Process -Id $try.Id -Force }
+}
+if ($joined) {
     Ok 'Already joined'
 } else {
+    $before = @(Get-GoDevices)
     Say 'Create a one-off auth key at https://login.tailscale.com/admin/settings/keys'
     Say '(leave "Reusable" off), then paste it here. It is used once and not saved.'
     $secure = Read-Host '  Auth key' -AsSecureString
@@ -151,11 +171,12 @@ if (Test-Path $stateFile) {
         $plain = $null
     }
     $deadline = (Get-Date).AddSeconds($JoinTimeoutSec)
-    while (-not (Test-Path $stateFile) -and (Get-Date) -lt $deadline -and -not $join.HasExited) { Start-Sleep -Seconds 2 }
+    while (-not (Test-GoJoined $before) -and (Get-Date) -lt $deadline -and -not $join.HasExited) { Start-Sleep -Seconds 2 }
+    $joined = Test-GoJoined $before
     # Give tsnet a moment to finish writing its state before stopping it.
     Start-Sleep -Seconds 5
     if (-not $join.HasExited) { Stop-Process -Id $join.Id -Force }
-    if (-not (Test-Path $stateFile)) { Result 'failed' 'golink did not join the tailnet (an expired or used key?)' }
+    if (-not $joined) { Result 'failed' 'golink did not join the tailnet (an expired or used key?)' }
     Ok 'Joined'
 }
 

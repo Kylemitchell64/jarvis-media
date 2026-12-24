@@ -255,6 +255,8 @@ function createStack({
   const lastState = new Map();
   /** @type {Promise<StackStatus[]> | null} */
   let inFlight = null;
+  /** Whether the check under way starts what is down, or only looks. */
+  let inFlightStarts = false;
   let lastCheck = 0;
   /** @type {NodeJS.Timeout[]} */
   const timers = [];
@@ -277,8 +279,12 @@ function createStack({
    */
   function ensure(reason, { startMissing = true } = {}) {
     if (external) return reportExternal();
-    if (inFlight) return inFlight;
-    lastCheck = now();
+    if (inFlight) {
+      // A look at the state starts nothing, so it does not count as this check.
+      return startMissing && !inFlightStarts ? inFlight.then(() => ensure(reason), () => ensure(reason)) : inFlight;
+    }
+    inFlightStarts = startMissing;
+    if (startMissing) lastCheck = now();
     inFlight = (async () => {
       if (!services.length) return [];
       const running = await processNames();

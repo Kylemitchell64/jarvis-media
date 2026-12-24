@@ -49,6 +49,8 @@ $Indexers = @()
 if (Test-Path $siteList) { $listed = [IO.File]::ReadAllText($siteList) | ConvertFrom-Json; $Indexers = @($listed) }
 
 . (Join-Path $PSScriptRoot 'tool-downloads.ps1')
+. (Join-Path $PSScriptRoot '..\scripts\common.ps1')
+$qbtUrl = Get-QbtUrl
 
 function Wait-Http([string]$url, [int]$seconds) {
     for ($i = 0; $i -lt $seconds; $i++) {
@@ -69,12 +71,10 @@ if (-not $SkipFlareSolverr -and -not $SitesOnly) {
         Write-Step "FlareSolverr $($flarePin.version) is already installed"
     } else {
         $flareZip = Save-PinnedAsset 'flaresolverr' $ToolsDir
-        Get-Process flaresolverr -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$ToolsDir*" } | Stop-Process -Force
-        Start-Sleep 2
-        if (Test-Path (Join-Path $ToolsDir 'flaresolverr')) { Remove-Item (Join-Path $ToolsDir 'flaresolverr') -Recurse -Force }
-        tar.exe -xf $flareZip -C $ToolsDir
-        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $flareExe)) { throw 'FlareSolverr did not unpack' }
-        Remove-Item $flareZip -Force
+        Expand-Tool $flareZip $ToolsDir 'flaresolverr' 'flaresolverr.exe' {
+            Get-Process flaresolverr -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$ToolsDir*" } | Stop-Process -Force
+            Start-Sleep 2
+        }
         Set-InstalledRecord $recordFile 'flaresolverr' $flarePin.version $flarePin.sha256
         Write-Step "FlareSolverr $($flarePin.version) unpacked"
     }
@@ -90,12 +90,10 @@ if (-not $SitesOnly) {
         Write-Step "Jackett $($jackettPin.version) is already installed"
     } else {
         $jackettZip = Save-PinnedAsset 'jackett' $ToolsDir
-        Get-Process JackettConsole, JackettTray, JackettUpdater -ErrorAction SilentlyContinue | Stop-Process -Force
-        Start-Sleep 2
-        if (Test-Path $jackettDir) { Remove-Item $jackettDir -Recurse -Force }
-        tar.exe -xf $jackettZip -C $ToolsDir
-        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $jackettExe)) { throw 'Jackett did not unpack' }
-        Remove-Item $jackettZip -Force
+        Expand-Tool $jackettZip $ToolsDir 'Jackett' 'JackettConsole.exe' {
+            Get-Process JackettConsole, JackettTray, JackettUpdater -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep 2
+        }
         Set-InstalledRecord $recordFile 'jackett' $jackettPin.version $jackettPin.sha256
         Write-Step "Jackett $($jackettPin.version) unpacked"
     }
@@ -163,8 +161,8 @@ if (Test-Path $engines) {
     Write-Step "qBittorrent's jackett plugin now points at this Jackett"
     try {
         $qs = New-Object Microsoft.PowerShell.Commands.WebRequestSession
-        Invoke-WebRequest -Method Post 'http://localhost:8080/api/v2/auth/login' -Body 'username=x&password=x' -Headers @{ Referer = 'http://localhost:8080' } -WebSession $qs -UseBasicParsing | Out-Null
-        Invoke-WebRequest -Method Post 'http://localhost:8080/api/v2/search/enablePlugin' -Body 'names=jackett&enable=true' -Headers @{ Referer = 'http://localhost:8080' } -WebSession $qs -UseBasicParsing | Out-Null
+        Invoke-WebRequest -Method Post "$qbtUrl/api/v2/auth/login" -Body 'username=x&password=x' -Headers @{ Referer = $qbtUrl } -WebSession $qs -UseBasicParsing | Out-Null
+        Invoke-WebRequest -Method Post "$qbtUrl/api/v2/search/enablePlugin" -Body 'names=jackett&enable=true' -Headers @{ Referer = $qbtUrl } -WebSession $qs -UseBasicParsing | Out-Null
         Write-Step "qBittorrent's jackett plugin is switched on"
     } catch { Write-Step "couldn't switch on the jackett plugin in qBittorrent: $($_.Exception.Message)" 'WARN' }
 } else {

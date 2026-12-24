@@ -48,13 +48,14 @@ function createSettings({ config, configFile, logger }) {
         }
         next[name] = raw;
       }
-      Object.assign(values, next);
+      // Saved first: when that fails, nothing has changed.
       const saved = Object.keys(next).length > 0 && updateConfigFile(configFile, (cfg) => {
         for (const [name, value] of Object.entries(next)) {
           const { section, key } = NUMBERS[name];
           cfg[section] = { ...(cfg[section] || {}), [key]: value };
         }
-      });
+      }, logger);
+      Object.assign(values, next);
       if (Object.keys(next).length) logger?.info('settings changed', next);
       return { values: { ...values }, saved };
     },

@@ -12,7 +12,7 @@ const SECRET_PATTERNS = [
   /(X-Plex-Token[=:]\s*)[^&\s"']+/gi,
   /(ntfy\.sh\/)[A-Za-z0-9_-]+/gi,
   /("?pin"?\s*[:=]\s*"?)[^",}\s]+/gi,
-  /([?&](?:apikey|api-key|token|access_token)=)[^&\s"']+/gi,
+  /([?&](?:[a-z_]*api_?key|api-key|passkey|authkey|torrent_pass|token|access_token)=)[^&\s"']+/gi,
   /(Authorization:\s*\S+\s+)[^\s"']+/gi,
 ];
 

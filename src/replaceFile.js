@@ -62,6 +62,21 @@ async function readPatiently(file) {
   }
 }
 
+/**
+ * A state file that could not be read is moved out of the way, so the next save
+ * does not replace what may still be saved by hand. One that is not there is a
+ * first start and needs nothing.
+ * @param {string} file @param {any} err why it could not be read @param {number} at
+ * @param {import('./logger').Logger} [logger]
+ */
+function setAside(file, err, at, logger) {
+  if (err?.code === 'ENOENT') return;
+  logger?.warn(`${path.basename(file)} unreadable, starting empty`, { error: String(err?.message || err) });
+  try {
+    fs.renameSync(file, `${file}.corrupt-${at}`);
+  } catch { /* it stays where it is */ }
+}
+
 /** Saves in progress, by file: two at once would share the temporary file. @type {Map<string, Promise<void>>} */
 const saving = new Map();
 
@@ -129,4 +144,4 @@ function overwriteFile(file, text) {
   }
 }
 
-module.exports = { readPatiently, replaceFile, saveFile, overwriteFile };
+module.exports = { readPatiently, replaceFile, saveFile, overwriteFile, setAside };

@@ -30,6 +30,24 @@ function Read-JarvisConfig {
     try { return [IO.File]::ReadAllText($ConfigFile) | ConvertFrom-Json } catch { return $null }
 }
 
+# Runs a program that may print warnings. With ErrorActionPreference 'Stop', Windows
+# PowerShell takes redirected error output of a program for an error and ends the script.
+function Invoke-Native([scriptblock]$Command) {
+    $ErrorActionPreference = 'Continue'
+    & $Command
+}
+
+# The name and value of one .env line, read as the server reads it: what follows
+# a # is a comment, unless the value is quoted. Nothing for any other line.
+function ConvertFrom-EnvLine([string]$Line) {
+    if ($Line -notmatch '^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$') { return $null }
+    $name = $matches[1]
+    $value = $matches[2]
+    if ($value -match '^"([^"]*)"' -or $value -match "^'([^']*)'") { $value = $matches[1] }
+    else { $value = ($value -split '#', 2)[0].Trim() }
+    return [pscustomobject]@{ Name = $name; Value = $value }
+}
+
 # One setting by its .env name: from jarvis-config.json when it exists
 # (it is the source of truth), otherwise from .env.
 function Get-EnvValue([string]$Name, [string]$Default = '') {
@@ -45,11 +63,13 @@ function Get-EnvValue([string]$Name, [string]$Default = '') {
     }
     $envFile = Join-Path $ProjectDir '.env'
     if (-not (Test-Path $envFile)) { return $Default }
-    $line = Get-Content $envFile | Where-Object { $_ -match "^\s*$([regex]::Escape($Name))\s*=" } | Select-Object -Last 1
-    if (-not $line) { return $Default }
-    $value = ($line -split '=', 2)[1].Trim().Trim('"').Trim("'")
-    if ($value) { return $value } else { return $Default }
+    $setting = Get-Content $envFile | ForEach-Object { ConvertFrom-EnvLine $_ } | Where-Object { $_.Name -ceq $Name } | Select-Object -Last 1
+    if ($setting -and $setting.Value) { return $setting.Value } else { return $Default }
 }
+
+# qBittorrent's Web UI, on the port the config says.
+function Get-QbtPort { [int](Get-EnvValue 'QBT_PORT' '8080') }
+function Get-QbtUrl { "http://127.0.0.1:$(Get-QbtPort)" }
 
 # Where qBittorrent.ini keeps the Web UI settings, as a "section|key prefix".
 # qBittorrent 5.3 (settings version 11) moved them to a section of their own and

@@ -64,8 +64,10 @@ class TtlCache {
     this.entries.delete(key);
   }
 
+  /** What is being loaded now was asked for before this, so it is not kept either. */
   clear() {
     this.entries.clear();
+    this.inFlight.clear();
   }
 
   /**
@@ -81,13 +83,15 @@ class TtlCache {
 
     let pending = this.inFlight.get(key);
     if (!pending) {
-      pending = loader()
+      /** @type {Promise<V>} */
+      const loading = loader()
         .then((value) => {
-          this.set(key, value, ttlMs, staleMs);
+          if (this.inFlight.get(key) === loading) this.set(key, value, ttlMs, staleMs);
           return value;
         })
-        .finally(() => this.inFlight.delete(key));
-      this.inFlight.set(key, pending);
+        .finally(() => { if (this.inFlight.get(key) === loading) this.inFlight.delete(key); });
+      pending = loading;
+      this.inFlight.set(key, loading);
     }
 
     try {

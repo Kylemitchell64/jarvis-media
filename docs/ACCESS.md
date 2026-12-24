@@ -10,10 +10,10 @@ Who can open Jarvis Media, how they are identified, and what to do when the usua
 |---|---|---|
 | Reachable from | any device on the home network, `http://<pc-ip>:8090` | devices on your tailnet, `https://jarvis.<tailnet>.ts.net` or `http://jarvis/` |
 | Server listens on | every interface | `127.0.0.1` only |
-| Who you are | everyone is the household owner | your Tailscale account |
+| Who you are | everyone who can reach it is the household owner | your Tailscale account |
 | Away from home | no | yes, with no port forwarding |
 
-`scripts\admin\enable-tailscale.ps1` (administrator PowerShell) switches a PC from `lan` to `tailscale`; `-Disable` switches it back.
+`scripts\admin\enable-tailscale.ps1` (administrator PowerShell) switches a PC from `lan` to `tailscale`; `-Disable` switches it back. qBittorrent's Web UI stays on the PC only, and Jellyfin stays on the tailnet. While Tailscale stays connected in `lan` mode, every device on the tailnet reaches the server too, and counts as the owner.
 
 ## How identity works in tailscale mode
 

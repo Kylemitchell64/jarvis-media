@@ -176,7 +176,8 @@ if ($candidates) {
     if ($oldEnv) {
         $vals = @{}
         foreach ($line in Get-Content $oldEnv) {
-            if ($line -match '^\s*([A-Z_]+)\s*=\s*(.*)$') { $vals[$matches[1]] = $matches[2].Trim().Trim('"').Trim("'") }
+            $setting = ConvertFrom-EnvLine $line
+            if ($setting) { $vals[$setting.Name] = $setting.Value }
         }
         if ($vals.TMDB_API_KEY -and $vals.TMDB_API_KEY -ne 'your_tmdb_api_key_here') { $cfg.tmdbApiKey = $vals.TMDB_API_KEY }
         if ($vals.DELETE_PIN) { $cfg.deletePin = $vals.DELETE_PIN }
@@ -189,6 +190,14 @@ if ($candidates) {
         if ($vals.MEDIA_DRIVE) { $cfg.disk.mediaDrive = $vals.MEDIA_DRIVE }
         if ($vals.LOW_DISK_GB) { $cfg.disk.lowDiskGB = [int]$vals.LOW_DISK_GB }
         if ($vals.SEED_REMOVE_MINUTES) { $cfg.downloads.seedRemoveMinutes = [int]$vals.SEED_REMOVE_MINUTES }
+        # Left out, a site that only the tailnet could open would be open to the whole home network.
+        $list = { param($text) @($text -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
+        if ($vals.ACCESS_MODE) { $cfg.access.mode = $vals.ACCESS_MODE }
+        if ($vals.ACCESS_OWNERS) { $cfg.access.owners = @(& $list $vals.ACCESS_OWNERS) }
+        if ($vals.ACCESS_MEMBERS) { $cfg.access.members = if ($vals.ACCESS_MEMBERS -eq '*') { '*' } else { @(& $list $vals.ACCESS_MEMBERS) } }
+        elseif ($vals.ACCESS_MODE) { $cfg.access.members = @() } # what the server took a missing one for; the template says everyone
+        if ($vals.PUBLIC_URL) { $cfg.access.publicUrl = $vals.PUBLIC_URL }
+        if ($vals.ALLOWED_HOSTS) { $cfg.allowedHosts = @(& $list $vals.ALLOWED_HOSTS) }
         $oldStack = Join-Path (Split-Path $oldEnv) 'stack.json'
         if (Test-Path $oldStack) { $cfg.stack = Read-Json $oldStack }
         Ok "Brought your settings over from $oldEnv"
@@ -512,7 +521,11 @@ Ok "Starts $(if ($startMode -eq 'boot') { 'at startup, before anyone signs in' }
 # A restart interrupts whoever is using the site, so only for something the server reads.
 $restart = @($changed | Where-Object { $_ -in 'files', 'config', 'packages' }).Count -gt 0
 $up = Test-JarvisRunning
-if (-not $up) { Start-ScheduledTask -TaskName 'JarvisMedia'; $changed.Add('started Jarvis') }
+if (-not $up) {
+    # start.ps1 may be in its pause after a crash; the task would not start a second one.
+    New-Item -ItemType File -Force $WakeFile | Out-Null
+    Start-ScheduledTask -TaskName 'JarvisMedia'; $changed.Add('started Jarvis')
+}
 elseif ($restart) {
     # Its own RESULT line would be a second one here, and it gives up sooner than the wait below.
     & "$dst\scripts\restart.ps1" 6>$null
@@ -538,6 +551,13 @@ if ($stackPresets -contains 'qbittorrent' -and (Test-Path $apps.qbittorrent.exe)
     }
 }
 
+# True when qBittorrent sends its traffic to the proxy install-warp.ps1 sets up.
+function Test-WarpProxyLeft([string]$iniFile) {
+    if (-not (Test-Path $iniFile)) { return $false }
+    $text = [IO.File]::ReadAllText($iniFile)
+    return ($text -match '(?m)^Proxy\\Type=SOCKS5\s*$') -and ($text -match '(?m)^Proxy\\IP=127\.0\.0\.1\s*$')
+}
+
 # Optional extras (asked above, saved in the config as "extras"). Installed once;
 # their scripts update them when run again.
 $tools = Join-Path $env:USERPROFILE 'JarvisTools'
@@ -555,6 +575,9 @@ if ($cfg.extras.warp) {
         if ($warpReady) { & "$dst\server-tools\install-warp.ps1" -WireOnly } else { & "$dst\server-tools\install-warp.ps1" }
         Ok 'Downloads and searches go through WARP (the VPN dot in Jarvis shows it)'
     } catch { Need "WARP: $($_.Exception.Message). Run server-tools\install-warp.ps1 later." }
+} elseif ((Test-Path (Join-Path $tools 'warp')) -and (Test-WarpProxyLeft (Join-Path $env:APPDATA 'qBittorrent\qBittorrent.ini'))) {
+    # Not changed here: it would put the home address in front of every peer.
+    Need 'WARP is off, but qBittorrent (and Jackett, if installed) still use its proxy, so nothing downloads. Turn WARP on again, or set the proxy to (None) in qBittorrent under Tools > Options > Connection and in Jackett'
 }
 
 # The TV app the TV downloads from this PC (connect.html links to it).

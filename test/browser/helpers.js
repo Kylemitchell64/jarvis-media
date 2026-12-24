@@ -78,16 +78,17 @@ async function markGuideSeen(context, previewUrl) {
  * through, and only when the caller says the mode expects them.
  *
  * @param {import('playwright-core').Page} page
- * @param {{ allowServerErrors?: boolean }} [options]
+ * @param {{ allowServerErrors?: boolean, expected?: RegExp }} [options] `expected`: addresses whose failure is part of the test
  * @returns {string[]}
  */
-function collectErrors(page, { allowServerErrors = false } = {}) {
+function collectErrors(page, { allowServerErrors = false, expected } = {}) {
   /** @type {string[]} */
   const errors = [];
   page.on('pageerror', (err) => errors.push(`page error: ${err.message}`));
   page.on('console', (msg) => {
     if (msg.type() !== 'error') return;
     if (allowServerErrors && /server responded with a status of 5\d\d/.test(msg.text())) return;
+    if (expected?.test(msg.location().url)) return;
     errors.push(`console: ${msg.text()}`);
   });
   return errors;

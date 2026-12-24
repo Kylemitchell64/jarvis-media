@@ -208,7 +208,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     tailnet,
     save: (others) => updateConfigFile(path.join(config.rootDir, 'jarvis-config.json'), (cfg) => {
       cfg.computers = { ...cfg.computers, others };
-    }),
+    }, logger),
   });
   // Their media in this computer's libraries. The callbacks only run later.
   const deviceMedia = createDeviceMedia({
@@ -228,7 +228,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   // plexApi is created below; the callbacks only run once the stream is up.
   const plexEvents = createPlexEvents({
     plex, logger,
-    onLibraryChange: () => plexApi.invalidate(),
+    onLibraryChange: () => plexApi.invalidate({ keepBuild: true }),
     onHomeChange: () => plexApi.invalidateHome(),
   });
   const plexApi = plexRoutes({ plex, tmdb, pinGuard, logger, now, sleep, fileExists, recycleBin, isHidden: deviceMedia.hidden, live: plexEvents.connected });
@@ -301,7 +301,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   // Write down every change, refused ones included; then who is asking, and may they.
   api.use(audit.middleware());
   api.use(access.identifyMiddleware());
-  api.use(access.authorizeMiddleware());
+  // Counted per person or device, before the check of what they may do: refused ones count too.
   const thumbLimiter = rateLimit({ windowMs: 60 * 1000, max: THUMBS_PER_MINUTE, now });
   const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: API_REQUESTS_PER_MINUTE, now });
   api.use((req, res, next) => {
@@ -309,6 +309,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     if (req.path === '/plex/thumb' || req.path === '/jellyfin/thumb' || req.path.startsWith('/img/')) return thumbLimiter(req, res, next);
     return apiLimiter(req, res, next);
   });
+  api.use(access.authorizeMiddleware());
   api.use(accessRoutes({ access, audit, notifications: notifier, config, prefs, jellyfin, now }));
   api.use(catalogRoutes({ tmdb }));
   api.use(requestRoutes({
@@ -360,8 +361,10 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     },
     seenFile: path.join(config.dataDir, 'seen-links.json'),
     foldersFile: path.join(config.dataDir, 'show-folders.json'),
+    skipsFile: path.join(config.dataDir, 'episode-skips.json'),
     afterDelete: (folder, reason) => plexScanner.scanFolder(folder, reason),
     diskUsage: system.diskUsage,
+    mediaDrive: config.mediaDrive,
     lowDiskGB: settings.lowDiskGB,
     audioProbe,
   });

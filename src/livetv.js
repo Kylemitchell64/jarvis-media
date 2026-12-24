@@ -189,6 +189,8 @@ function createLiveTv({ plex, isHidden = () => false, ads, breaks, now = Date.no
   let cache = null;
   /** @type {Map<string, { user: string, usedAt: number, list: string }>} */
   const screens = new Map();
+  /** Screens still choosing their episode: they count for the limit too. */
+  let tuning = 0;
   let scanCheckedAt = -Infinity;
   let scanning = false;
 
@@ -277,17 +279,24 @@ function createLiveTv({ plex, isHidden = () => false, ads, breaks, now = Date.no
     /** Start a stream at the channel's current moment. @param {string} user */
     async tune(user) {
       await sweep();
-      if (screens.size >= MAX_SCREENS) throw new AppError(503, `Live TV is already playing on ${MAX_SCREENS} screens. Close one first.`);
-      const { slots, spots } = await schedule(2);
-      if (!slots.length) throw new AppError(404, 'There are no episodes to show yet. Live TV plays the shows in your library.');
-      const slot = slots[0].end - now() > SKIP_ENDING_MS ? slots[0] : slots[1];
-      const pods = planAds(slot, (slot.file && await breaks?.saved(slot.file)) || [], spots);
-      const moment = momentOf(slot, pods, now());
-      // During the ads after an episode there is nothing left of it to convert.
-      if (moment.pod >= 0 && moment.at >= slot.ms / 1000) return { id: '', start: 0, slot, pods, moment, time: now() };
+      if (screens.size + tuning >= MAX_SCREENS) throw new AppError(503, `Live TV is already playing on ${MAX_SCREENS} screens. Close one first.`);
       const id = `jarvis-tv-${crypto.randomBytes(12).toString('hex')}`;
       const mine = { user, usedAt: now(), list: '' };
-      screens.set(id, mine);
+      let slot, pods, moment;
+      tuning += 1;
+      try {
+        const { slots, spots } = await schedule(2);
+        if (!slots.length) throw new AppError(404, 'There are no episodes to show yet. Live TV plays the shows in your library.');
+        slot = slots[0].end - now() > SKIP_ENDING_MS ? slots[0] : slots[1];
+        pods = planAds(slot, (slot.file && await breaks?.saved(slot.file)) || [], spots);
+        moment = momentOf(slot, pods, now());
+        // During the ads after an episode there is nothing left of it to convert.
+        if (moment.pod >= 0 && moment.at >= slot.ms / 1000) return { id: '', start: 0, slot, pods, moment, time: now() };
+        mine.usedAt = now();
+        screens.set(id, mine);
+      } finally {
+        tuning -= 1;
+      }
       const offset = Math.max(0, Math.floor(moment.at));
       const small = cores <= SMALL_PC_CORES;
       const query = new URLSearchParams({

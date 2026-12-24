@@ -86,9 +86,10 @@ function readConfigFile(rootDir) {
  * so their permissions stay. Secrets in it are carried over untouched.
  * @param {string | undefined} configFile
  * @param {(cfg: any) => void} change edits the parsed file
+ * @param {import('./logger').Logger} [logger]
  * @returns {boolean} false when there is no config file to change
  */
-function updateConfigFile(configFile, change) {
+function updateConfigFile(configFile, change, logger) {
   if (!configFile || !fs.existsSync(configFile)) return false;
   const cfg = JSON.parse(fs.readFileSync(configFile, 'utf8').replace(/^\uFEFF/, ''));
   const backupDir = cfg.backupFolder ? expand(cfg.backupFolder) : path.join(profileDir(), 'Videos', 'JARVIS-MEDIA');
@@ -99,7 +100,9 @@ function updateConfigFile(configFile, change) {
   // which mends a damaged copy, and a copy that cannot be written stops nothing.
   try {
     if (backup !== configFile && fs.existsSync(backup)) overwriteFile(backup, text);
-  } catch { /* its drive may be off or full: scripts\backup.ps1 makes it again */ }
+  } catch (/** @type {any} */ err) { // its drive may be off or full: scripts\backup.ps1 makes it again
+    logger?.warn('the backup copy of the settings was not updated', { error: String(err?.message || err) });
+  }
   overwriteFile(configFile, text);
   return true;
 }

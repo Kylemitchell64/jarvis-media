@@ -63,3 +63,28 @@ test('config: media folders for a computer without Plex', () => {
   assert.throws(() => load({ movies: ['Movies'] }), /full path/);
   assert.throws(() => load({ movies: 5 }), /media/);
 });
+
+const BASH = process.platform === 'win32' ? 'C:\\Program Files\\Git\\bin\\bash.exe' : '/bin/bash';
+
+test('linux setup: a version that does not start makes way for the old one, its Node and its units', { skip: !fs.existsSync(BASH) && 'no bash' }, (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-back-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const put = (/** @type {string} */ file, /** @type {string} */ content) => {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), content);
+  };
+  for (const [folder, content] of [['app', 'new'], ['app.old', 'old'], ['tools/node', 'new'], ['tools/node.old', 'old']]) put(`${folder}/what`, content);
+  put('units/jarvis-media.service', 'new');
+  put('units/jarvis-media.service.d/added.conf', 'new');
+  put('work/units/jarvis-media.service', 'old');
+  put('work/units/jarvis-media.service.d/node.conf', 'old');
+  const script = fs.readFileSync(path.join(__dirname, '..', 'server-tools', 'linux', 'setup-spare.sh'), 'utf8').replace(/\r/g, '');
+  const back = /^back\(\) \{\n[\s\S]*?^\}$/m.exec(script)?.[0];
+  assert.ok(back);
+  put('run.sh', `set -Eeuo pipefail\nAPP=app OLD=app.old NEW=app.new TOOLS=tools UNITS=units WORK=work\nsystemctl() { echo "$1"; }\n${back}\nback\nback\n`);
+  const said = execFileSync(BASH, ['run.sh'], { cwd: dir, encoding: 'utf8' }).trim().split('\n');
+  assert.deepEqual(said.slice(0, 3), ['stop', 'daemon-reload', 'start']);
+  const read = (/** @type {string} */ file) => fs.readFileSync(path.join(dir, file), 'utf8');
+  assert.deepEqual(['app/what', 'tools/node/what', 'units/jarvis-media.service', 'units/jarvis-media.service.d/node.conf'].map(read), Array(4).fill('old'));
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'units', 'jarvis-media.service.d')), ['node.conf']);
+});

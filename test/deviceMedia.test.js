@@ -29,12 +29,13 @@ const TREE = {
  */
 function fakePlex(/** @type {() => number} */ now, locations = [OWN]) {
   const files = { [`${OWN}/Mine.mkv`]: 'plex://movie/mine', [`${DESK}/Heat (1995)/Heat.mkv`]: 'plex://movie/heat', [`${DESK}/Tape/tape.mkv`]: 'local://1' };
-  const state = { locations, /** @type {any[]} */ items: [], /** @type {string[]} */ calls: [], up: true, next: 1 };
+  const state = { locations, /** @type {any[]} */ items: [], /** @type {string[]} */ calls: [], /** @type {Record<string, string> | undefined} */ renames: undefined, up: true, refuseMarks: false, next: 1, reads: 0 };
   /** @type {Record<string, any>} */
   const account = {};
   const scan = () => {
     state.items = state.items.filter((m) => state.locations.some((l) => m.Media[0].Part[0].file.startsWith(`${l}/`)));
     for (const [file, guid] of Object.entries(files)) {
+      if (state.renames?.[path.posix.basename(file)]) continue;
       if (!state.locations.some((l) => file.startsWith(`${l}/`)) || state.items.some((m) => m.Media[0].Part[0].file === file)) continue;
       state.items.push({ ratingKey: String(state.next++), title: path.posix.basename(file), guid, addedAt: Math.floor(now() / 1000), Media: [{ Part: [{ file }] }], ...(guid.startsWith('plex') ? account[guid] : {}) });
     }
@@ -51,11 +52,13 @@ function fakePlex(/** @type {() => number} */ now, locations = [OWN]) {
       if (p === '/library/sections') {
         return { Directory: [{ key: '1', type: 'movie', title: 'Movies & more', agent: 'a', scanner: 'Plex Movie', language: 'en-US', Location: state.locations.map((l) => ({ path: l })) }] };
       }
+      state.reads += 1;
       return { Metadata: p.startsWith('/library/sections/1/all') ? structuredClone(state.items) : [] };
     },
     raw: async (/** @type {string} */ p, { method = 'GET' } = {}) => {
       state.calls.push(`${method} ${p}`);
       const url = new URL(p, 'http://plex');
+      if (state.refuseMarks && url.pathname.startsWith('/:/')) return new Response('', { status: 500 });
       const item = state.items.find((m) => m.ratingKey === (url.searchParams.get('id') || url.searchParams.get('key')));
       if (url.pathname === '/library/sections/1' && method === 'PUT') {
         assert.equal(url.searchParams.get('name'), 'Movies & more');
@@ -135,6 +138,27 @@ test('device media: joins the libraries, leaves when its computer has been off f
   const calls = state.calls.length;
   await pass(20 * MIN);
   assert.equal(state.calls.length, calls, 'and then it is quiet');
+});
+
+test('device media: a title that never comes back does not make it read the library all day', async (t) => {
+  const { media, state, mark, desk, pass } = setup(t);
+  await media.check();
+  mark('tape.mkv', { viewCount: 1 });
+  desk.online = false;
+  await pass(12 * MIN);
+  desk.online = true;
+  await pass(2 * MIN);
+  // As if tape.mkv was renamed while its computer was off: its mark matches nothing.
+  const file = state.items.find((m) => m.title === 'tape.mkv');
+  assert.ok(file, 'the folder is back');
+  desk.online = false;
+  await pass(12 * MIN);
+  desk.online = true;
+  state.renames = { 'tape.mkv': 'other.mkv' };
+  await pass(2 * MIN);
+  const reads = state.reads;
+  await pass(24 * 60 * MIN);
+  assert.ok(state.reads - reads < 40, `${state.reads - reads} reads of the whole library in a day`);
 });
 
 test('device media: marks are written down before anything is removed, or nothing is removed', async (t) => {
@@ -224,4 +248,24 @@ test('library: titles that cannot be played are left out, and shows without an e
     episodes: [{ Id: id(4), SeriesId: id(3), MediaSources: [{ Path: '/off/3.mkv' }] }],
   }, off);
   assert.deepEqual([jf.movies.map((m) => m.title), jf.shows], [['Here'], []]);
+});
+
+test('device media: a computer that goes off again before its marks were put back loses none', async (t) => {
+  const { state, mark, desk, media, pass } = setup(t);
+  await media.check();
+  mark('tape.mkv', { viewCount: 1, userRating: 8 });
+  desk.online = false;
+  await pass(12 * MIN);
+  desk.online = true;
+  state.refuseMarks = true;
+  await pass(3 * MIN);
+  assert.equal(state.items.find((m) => m.title === 'tape.mkv').viewCount, undefined, 'back, without its marks yet');
+  desk.online = false;
+  await pass(12 * MIN);
+  assert.deepEqual(state.locations, [OWN]);
+  state.refuseMarks = false;
+  desk.online = true;
+  await pass(5 * MIN);
+  const tape = state.items.find((m) => m.title === 'tape.mkv');
+  assert.deepEqual([tape.viewCount, tape.userRating], [1, 8]);
 });

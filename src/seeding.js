@@ -58,22 +58,28 @@ function createSeeding({ qbt, stopWhenDone, configFile, logger }) {
   }
 
   /** Write the choice into jarvis-config.json and its backup. */
-  const persist = () => updateConfigFile(configFile, (cfg) => {
-    cfg.downloads = { ...(cfg.downloads || {}), stopSeedingWhenDone: stop };
-  });
+  const persist = (/** @type {boolean} */ value) => updateConfigFile(configFile, (cfg) => {
+    cfg.downloads = { ...(cfg.downloads || {}), stopSeedingWhenDone: value };
+  }, logger);
 
   return {
     get stopWhenDone() { return stop; },
     apply,
     /** @param {boolean} value */
     async set(value) {
+      const saved = persist(!!value); // first: when that fails, nothing has changed
       stop = !!value;
-      const saved = persist();
       await apply().catch((/** @type {any} */ err) => logger?.warn('could not update qBittorrent; it is applied when qBittorrent is back', { error: String(err?.message || err) }));
       return { stopSeedingWhenDone: stop, saved };
     },
     start() {
-      const run = () => apply().catch(() => undefined); // qBittorrent may be starting; try again later
+      let lastProblem = '';
+      // qBittorrent may be starting, so it is tried again later. Said once for each reason, not every round.
+      const run = () => apply().then(() => { lastProblem = ''; }, (/** @type {any} */ err) => {
+        const text = String(err?.message || err);
+        if (text !== lastProblem) logger?.warn('could not check whether finished downloads stop sharing', { error: text });
+        lastProblem = text;
+      });
       timers.push(setTimeout(run, FIRST_CHECK_MS), setInterval(run, CHECK_INTERVAL_MS));
       for (const t of timers) t.unref();
     },

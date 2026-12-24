@@ -15,7 +15,10 @@
 #   4. Binds qBittorrent's Web UI to 127.0.0.1, so only this PC can open it.
 #   5. Restarts Jarvis and checks the HTTPS address answers.
 #
-# -Disable reverses 2-4 (Tailscale itself stays installed).
+# -Disable reverses 2 and 3. Tailscale stays installed, what else is published on
+# the tailnet (Jellyfin) stays published, and qBittorrent's Web UI stays on this PC only.
+# In lan mode everyone who can reach this PC is the owner: the home network, and
+# every device on the tailnet too while Tailscale stays connected here.
 # See docs/ACCESS.md for the access model and what to do when Tailscale is down.
 param(
     [string]$HostName = 'jarvis',
@@ -95,12 +98,18 @@ function Restart-JarvisAndWait {
 
 if ($Disable) {
     Step 'Switching Jarvis back to the home network'
-    if (Test-Path $TailscaleExe) { & $TailscaleExe serve reset 2>$null | Out-Null; Ok 'Tailscale Serve cleared' }
+    if (Test-Path $TailscaleExe) {
+        # Not "serve reset", which would take Jellyfin off the tailnet too.
+        foreach ($entry in '--https=443', '--http=80') { Invoke-Native { & $TailscaleExe serve $entry off 2>$null } | Out-Null }
+        $left = try { Invoke-Native { & $TailscaleExe serve status --json 2>$null } | Out-String | ConvertFrom-Json } catch { $null }
+        if (-not $left) { Warn 'Could not check whether the site is still published. See: tailscale serve status' }
+        elseif ($left.TCP -and ($left.TCP.'443' -or $left.TCP.'80')) { Warn 'The site is still published on the tailnet. Run this again, or see: tailscale serve status' }
+        else { Ok 'No longer published on the tailnet' }
+    }
     $cfg = Read-JarvisConfig
     Set-Access $cfg @{ mode = 'lan' }
     Save-Config $cfg
     Ok 'access.mode = lan'
-    if (Set-QbtWebUiAddress '*') { Ok 'qBittorrent Web UI listens on every address again' }
     if (Restart-JarvisAndWait) { Ok "Jarvis is back on http://<this PC's address>:$port" } else { Warn 'Jarvis did not answer; see logs\jarvis.log' }
     exit 0
 }
@@ -116,7 +125,7 @@ if (-not (Test-Path $TailscaleExe)) {
 Ok 'Installed'
 
 function Get-TailscaleStatus {
-    try { return (& $TailscaleExe status --json 2>$null | Out-String | ConvertFrom-Json) } catch { return $null }
+    try { return (Invoke-Native { & $TailscaleExe status --json 2>$null } | Out-String | ConvertFrom-Json) } catch { return $null }
 }
 
 $status = Get-TailscaleStatus
@@ -126,7 +135,7 @@ if (-not $status -or $status.BackendState -ne 'Running') {
     $status = Get-TailscaleStatus
 }
 if (-not $status -or $status.BackendState -ne 'Running') { Warn "Tailscale is not connected (state: $($status.BackendState))."; exit 1 }
-& $TailscaleExe set --unattended=true --hostname=$HostName 2>$null | Out-Null
+Invoke-Native { & $TailscaleExe set --unattended=true --hostname=$HostName 2>$null } | Out-Null
 
 $dnsName = ([string]$status.Self.DNSName).TrimEnd('.')
 $userId = [string]$status.Self.UserID
@@ -139,14 +148,14 @@ if ($dnsName -notlike "$HostName.*") {
 
 # --- 2. Tailscale Serve ---------------------------------------------------------------------
 Step 'Publishing the site on your tailnet'
-$serveOut = & $TailscaleExe serve --bg --https=443 "http://127.0.0.1:$port" 2>&1 | Out-String
+$serveOut = Invoke-Native { & $TailscaleExe serve --bg --https=443 "http://127.0.0.1:$port" 2>&1 } | Out-String
 if ($LASTEXITCODE -ne 0) {
     Warn 'Tailscale Serve refused. HTTPS certificates are probably off for your tailnet:'
     Say '  open https://login.tailscale.com/admin/dns, turn on MagicDNS and HTTPS Certificates, then run this again.' 'White'
     Say $serveOut.Trim()
     exit 1
 }
-& $TailscaleExe serve --bg --http=80 "http://127.0.0.1:$port" 2>&1 | Out-Null
+Invoke-Native { & $TailscaleExe serve --bg --http=80 "http://127.0.0.1:$port" 2>&1 } | Out-Null
 $publicUrl = "https://$dnsName"
 Ok "$publicUrl (and http://$HostName/)"
 

@@ -5,15 +5,44 @@
  * episodes" for a season pack.
  */
 
+const { readFileSync } = require('node:fs');
 const path = require('node:path');
+const { replaceFile, setAside } = require('./replaceFile');
 
 const VIDEO = /\.(mkv|mp4|avi|m4v|mov|ts|wmv)$/i;
-const FILES_CHECKS = 120;
-const FILES_CHECK_MS = 5000;
+/** A torrent that was just added may not be in the list yet. */
+const GONE_MS = 60 * 1000;
+/** Magnets without a file list are removed long before this (seedCleanup.js). */
+const GIVE_UP_MS = 24 * 60 * 60 * 1000;
+
+/** How anime groups name one episode: "S2 - 05", with spaces around the dash. "S01-05" and "S01 - S05" are seasons. */
+const DASHED_EPISODE = /\bS(\d{1,2})\s+-\s+(\d{2,3})(?![0-9a-z])/i;
+/** What a package says behind its numbers: "S01 - 09 Complete" is nine seasons. */
+const PACKAGE = /\b(?:complete|seasons|pack|integrale)\b/i;
+
+/** @param {string} text */
+function dashedEpisode(text) {
+  const m = DASHED_EPISODE.exec(text);
+  const several = m && m[2].length === 2 && Number(m[2]) > Number(m[1]) && PACKAGE.test(text.slice(m.index + m[0].length));
+  return several ? null : m;
+}
+
+/**
+ * Whether a name says it holds several seasons: "S01-S05", "S01-05", "Season 1-3",
+ * "S01 to S05", "S01 S02 S03", "S01 - 09 Complete".
+ * @param {string} text
+ */
+function manySeasons(text) {
+  return (DASHED_EPISODE.test(text) && !dashedEpisode(text))
+    || /\bS\d{1,2}\s*(?:[-–]\s*S|-)\d{1,2}\b/i.test(text)
+    || /\bSeasons?[ ._-]?\d{1,2}\s*[-–]\s*\d{1,2}\b/i.test(text)
+    || /\bS(?:easons?)?[ ._-]?\d{1,2}[ ._]+(?:to|through)[ ._]+(?:S(?:eason)?[ ._-]?)?\d{1,2}\b/i.test(text)
+    || new Set([...text.matchAll(/\bS(\d{1,2})(?!\d)/gi)].map((m) => Number(m[1]))).size > 1;
+}
 
 /**
  * The season and episodes a name holds: "S18E03" -> { season: 18, episodes: [3] },
- * "S01E01-E02" / "S01E01E02" -> [1, 2], "1x03" -> [3], a pack "S18" or "Season 18"
+ * "S01E01-E02" / "S01E01-02" / "S01E01E02" -> [1, 2], "1x03" -> [3], a pack "S18" or "Season 18"
  * -> { season: 18, episodes: [] }, several seasons ("S01-S05") -> null.
  * @param {string} name
  * @returns {{ season: number, episodes: number[] } | null}
@@ -23,17 +52,20 @@ function parseEpisodes(name) {
   if (m) {
     const first = Number(m[2]);
     const more = [...(m[3] || '').matchAll(/E(\d{1,3})/gi)].map((x) => Number(x[1]));
+    // "E01-02", but not "E01-1080p" or "E01-24fps".
+    const bare = more.length ? null : /^-(\d{2,3})(?![0-9a-z])/i.exec(String(name).slice(m.index + m[0].length));
     // "E01-E04" is a range; "E01E02" is a list.
-    const last = more.length ? more[more.length - 1] : first;
-    const ranged = /-/.test(m[3] || '') && last > first && last - first < 30;
+    const last = bare ? Number(bare[1]) : more.length ? more[more.length - 1] : first;
+    const ranged = (bare || /-/.test(m[3] || '')) && last > first && last - first < 30;
     const episodes = ranged ? Array.from({ length: last - first + 1 }, (_, i) => first + i) : [first, ...more];
     return { season: Number(m[1]), episodes: [...new Set(episodes)] };
   }
   const text = String(name || '');
   const cross = /(?:^|[ ._-])(\d{1,2})x(\d{2})(?![0-9])/i.exec(text); // "1x03" (not "5.1x264")
   if (cross) return { season: Number(cross[1]), episodes: [Number(cross[2])] };
-  // Several seasons ("S01-S05", "S01-05", "Season 1-3") are not a pack of one.
-  if (/\bS\d{1,2}\s*(?:[-–]\s*S|-)\d{1,2}\b/i.test(text) || /\bSeasons?[ ._-]?\d{1,2}\s*[-–]\s*\d{1,2}\b/i.test(text)) return null;
+  const dashed = dashedEpisode(text);
+  if (dashed) return { season: Number(dashed[1]), episodes: [Number(dashed[2])] };
+  if (manySeasons(text)) return null; // not a pack of one
   const pack = /\bS(\d{1,2})(?![0-9])(?![ ._-]?E\d)/i.exec(text) || /\bSeason[ ._-]?(\d{1,2})\b/i.exec(text);
   return pack ? { season: Number(pack[1]), episodes: [] } : null;
 }
@@ -48,7 +80,7 @@ function parseEpisodes(name) {
  */
 function releaseScope(name, seasonCount = 0) {
   const text = String(name || '');
-  const range = /\bS(\d{1,2})\s*(?:[-–]\s*S|-|[ ._]to[ ._]S?)\s*(\d{1,2})\b/i.exec(text)
+  const range = dashedEpisode(text) ? null : /\bS(\d{1,2})\s*(?:[-–]\s*S|-|[ ._]to[ ._]S?)\s*(\d{1,2})\b/i.exec(text)
     || /\bSeasons?[ ._-]?(\d{1,2})\s*(?:[-–]|[ ._]to[ ._])\s*(\d{1,2})\b/i.exec(text);
   if (range) {
     const from = Number(range[1]);
@@ -59,6 +91,14 @@ function releaseScope(name, seasonCount = 0) {
     }
   }
   const eps = parseEpisodes(text);
+  if (!eps && manySeasons(text)) {
+    // "S01 S02 S03", "Season 1 through 3"
+    const named = [...text.matchAll(/\b(?:S|Seasons?[ ._-]?|to[ ._]+S?|through[ ._]+S?)(\d{1,2})(?!\d)/gi)].map((m) => Number(m[1]));
+    const from = Math.min(...named);
+    const to = Math.max(...named);
+    const all = from <= 1 && seasonCount > 0 && new Set(named).size >= (/\b(?:to|through)\b/i.test(text) ? 2 : seasonCount) && to >= seasonCount;
+    return { kind: all ? 'complete' : 'seasons', label: all ? 'All seasons' : `S${from}–S${to}`, from, to };
+  }
   if (eps && eps.episodes.length) {
     const list = eps.episodes;
     const e = list.length > 1 ? `E${list[0]}–E${list[list.length - 1]}` : `E${list[0]}`;
@@ -74,44 +114,137 @@ function releaseScope(name, seasonCount = 0) {
 }
 
 /**
- * After a season pack is added for some missing episodes, tell qBittorrent
- * not to download the episodes already in the library (or other seasons).
- * Runs in the background: a magnet's file list only arrives once peers send it.
+ * After a season pack is added for some missing episodes, tell qBittorrent not
+ * to download the episodes already in the library (or other seasons). A magnet's
+ * file list only arrives once peers send it, which can take most of an hour, so
+ * what is still to be done is kept in a file and outlives a restart.
  * @param {object} deps
  * @param {{ call: (endpoint: string, options?: any) => Promise<any> }} deps.qbt
- * @param {string} deps.hash
- * @param {number} deps.season
- * @param {number[]} deps.want episodes to keep
+ * @param {string} [deps.file]
  * @param {import('./logger').Logger} [deps.logger]
- * @param {(ms: number) => Promise<unknown>} [deps.sleep]
- * @returns {Promise<number>} how many files were skipped
+ * @param {() => number} [deps.now]
  */
-async function skipUnwantedEpisodes({ qbt, hash, season, want, logger, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
-  const wanted = new Set(want);
-  for (let i = 0; i < FILES_CHECKS; i++) {
-    const files = await qbt.call(`/api/v2/torrents/files?hash=${hash}`).catch(() => null);
-    if (Array.isArray(files) && files.length) {
-      const skip = [];
-      files.forEach((f, n) => {
-        const name = path.basename(String(f.name || '').replace(/\\/g, '/'));
-        if (!VIDEO.test(name)) return;
-        const parsed = parseEpisodes(name);
-        if (!parsed || !parsed.episodes.length) return; // can't tell: keep it
-        if (parsed.season !== season || !parsed.episodes.some((e) => wanted.has(e))) skip.push(Number.isInteger(f.index) ? f.index : n);
-      });
-      if (skip.length && skip.length < files.length) {
-        await qbt.call('/api/v2/torrents/filePrio', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: `hash=${hash}&id=${skip.join('|')}&priority=0`,
-        });
-        logger?.info('skipping episodes already in the library', { hash, season, skipped: skip.length, of: files.length });
-      }
-      return skip.length < files.length ? skip.length : 0;
+function createEpisodeSkips({ qbt, file, logger, now = Date.now }) {
+  /** Torrent hash -> the episodes to keep, by season. @type {Map<string, { at: number, want: Record<string, number[]> }>} */
+  const jobs = new Map();
+  /** @type {Promise<void> | null} */
+  let running = null;
+  if (file) {
+    try {
+      for (const [hash, job] of Object.entries(JSON.parse(readFileSync(file, 'utf8')))) if (job?.want && Number.isFinite(job.at)) jobs.set(hash, job);
+    } catch (/** @type {any} */ err) {
+      setAside(file, err, now(), logger);
     }
-    await sleep(FILES_CHECK_MS);
   }
-  return 0;
+  const save = () => {
+    if (!file) return;
+    try {
+      replaceFile(file, JSON.stringify(Object.fromEntries(jobs)));
+    } catch (/** @type {any} */ err) {
+      logger?.warn('could not write down which episodes to skip', { error: String(err?.message || err) });
+    }
+  };
+  const post = (/** @type {string} */ endpoint, /** @type {string} */ body) =>
+    qbt.call(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
+
+  /**
+   * The video files whose name says which episode they are.
+   * @param {any[]} files @param {Record<string, number[]>} want
+   */
+  const sorted = (files, want) => files.flatMap((f, n) => {
+    const name = path.basename(String(f.name || '').replace(/\\/g, '/'));
+    const parsed = VIDEO.test(name) ? parseEpisodes(name) : null;
+    if (!parsed || !parsed.episodes.length) return []; // can't tell: keep it
+    return [{ id: Number.isInteger(f.index) ? f.index : n, size: Number(f.size) || 0, off: f.priority === 0, wanted: parsed.episodes.some((e) => want[parsed.season]?.includes(e)) }];
+  });
+
+  /** Since when qBittorrent has said it does not have a torrent. @type {Map<string, number>} */
+  const missingSince = new Map();
+  /** @param {string} hash */
+  function drop(hash) {
+    jobs.delete(hash);
+    missingSince.delete(hash);
+    save();
+  }
+
+  /** Whether it was removed. A qBittorrent that is starting knows none of its torrents yet. @param {string} hash */
+  async function isGone(hash) {
+    const list = await qbt.call('/api/v2/torrents/info').catch(() => null);
+    if (!Array.isArray(list) || !list.length || list.some((t) => t?.hash === hash)) {
+      missingSince.delete(hash);
+      return false;
+    }
+    if (!missingSince.has(hash)) missingSince.set(hash, now());
+    return now() - Number(missingSince.get(hash)) >= GONE_MS;
+  }
+
+  /** @param {string} hash @param {number[]} ids @param {0 | 1} priority */
+  async function setPriority(hash, ids, priority) {
+    if (!ids.length) return;
+    const answer = await post('/api/v2/torrents/filePrio', `hash=${hash}&id=${ids.join('|')}&priority=${priority}`);
+    if (typeof answer === 'string' && /forbidden|conflict|not found|fail/i.test(answer)) throw new Error(`qBittorrent did not take it: ${answer.slice(0, 100)}`);
+  }
+
+  async function round() {
+    for (const [hash, job] of jobs) {
+      const files = await qbt.call(`/api/v2/torrents/files?hash=${hash}`).catch(() => null);
+      if (!Array.isArray(files) || !files.length) {
+        if (now() - job.at > GIVE_UP_MS || (files === 'Not Found' && await isGone(hash))) drop(hash);
+        continue;
+      }
+      const wanted = JSON.stringify(job.want);
+      const known = sorted(files, job.want);
+      const skip = known.filter((f) => !f.wanted);
+      try {
+        await setPriority(hash, known.filter((f) => f.wanted && f.off).map((f) => f.id), 1);
+        if (skip.length < files.length) await setPriority(hash, skip.filter((f) => !f.off).map((f) => f.id), 0);
+      } catch {
+        continue; // qBittorrent is away or not ready: the next round does it
+      }
+      if (JSON.stringify(job.want) !== wanted) continue; // more was asked for meanwhile
+      if (skip.length) logger?.info('skipping episodes already in the library', { hash, skipped: skip.length, of: files.length });
+      drop(hash);
+    }
+  }
+  function check() {
+    if (!jobs.size) return Promise.resolve();
+    running ??= round().finally(() => { running = null; });
+    return running;
+  }
+
+  return {
+    check,
+    /** @param {string} hash @param {number} season @param {number[]} want episodes to keep */
+    add(hash, season, want) {
+      jobs.set(hash, { at: now(), want: { [season]: want } });
+      save();
+      return check();
+    },
+    /**
+     * More episodes of a pack that is in qBittorrent already: take them off the
+     * list of skipped ones.
+     * @param {string} hash @param {number} season @param {number[]} want
+     * @param {(bytes: number) => Promise<void>} [assertRoom] throws when the drive has no room for them
+     * @returns {Promise<boolean>} whether files that were off are downloaded now
+     */
+    async include(hash, season, want, assertRoom) {
+      const job = jobs.get(hash);
+      if (job) {
+        job.want[season] = [...new Set([...(job.want[season] || []), ...want])];
+        save();
+        return false;
+      }
+      const files = await qbt.call(`/api/v2/torrents/files?hash=${hash}`);
+      const back = sorted(Array.isArray(files) ? files : [], { [season]: want }).filter((f) => f.wanted && f.off);
+      if (!back.length) return false;
+      await assertRoom?.(back.reduce((sum, f) => sum + f.size, 0));
+      await setPriority(hash, back.map((f) => f.id), 1);
+      // One that was finished without them has stopped. Older versions call it resume.
+      if (await post('/api/v2/torrents/start', `hashes=${hash}`) === 'Not Found') await post('/api/v2/torrents/resume', `hashes=${hash}`);
+      logger?.info('downloading more episodes of a pack', { hash, files: back.length });
+      return true;
+    },
+  };
 }
 
-module.exports = { parseEpisodes, releaseScope, skipUnwantedEpisodes };
+module.exports = { manySeasons, parseEpisodes, releaseScope, createEpisodeSkips };

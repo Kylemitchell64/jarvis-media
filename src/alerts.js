@@ -25,6 +25,8 @@ const CLEAR_MS = 5 * MINUTE_MS;
 const BLIND_MS = 60 * MINUTE_MS;
 /** After a gap this long (asleep, switched off) the waiting starts again: nobody was looking. */
 const GAP_MS = 5 * MINUTE_MS;
+/** Longer than any check takes, its own retries included. */
+const READ_MS = 2 * MINUTE_MS;
 
 /**
  * @typedef {object} Problem
@@ -58,6 +60,18 @@ function lasted(ms) {
   const hours = Math.round(minutes / 60);
   if (hours < 48) return `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
   return `${Math.round(hours / 24)} days`;
+}
+
+/**
+ * A check without an answer counts as one that failed: all of them are waited
+ * for, so it would stop every other alert too.
+ * @template T @param {Promise<T>} reading @returns {Promise<T>}
+ */
+function inTime(reading) {
+  /** @type {NodeJS.Timeout | undefined} */
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('no answer in time')), READ_MS); });
+  return /** @type {Promise<T>} */ (Promise.race([reading, late])).finally(() => clearTimeout(timer));
 }
 
 /**
@@ -147,7 +161,7 @@ function createAlerts({ rules, notifier, file, logger, now = Date.now }) {
     const blind = { key: rule.id, summary: `A check has stopped working: ${rule.name}`, description: `Jarvis has not been able to check this for an hour: ${rule.name}. A problem there would go unnoticed.`, todo: 'The server log in Settings says why.' };
     let found;
     try {
-      found = await rule.read();
+      found = await inTime(rule.read());
     } catch (/** @type {any} */ err) {
       seenBy.blindSince ??= at;
       logger.warn('an alert check could not look', { check: rule.id, error: String(err?.message || err) });

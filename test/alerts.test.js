@@ -143,3 +143,26 @@ test('alerts: a rule is not read more often than it asks', async (t) => {
 test('lasted', () => {
   assert.deepEqual([10, MIN, 59 * MIN, 90 * MIN, 47 * HOUR, 72 * HOUR].map(lasted), ['1 minute', '1 minute', '59 minutes', '2 hours', '47 hours', '3 days']);
 });
+
+test('alerts: a check that never answers does not hold up the others', { timeout: 5000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-alerts-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let looks = 0;
+  let clock = 1e12;
+  const alerts = createAlerts({
+    rules: [
+      { id: 'stuck', name: 'Stuck', read: () => new Promise(() => undefined) },
+      { id: 'fine', name: 'Fine', read: async () => { looks += 1; return { problems: [] }; } },
+    ],
+    notifier: { send: async () => true }, file: path.join(dir, 'alerts.json'), logger: silentLogger, now: () => clock,
+  });
+  for (let i = 1; i <= 2; i++) {
+    const round = alerts.check();
+    while (looks < i) await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(2 * MIN);
+    await round;
+    clock += 3 * MIN;
+  }
+  assert.equal(looks, 2);
+});

@@ -35,6 +35,26 @@ const UPDATE_SETTLE_CHECKS = 6;
 const UPDATE_SETTLE_MS = 5000;
 
 /**
+ * End a plugin run with the workers it started. Linux has no taskkill: there the
+ * run leads its own process group, and the whole group is ended.
+ * @param {number} pid
+ * @param {{ platform?: string, run?: (file: string, args: string[]) => void, kill?: (pid: number, signal: string) => void }} [system]
+ */
+function killTree(pid, {
+  platform = process.platform,
+  run = (file, args) => { execFile(file, args, { windowsHide: true }, () => undefined); },
+  kill = (id, signal) => { process.kill(id, signal); },
+} = {}) {
+  if (platform === 'win32') {
+    run('taskkill', ['/PID', String(pid), '/T', '/F']);
+    return;
+  }
+  try {
+    kill(-pid, 'SIGKILL');
+  } catch { /* it ended by itself */ }
+}
+
+/**
  * Run one plugin's search the way qBittorrent does, and count result lines.
  * The whole process tree is killed on timeout (a hung site otherwise leaves
  * Python workers behind).
@@ -48,7 +68,7 @@ function testPluginWithPython(novaDir, name) {
     const python = findPython();
     if (!python) return resolve({ ok: false, results: 0, error: 'Python is not installed', ms: 0 });
     if (!isPluginName(name)) return resolve({ ok: false, results: 0, error: 'not a plain plugin name', ms: 0 });
-    const child = spawn(python, [...PYTHON_FLAGS, path.join(novaDir, 'nova2.py'), name, 'all', PROBE_QUERY], { cwd: novaDir, env: pluginEnv(), windowsHide: true });
+    const child = spawn(python, [...PYTHON_FLAGS, path.join(novaDir, 'nova2.py'), name, 'all', PROBE_QUERY], { cwd: novaDir, env: pluginEnv(), windowsHide: true, detached: process.platform !== 'win32' });
     let out = '';
     let err = '';
     child.stdout.on('data', (d) => { out += d; });
@@ -56,7 +76,7 @@ function testPluginWithPython(novaDir, name) {
     /** @type {NodeJS.Timeout | undefined} */
     let deadline;
     const timer = setTimeout(() => {
-      if (child.pid) execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => undefined);
+      if (child.pid) killTree(child.pid);
       // If the process tree will not die (or keeps its pipes open), stop waiting anyway.
       deadline = setTimeout(() => {
         child.stdout.destroy();
@@ -272,4 +292,4 @@ function createSourceHealth({
   };
 }
 
-module.exports = { createSourceHealth, newer, versionOf };
+module.exports = { createSourceHealth, killTree, newer, versionOf };
