@@ -22,10 +22,10 @@ const text = (body, status = 200, headers = {}) => new Response(body, { status, 
  * A fake of the outside world. `routes` maps "METHOD host/path-prefix" style
  * matchers to handlers; every call is recorded in `calls`.
  *
- * @param {(call: { method: string, url: URL, headers: Record<string, string>, body: string, form?: FormData }) => Response | Promise<Response> | undefined} handler
+ * @param {(call: { method: string, url: URL, headers: Record<string, string>, body: string, form?: FormData, redirect?: string }) => Response | Promise<Response> | undefined} handler
  */
 function fakeUpstream(handler) {
-  /** @type {{ method: string, url: URL, headers: Record<string, string>, body: string, form?: FormData }[]} */
+  /** @type {{ method: string, url: URL, headers: Record<string, string>, body: string, form?: FormData, redirect?: string }[]} */
   const calls = [];
   /** @type {typeof fetch} */
   const fetchImpl = async (input, init = {}) => {
@@ -35,6 +35,7 @@ function fakeUpstream(handler) {
       headers: /** @type {Record<string, string>} */ (init.headers || {}),
       body: typeof init.body === 'string' ? init.body : '',
       form: init.body instanceof FormData ? init.body : undefined,
+      redirect: init.redirect,
     };
     calls.push(call);
     const res = await handler(call);

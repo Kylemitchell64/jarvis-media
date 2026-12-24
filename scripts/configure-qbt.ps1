@@ -18,25 +18,7 @@ if (-not (Test-Path $ini)) {
     Result 'skipped' "no $ini yet. Open qBittorrent once so it creates it, close it, and run again."
 }
 
-$save = Join-Path $env:USERPROFILE 'Videos\Movies\Unsorted\Need To Watch'
-$temp = Join-Path $env:USERPROFILE 'Videos\incomplete'
 $esc = { param($p) $p.Replace('\', '\\') }
-
-$webUi = Get-QbtWebUiPrefix $ini
-$wanted = [ordered]@{
-    'BitTorrent|Session\DefaultSavePath' = (& $esc $save)
-    'BitTorrent|Session\TempPath'        = (& $esc $temp)
-    'BitTorrent|Session\TempPathEnabled' = 'true'
-    "${webUi}Enabled"          = 'true'
-    # Localhost only: with LocalHostAuth off, any wider address would skip the password.
-    "${webUi}Address"          = '127.0.0.1'
-    "${webUi}Port"             = '8080'
-    "${webUi}UseUPnP"          = 'false'
-    # false = "Bypass authentication for clients on localhost": Jarvis logs in without a password.
-    "${webUi}LocalHostAuth"    = 'false'
-    'Preferences|Search\SearchEnabled'   = 'true'
-    'Application|FileLogger\Enabled'     = 'true'
-}
 
 $lines = New-Object System.Collections.Generic.List[string]
 [IO.File]::ReadAllLines($ini) | ForEach-Object { $lines.Add($_) }
@@ -48,6 +30,33 @@ function Get-IniValue([string]$section, [string]$key) {
         if ($lines[$i].StartsWith("$key=")) { return $lines[$i].Substring($key.Length + 1) }
     }
     return $null
+}
+
+# The folder from jarvis-config.json; without one, what qBittorrent uses already.
+function Get-DownloadFolder([string]$setting, [string]$iniKey, [string]$default) {
+    $cfg = Read-JarvisConfig
+    if ($cfg -and $cfg.downloads -and $cfg.downloads.$setting) { return [Environment]::ExpandEnvironmentVariables([string]$cfg.downloads.$setting) }
+    $current = Get-IniValue 'BitTorrent' $iniKey
+    if ($current) { return $current.Replace('\\', '\') }
+    return Join-Path $env:USERPROFILE $default
+}
+$save = Get-DownloadFolder 'folder' 'Session\DefaultSavePath' 'Videos\Movies\Unsorted\Need To Watch'
+$temp = Get-DownloadFolder 'incompleteFolder' 'Session\TempPath' 'Videos\incomplete'
+
+$webUi = Get-QbtWebUiPrefix $ini
+$wanted = [ordered]@{
+    'BitTorrent|Session\DefaultSavePath' = (& $esc $save)
+    'BitTorrent|Session\TempPath'        = (& $esc $temp)
+    'BitTorrent|Session\TempPathEnabled' = 'true'
+    "${webUi}Enabled"          = 'true'
+    # Localhost only: with LocalHostAuth off, any wider address would skip the password.
+    "${webUi}Address"          = '127.0.0.1'
+    "${webUi}Port"             = "$(Get-QbtPort)"
+    "${webUi}UseUPnP"          = 'false'
+    # false = "Bypass authentication for clients on localhost": Jarvis logs in without a password.
+    "${webUi}LocalHostAuth"    = 'false'
+    'Preferences|Search\SearchEnabled'   = 'true'
+    'Application|FileLogger\Enabled'     = 'true'
 }
 
 function Set-IniValue([string]$section, [string]$key, [string]$value) {

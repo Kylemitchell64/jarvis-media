@@ -20,7 +20,8 @@ it('adds a device from Settings, and removes it on the second tap', async () => 
   const { context, page } = await newPage(browser, { width: 360, height: 740 });
   try {
     await markGuideSeen(context, preview.url);
-    const errors = collectErrors(page);
+    // The page may ask for its downloads once more while it is being removed.
+    const errors = collectErrors(page, { expected: /\/api\/computers\/desktop\/torrents$/ });
     await openHome(page, preview.url);
     await page.click('button[aria-label="Settings"]');
 

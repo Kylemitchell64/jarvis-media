@@ -36,6 +36,7 @@ function Result([string]$status, [string]$detail) {
 $ServiceName = 'JellyfinServer'
 $Exe = Join-Path $env:ProgramFiles 'Jellyfin\Server\jellyfin.exe'
 $LocalUrl = 'http://127.0.0.1:8096'
+$NetworkFile = Join-Path $env:ProgramData 'Jellyfin\Server\config\network.xml'
 $HttpsPort = 8920
 $HttpPort = 8096
 $ServiceAccount = 'NT AUTHORITY\NETWORK SERVICE'
@@ -84,6 +85,29 @@ function Invoke-Jellyfin([string]$method, [string]$path, $body) {
     return Invoke-RestMethod @params
 }
 
+# Whether its settings file says to listen on this PC only.
+function Test-LoopbackOnly([string]$file) {
+    if (-not (Test-Path -LiteralPath $file)) { return $false }
+    $xml = New-Object System.Xml.XmlDocument
+    $xml.Load($file)
+    return (@($xml.SelectNodes('/*/LocalNetworkAddresses/*') | ForEach-Object { $_.InnerText }) -join ',') -eq '127.0.0.1'
+}
+
+# Makes Jellyfin listen on this PC only, in its own settings file: its API takes
+# the setting only once there is an account. False when it has no settings folder.
+function Set-LoopbackOnly([string]$file) {
+    if (-not (Test-Path -LiteralPath (Split-Path $file))) { return $false }
+    $xml = New-Object System.Xml.XmlDocument
+    if (Test-Path -LiteralPath $file) { $xml.Load($file) }
+    else { $xml.LoadXml('<?xml version="1.0" encoding="utf-8"?><NetworkConfiguration />') }
+    $node = $xml.DocumentElement.SelectSingleNode('LocalNetworkAddresses')
+    if (-not $node) { $node = $xml.DocumentElement.AppendChild($xml.CreateElement('LocalNetworkAddresses')) }
+    $node.RemoveAll()
+    $node.AppendChild($xml.CreateElement('string')).InnerText = '127.0.0.1'
+    $xml.Save($file)
+    return $true
+}
+
 # The folders of Plex's movie and show libraries, from Plex itself.
 function Get-PlexFolders {
     $token = (Get-ItemProperty 'HKCU:\Software\Plex, Inc.\Plex Media Server' -ErrorAction SilentlyContinue).PlexOnlineToken
@@ -102,7 +126,7 @@ function Get-PlexFolders {
 # --- 0. Preconditions --------------------------------------------------------------------------
 Step 'Checking Tailscale'
 if (-not (Test-Path $TailscaleExe)) { Result 'refused' 'Tailscale is not installed; run scripts\admin\enable-tailscale.ps1 first' }
-$status = & $TailscaleExe status --json 2>$null | ConvertFrom-Json
+$status = Invoke-Native { & $TailscaleExe status --json 2>$null } | ConvertFrom-Json
 if (-not $status -or $status.BackendState -ne 'Running') { Result 'refused' 'Tailscale is not connected; run scripts\admin\enable-tailscale.ps1 first' }
 $dnsName = $status.Self.DNSName.TrimEnd('.')
 Ok "Connected as $dnsName"
@@ -134,7 +158,14 @@ if ($installed -and $installed.StartsWith([string]$pin.version)) {
 $service = Get-Service $ServiceName -ErrorAction SilentlyContinue
 if (-not $service) { Result 'failed' "no $ServiceName service after the install" }
 if ($service.StartType -ne 'Automatic') { Set-Service $ServiceName -StartupType Automatic; Ok 'Service set to start automatically' }
-if ($service.Status -ne 'Running') { Start-Service $ServiceName }
+# Until the wizard is done, whoever opens the site first becomes its admin. So
+# before anything else, and always: the address to reach it on is Tailscale's.
+if (-not (Test-LoopbackOnly $NetworkFile)) {
+    Stop-Service $ServiceName
+    if (Set-LoopbackOnly $NetworkFile) { Ok 'Only this PC can open Jellyfin until it is published' }
+    else { Warn "No folder for $NetworkFile, so other devices at home can open Jellyfin until the wizard is done. Finish it now." }
+}
+if ((Get-Service $ServiceName).Status -ne 'Running') { Start-Service $ServiceName }
 $info = Wait-Jellyfin
 if (-not $info) { Result 'failed' "Jellyfin did not answer on $LocalUrl within $StartTimeoutSec s" }
 Ok "Service running, Jellyfin $($info.Version) answers"
@@ -160,7 +191,8 @@ foreach ($f in $readable) {
         ($_.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::ReadAndExecute) -eq [System.Security.AccessControl.FileSystemRights]::ReadAndExecute
     }
     if ($has) { Ok "Already readable: $($f.Path)"; continue }
-    & icacls.exe $f.Path /grant "*S-1-5-20:(OI)(CI)RX" /Q | Out-Null
+    # A path that ends in \ would take the quote behind it along.
+    & icacls.exe ($f.Path -replace '(?<=[^:])\\+$', '') /grant "*S-1-5-20:(OI)(CI)RX" /Q | Out-Null
     if ($LASTEXITCODE -ne 0) { Result 'failed' "could not grant read access on $($f.Path)" }
     Ok "Read-only for Jellyfin: $($f.Path)"
 }
@@ -246,9 +278,9 @@ Invoke-Jellyfin 'POST' '/Library/Refresh' $null | Out-Null
 Ok 'Library scan started (it runs in the background)'
 
 Step 'Publishing on the tailnet'
-$serveOut = & $TailscaleExe serve --bg "--https=$HttpsPort" $LocalUrl 2>&1 | Out-String
+$serveOut = Invoke-Native { & $TailscaleExe serve --bg "--https=$HttpsPort" $LocalUrl 2>&1 } | Out-String
 if ($LASTEXITCODE -ne 0) { Warn $serveOut.Trim(); Result 'failed' 'Tailscale Serve refused the HTTPS port' }
-& $TailscaleExe serve --bg "--http=$HttpPort" $LocalUrl 2>&1 | Out-Null
+Invoke-Native { & $TailscaleExe serve --bg "--http=$HttpPort" $LocalUrl 2>&1 } | Out-Null
 if ($LASTEXITCODE -ne 0) { Result 'failed' 'Tailscale Serve refused the HTTP port' }
 $publicUrl = "https://${dnsName}:$HttpsPort"
 $cfg = Read-JarvisConfig
@@ -260,4 +292,6 @@ try {
 } catch {
     Result 'failed' "Jellyfin does not answer on $publicUrl"
 }
-Result 'ok' "Jellyfin at $publicUrl and http://jarvis:$HttpPort (go/jellyfin). Restart Jarvis to pick up the key."
+# Folders given by hand do not say whether they hold movies or shows.
+$todo = if ($MediaFolder) { ' Add a library for the folders you gave in Jellyfin (Dashboard > Libraries): this script could not tell movies from shows.' } else { '' }
+Result 'ok' "Jellyfin at $publicUrl and http://jarvis:$HttpPort (go/jellyfin). Restart Jarvis to pick up the key.$todo"

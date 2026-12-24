@@ -2,7 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createVpnCheck } = require('../src/vpn');
+const net = require('node:net');
+const { createVpnCheck, traceThroughProxy } = require('../src/vpn');
 
 test('vpn: on only when traffic really leaves through WARP; checked at most once a minute', async () => {
   let time = 0;
@@ -23,4 +24,11 @@ test('vpn: on only when traffic really leaves through WARP; checked at most once
 test('vpn: without the tunnel in the stack there is no dot', async () => {
   const vpn = createVpnCheck({ configured: false, trace: async () => { throw new Error('never called'); } });
   assert.equal((await vpn.status()).state, 'unconfigured');
+});
+
+test('vpn: a tunnel that closes the connection without a word is an answer too', async (t) => {
+  const proxy = net.createServer((socket) => { socket.once('data', () => socket.end()); });
+  await new Promise((resolve) => proxy.listen(0, '127.0.0.1', () => resolve(undefined)));
+  t.after(() => proxy.close());
+  await assert.rejects(traceThroughProxy(/** @type {net.AddressInfo} */ (proxy.address()).port), /closed the connection/);
 });

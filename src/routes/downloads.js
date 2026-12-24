@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { execFile } = require('child_process');
 const express = require('express');
 const { TtlCache } = require('../cache');
@@ -10,11 +11,12 @@ const { route, intParam, textParam } = require('../security');
 const { AppError } = require('../errors');
 const { replaceFile } = require('../replaceFile');
 const { isSafeTorrentLink } = require('../linkSafety');
+const { torrentFileHash } = require('../torrentFile');
 const { PROBE_TAG } = require('../audioProbe');
 const { findPython, PYTHON_FLAGS, novaDir, isPluginName, pluginEnv } = require('../python');
 const { createFolderBook, planTvSave, seasonOf } = require('../tvLayout');
 const { THIS } = require('../computers');
-const { parseEpisodes, releaseScope, skipUnwantedEpisodes } = require('../episodes');
+const { parseEpisodes, releaseScope, createEpisodeSkips } = require('../episodes');
 
 const CATCHUP_SEARCH_CHECKS = 30;
 const CATCHUP_SEARCH_CHECK_MS = 2000;
@@ -24,7 +26,6 @@ const SAME_RELEASE_SIZE_RATIO = 0.03;
 const squashName = (s) => String(s).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
 
 const MAX_TORRENTS_LISTED = 50;
-const MAX_RESULTS_PER_REQUEST = 100;
 const MAX_RESULTS_SCANNED = 1000;
 const MAX_RESULTS_SHOWN = 10;
 const MAX_SEASON = 200;
@@ -182,7 +183,7 @@ function firstOfEachRelease() {
     const name = String(r.fileName || '')
       .toLowerCase()
       .replace(/\.(mkv|mp4|avi|torrent)$/, '')
-      .replace(/\[[^\]]*\]/g, '') // site tags: [Example.Site], and the ones Jackett adds
+      .replace(/\[[^[\]]*\]/g, '') // site tags: [Example.Site], and the ones Jackett adds
       .replace(/[^a-z0-9]/g, '');
     const size = Number(r.fileSize) || 0;
     const sizes = seen.get(name) || [];
@@ -202,7 +203,13 @@ const magnetHash = (url) => (/btih:([0-9a-f]{40})(?:&|$)/i.exec(url) || [])[1]?.
  * with a v2 hash too (btmh) is listed under that one, so its v1 hash is no use.
  * @param {{ target: string, torrentFile: ArrayBuffer | null }} link
  */
-const listedHash = ({ target, torrentFile }) => (torrentFile || /btmh:/i.test(target) ? undefined : magnetHash(target));
+const listedHash = ({ target, torrentFile }) => {
+  if (torrentFile) return torrentFileHash(torrentFile);
+  return /btmh:/i.test(target) ? undefined : magnetHash(target);
+};
+
+/** @param {any} torrent @returns {string[]} */
+const tagsOf = (torrent) => String(torrent?.tags || '').split(',').map((x) => x.trim());
 
 /** @param {any} r */
 const addable = (r) => typeof r?.fileUrl === 'string';
@@ -285,8 +292,75 @@ function resolveWithPlugin(url, engine) {
   });
 }
 
-/** Resolve once a path no longer exists (or after ~20 s). @param {string} file */
-async function waitUntilGone(file) {
+/**
+ * The paths a torrent's own files are at. A season pack saved straight into the
+ * show's season folder names that folder as its content, and the folder holds
+ * other episodes too.
+ * @param {any} torrent
+ * @param {() => Promise<any>} readFiles
+ * @returns {Promise<string[]>}
+ */
+async function ownPaths(torrent, readFiles) {
+  const content = String(torrent.content_path || '');
+  const save = String(torrent.save_path || '');
+  const plain = (/** @type {string} */ p) => p.replace(/[\\/]+$/, '').toLowerCase();
+  if (!content || plain(content) !== plain(save)) return [content];
+  const files = await readFiles().catch(() => null);
+  const base = save.replace(/[\\/]+$/, '');
+  const separator = base.includes('\\') ? '\\' : '/';
+  return (Array.isArray(files) ? files : []).filter((f) => typeof f?.name === 'string').map((f) => `${base}${separator}${f.name.replace(/[\\/]/g, separator)}`);
+}
+
+/**
+ * One release under the names different sites give it, as releaseKey in
+ * public/app.js has it: without "[site]" tags and punctuation.
+ * @param {string} name
+ */
+function releaseKey(name) {
+  const text = name.toLowerCase();
+  return text.replace(/\[[^[\]]*\]/g, '').replace(/[^\p{L}\p{N}]/gu, '') || text;
+}
+
+/** @typedef {{ tmdbId: number, from: number, to: number }} Seasons */
+
+/** Whether two downloads hold the same season of a show. @param {Seasons} a @param {Seasons | null} b */
+const overlap = (a, b) => !!b && a.tmdbId === b.tmdbId && a.from <= b.to && b.from <= a.to;
+
+/**
+ * Whether a finished torrent's files are gone: all it was to download.
+ * @param {any} torrent
+ * @param {() => Promise<any>} readFiles
+ * @param {string | null} tvRoot the TV library's folder
+ */
+async function lostItsFiles(torrent, readFiles, tvRoot) {
+  const content = String(torrent?.content_path || '');
+  if (!(Number(torrent?.progress) >= 1) || !path.isAbsolute(content)) return false;
+  // A drive that is not there says nothing about its files. On Linux its folder
+  // may still be there, empty. A show's own folder can go with its last episode.
+  const inTv = tvRoot && !path.relative(tvRoot, content).startsWith('..') && !path.isAbsolute(path.relative(tvRoot, content));
+  const outlives = inTv ? tvRoot : String(torrent.save_path || path.dirname(content));
+  const beside = await fs.promises.readdir(outlives).catch(() => null);
+  if (!beside || (!beside.length && process.platform !== 'win32')) return false;
+  const files = await Promise.resolve().then(readFiles).catch(() => null);
+  const chosen = (Array.isArray(files) ? files : []).filter((f) => typeof f?.name === 'string' && f.priority !== 0);
+  // Its videos, when it has any: Plex can delete those and leave a text file or the folder behind.
+  const videos = chosen.filter((f) => FINISHED_VIDEO.test(f.name) && !/\bsample\b/i.test(f.name));
+  const paths = videos.length && torrent.save_path
+    ? videos.map((f) => path.join(String(torrent.save_path), f.name))
+    : await ownPaths(torrent, async () => chosen);
+  const missing = (/** @type {string} */ p) => fs.promises.access(p).then(() => false, (err) => err?.code === 'ENOENT');
+  return paths.length > 0 && (await Promise.all(paths.map(missing))).every(Boolean);
+}
+
+/** Resolve once none of these exist (or after ~20 s). @param {string[]} files */
+async function waitUntilGone(files) {
+  // Which files it had is not known: give qBittorrent a moment.
+  if (!files.length) await new Promise((resolve) => setTimeout(resolve, UNKNOWN_FILES_WAIT_MS));
+  await Promise.all(files.map(waitUntilFileGone));
+}
+
+/** @param {string} file */
+async function waitUntilFileGone(file) {
   if (!file) return;
   for (let i = 0; i < GONE_CHECKS; i++) {
     const exists = await fs.promises.access(file).then(() => true, () => false);
@@ -295,6 +369,18 @@ async function waitUntilGone(file) {
   }
 }
 const SEEN_SAVE_DELAY_MS = 1000;
+/** Wait before a scan when qBittorrent did not say which files a deleted torrent had. */
+const UNKNOWN_FILES_WAIT_MS = 5000;
+/** How long a link that qBittorrent is still fetching is waited for after Add gave up on it. */
+const LATE_MS = 10 * 60 * 1000;
+/**
+ * States in which a torrent that is not at 100% takes no more space. Paused ones
+ * wait until somebody starts them. A finished one that is checked again
+ * (checkingUP) shows how far the check is, not what is still to download.
+ */
+const TAKES_NO_SPACE = /^(paused|stopped|checkingUP|checkingResumeData|missingFiles|error)/i;
+/** How often to look whether a new pack's file list is there. */
+const SKIPS_CHECK_MS = 5000;
 
 /**
  * The links searches have handed out, each good for an hour. Kept in a file so
@@ -303,9 +389,10 @@ const SEEN_SAVE_DELAY_MS = 1000;
  * cannot vouch for them instead: its search jobs belong to the login session,
  * and a restarted server logs in again.
  *
- * @param {{ file?: string, now: () => number, logger?: import('../logger').Logger }} options
+ * @param {{ file?: string, now: () => number, logger?: import('../logger').Logger, sizes: Map<string, number> }} options
+ *   sizes: bytes of each link, kept with it so the free-space check still knows them after a restart
  */
-function createSeenUrls({ file, now, logger }) {
+function createSeenUrls({ file, now, logger, sizes }) {
   /** url -> expiry time (ms). Insertion order is age order. @type {Map<string, number>} */
   const expiry = new Map();
   /** @type {NodeJS.Timeout | null} */
@@ -316,7 +403,9 @@ function createSeenUrls({ file, now, logger }) {
       const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
       const t = now();
       for (const [url, until] of Object.entries(saved?.links ?? {})) {
-        if (typeof until === 'number' && until > t) expiry.set(url, until);
+        if (typeof until !== 'number' || until <= t) continue;
+        expiry.set(url, until);
+        if (saved.sizes?.[url] > 0) sizes.set(url, Number(saved.sizes[url]));
       }
     } catch (/** @type {any} */ err) {
       if (err?.code !== 'ENOENT') logger?.warn('seen-links file unreadable, starting empty', { error: String(err?.message || err) });
@@ -329,7 +418,7 @@ function createSeenUrls({ file, now, logger }) {
     const t = now();
     for (const [url, until] of expiry) if (until <= t) expiry.delete(url);
     try {
-      replaceFile(file, JSON.stringify({ links: Object.fromEntries(expiry) }));
+      replaceFile(file, JSON.stringify({ links: Object.fromEntries(expiry), sizes: Object.fromEntries([...sizes].filter(([url]) => expiry.has(url))) }));
     } catch (/** @type {any} */ err) {
       logger?.warn('could not save seen links', { error: String(err?.message || err) });
     }
@@ -380,6 +469,7 @@ function createSeenUrls({ file, now, logger }) {
  * @param {boolean} [deps.trial] a trial copy: no background search sweep
  * @param {string} [deps.seenFile] Where the accepted links are kept across restarts
  * @param {string} [deps.foldersFile] Where the show each TV folder is for is kept
+ * @param {string} [deps.skipsFile] Which episodes of new packs are still to be skipped
  * @param {import('../logger').Logger} [deps.logger]
  * @param {import('../pinGuard').PinGuard} [deps.pinGuard] Required to delete a download
  * @param {(folder: string, reason: string) => Promise<unknown>} [deps.afterDelete] Lets Plex notice removed files
@@ -388,6 +478,7 @@ function createSeenUrls({ file, now, logger }) {
  * @param {(ms: number) => Promise<unknown>} [deps.sleep]
  * @param {(url: string, engine: string) => Promise<string | null>} [deps.resolvePage] page link -> magnet link
  * @param {() => Promise<{ freeGB: string | number }>} [deps.diskUsage] free space where downloads land
+ * @param {string} [deps.mediaDrive] the folder or drive that free space is about
  * @param {number | (() => number)} [deps.lowDiskGB] keep at least this much free after an add
  * @param {() => Promise<string | null>} [deps.tvFolder] where TV downloads are saved
  * @param {() => Promise<import('../tvLayout').ShowFiles[]>} [deps.shows] the shows in the library, to find the folder one is in
@@ -396,18 +487,20 @@ function createSeenUrls({ file, now, logger }) {
  * @param {ReturnType<typeof import('../computers').createComputers>} [deps.computers] other computers a download can go to
  */
 function downloadRoutes({
-  qbt, torrents, notifier, now = Date.now, seenFile, foldersFile, logger, pinGuard, afterDelete, recycleBin, onAdded, tvFolder, shows, jackett,
+  qbt, torrents, notifier, now = Date.now, seenFile, foldersFile, skipsFile, logger, pinGuard, afterDelete, recycleBin, onAdded, tvFolder, shows, jackett,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  resolvePage = resolveWithPlugin, diskUsage, lowDiskGB = 10, audioProbe, trial = false, computers,
+  resolvePage = resolveWithPlugin, diskUsage, mediaDrive, lowDiskGB = 10, audioProbe, trial = false, computers,
 }) {
   const router = express.Router();
   /** @type {TtlCache<{ results: any[], rawCount: number }>} */
   const processedCache = new TtlCache({ maxEntries: 50, now });
-  /** URLs handed out in search results; the only ones /library/add accepts. */
-  const seenUrls = createSeenUrls({ file: seenFile, now, logger });
-
   /** Size of each handed-out link, for the free-space check before adding. @type {Map<string, number>} */
   const sizes = new Map();
+  /** URLs handed out in search results; the only ones /library/add accepts. */
+  const seenUrls = createSeenUrls({ file: seenFile, now, logger, sizes });
+  /** What each added torrent is said to need, for as long as qBittorrent does not know. @type {Map<string, number>} */
+  const announced = new Map();
+  const skips = createEpisodeSkips({ qbt, file: skipsFile, logger, now });
   /**
    * Trackers seen for each info-hash across every search result. Sites list
    * the same file with different trackers; behind WARP no peer can connect in,
@@ -432,9 +525,12 @@ function downloadRoutes({
   /** @param {any[]} results */
   const remember = (results) => {
     const links = results.filter((r) => typeof r?.fileUrl === 'string');
-    seenUrls.add(links.map((r) => r.fileUrl));
-    for (const r of links) sizes.set(r.fileUrl, Number(r.fileSize) || 0);
+    for (const r of links) {
+      sizes.delete(r.fileUrl); // re-insert: most recently seen last, as in seenUrls
+      sizes.set(r.fileUrl, Number(r.fileSize) || 0);
+    }
     while (sizes.size > MAX_SEEN_URLS) sizes.delete(/** @type {string} */ (sizes.keys().next().value));
+    seenUrls.add(links.map((r) => r.fileUrl));
   };
 
   router.get('/qbt/status', route(async (_req, res) => {
@@ -455,7 +551,7 @@ function downloadRoutes({
   router.get('/qbt/torrents', route(async (_req, res) => {
     const list = torrents ? await torrents.list() : await qbt.call('/api/v2/torrents/info?sort=added_on&reverse=true');
     // Audio checks are short-lived scratch torrents, not downloads.
-    const shown = Array.isArray(list) ? list.filter((t) => !String(t?.tags || '').split(',').map((x) => x.trim()).includes(PROBE_TAG)) : [];
+    const shown = Array.isArray(list) ? list.filter((t) => !tagsOf(t).includes(PROBE_TAG)) : [];
     res.json(shown.slice(0, MAX_TORRENTS_LISTED).map(publicTorrent));
   }));
 
@@ -472,6 +568,7 @@ function downloadRoutes({
     const torrent = Array.isArray(found) ? found.find((t) => t?.hash === hash) : undefined;
     if (!torrent) throw new AppError(404, 'That download is no longer in qBittorrent');
 
+    const paths = await ownPaths(torrent, () => qbt.call(`/api/v2/torrents/files?hash=${hash}`));
     const startedAt = now();
     const answer = await qbt.call('/api/v2/torrents/delete', {
       method: 'POST',
@@ -483,31 +580,35 @@ function downloadRoutes({
     // If Plex had it, a scan of that folder makes Plex drop it too. qBittorrent
     // removes the files a moment after it answers, so wait until they are gone:
     // a scan that still sees the file keeps the movie in Plex.
-    waitUntilGone(String(torrent.content_path || ''))
+    waitUntilGone(paths)
       .then(async () => {
         if (afterDelete) await afterDelete(torrent.save_path, `deleted: ${torrent.name}`).catch(() => undefined);
         // qBittorrent can be set to move deleted files to the Recycle Bin.
-        await recycleBin?.purge([String(torrent.content_path || '')], { since: startedAt });
+        await recycleBin?.purge(paths, { since: startedAt });
       })
       .catch(() => undefined);
     torrents?.markStale(); // the next list shows the change
     res.json({ success: true, name: torrent.name, freedBytes: Number(torrent.size) || 0 });
   }));
 
-  // Pause or resume a download. qBittorrent 5 renamed pause/resume to
-  // stop/start; older versions answer 404 to the new names.
+  /**
+   * qBittorrent 5 renamed pause/resume to stop/start; older versions answer 404 to the new names.
+   * @param {string} hash @param {boolean} pause
+   */
+  async function setPaused(hash, pause) {
+    const [modern, legacy] = pause ? ['stop', 'pause'] : ['start', 'resume'];
+    const send = (/** @type {string} */ name) => qbt.call(`/api/v2/torrents/${name}`, { method: 'POST', headers: FORM, body: `hashes=${hash}` });
+    let answer = await send(modern);
+    if (answer === 'Not Found') answer = await send(legacy);
+    assertAccepted(answer, pause ? 'pause it' : 'resume it');
+  }
+
+  // Pause or resume a download.
   router.post('/qbt/pause', route(async (req, res) => {
     const hash = String(req.body?.hash ?? '').toLowerCase();
     if (!/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(hash)) throw new AppError(400, 'Missing download id');
     const pause = req.body?.paused !== false;
-    const [modern, legacy] = pause ? ['stop', 'pause'] : ['start', 'resume'];
-    const answer = await qbt.call(`/api/v2/torrents/${modern}`, { method: 'POST', headers: FORM, body: `hashes=${hash}` });
-    if (answer === 'Not Found') {
-      const legacyAnswer = await qbt.call(`/api/v2/torrents/${legacy}`, { method: 'POST', headers: FORM, body: `hashes=${hash}` });
-      assertAccepted(legacyAnswer, pause ? 'pause it' : 'resume it');
-    } else {
-      assertAccepted(answer, pause ? 'pause it' : 'resume it');
-    }
+    await setPaused(hash, pause);
     torrents?.markStale(); // the next list shows the change
     res.json({ success: true, paused: pause });
   }));
@@ -527,6 +628,7 @@ function downloadRoutes({
     if (!finished && req.body?.confirmPartial !== true) {
       throw new AppError(409, 'That download is not finished. Removing it deletes the partial file; confirm to go ahead.');
     }
+    const paths = finished ? [] : await ownPaths(torrent, () => qbt.call(`/api/v2/torrents/files?hash=${hash}`));
     if (!finished) {
       // While it checks files it finds on the drive, progress is about the check.
       if (/^checking/i.test(String(torrent.state || ''))) throw new AppError(409, 'qBittorrent is still checking its files. Try again in a few minutes.');
@@ -543,8 +645,8 @@ function downloadRoutes({
       body: `hashes=${hash}&deleteFiles=${finished ? 'false' : 'true'}`,
     }), 'remove it');
     if (!finished) {
-      waitUntilGone(String(torrent.content_path || ''))
-        .then(() => recycleBin?.purge([String(torrent.content_path || '')], { since: startedAt }))
+      waitUntilGone(paths)
+        .then(() => recycleBin?.purge(paths, { since: startedAt }))
         .catch(() => undefined);
     }
     logger?.info(finished ? 'removed a torrent from qBittorrent (files kept)' : 'stopped an unfinished download and deleted its partial file', {
@@ -578,6 +680,7 @@ function downloadRoutes({
   if (!trial) {
     const sweepTimer = setInterval(() => { sweepSearches().catch(() => undefined); }, SEARCH_SWEEP_MS);
     sweepTimer.unref();
+    setInterval(() => { skips.check().catch(() => undefined); checkLate().catch(() => undefined); }, SKIPS_CHECK_MS).unref();
   }
 
   router.post('/library/search', route(async (req, res) => {
@@ -604,20 +707,6 @@ function downloadRoutes({
     return answer;
   };
 
-  router.get('/library/search/:id/results', route(async (req, res) => {
-    const id = intParam(req.params.id, 'search id', { min: 0 });
-    const limit = intParam(req.query.limit, 'limit', { max: MAX_RESULTS_PER_REQUEST, fallback: 20 });
-    const results = await searchCall(`/api/v2/search/results?id=${id}&limit=${limit}`);
-    if (Array.isArray(results?.results)) {
-      noteTrackers(results.results);
-      results.results = results.results
-        .filter((/** @type {any} */ r) => typeof r?.fileName === 'string' && addable(r))
-        .filter((/** @type {any} */ r) => keepResult({ ...r, quality: parseQuality(r.fileName, Number(r.fileSize) || 0) }));
-      remember(results.results);
-    }
-    res.json(results);
-  }));
-
   router.get('/library/search/:id/status', route(async (req, res) => {
     const id = intParam(req.params.id, 'search id', { min: 0 });
     res.json(await searchCall(`/api/v2/search/status?id=${id}`));
@@ -641,6 +730,12 @@ function downloadRoutes({
     const seasonEpisodes = intParam(req.query.episodes, 'episodes', { min: 0, max: MAX_SEASON_EPISODES, fallback: 0 });
     const cacheKey = `${id}:${runtime}:${title}:${year}:${season}:${seasonCount}:${episodeRuntime}:${seasonEpisodes}`;
     const cached = processedCache.peek(cacheKey)?.value;
+    // The page asks about once a second: when nothing was found since, spare qBittorrent the whole list.
+    if (cached) {
+      const status = await qbt.call(`/api/v2/search/status?id=${id}`).catch(() => null);
+      const total = Number((Array.isArray(status) ? status[0] : status)?.total);
+      if (Math.min(total, MAX_RESULTS_SCANNED) === cached.rawCount) return res.json({ results: cached.results, total: cached.rawCount });
+    }
     // A whole show finds well over 100 results; packs from slower sites came after the first 100.
     const raw = await searchCall(`/api/v2/search/results?id=${id}&limit=${MAX_RESULTS_SCANNED}&offset=0`);
     if (!Array.isArray(raw?.results)) return res.json(cached ? { results: cached.results } : { results: [] });
@@ -694,23 +789,58 @@ function downloadRoutes({
   }));
 
   /** @param {string} [tag] @returns {Promise<Set<string>>} hashes of the torrents qBittorrent has (with that tag) */
-  const listHashes = async (tag) => {
+  const listHashes = async (tag) => new Set((await listTorrents(tag)).map((t) => t?.hash).filter(Boolean));
+  /** @param {string} [tag] @returns {Promise<any[]>} */
+  const listTorrents = async (tag) => {
     const list = await qbt.call(`/api/v2/torrents/info${tag ? `?tag=${tag}` : ''}`);
     // An unreadable list is not an empty one: what is in it must be left alone.
     if (!Array.isArray(list)) throw new AppError(502, 'qBittorrent did not give its list of downloads. Try again.');
-    return new Set(list.map((t) => t?.hash).filter(Boolean));
+    return list;
+  };
+
+  /** Which drive a folder is on, or null when it cannot be told. @param {unknown} folder */
+  const driveOf = (folder) => (typeof folder === 'string' && folder ? fs.promises.stat(folder).then((s) => s.dev, () => null) : Promise.resolve(null));
+
+  /** Bytes that downloads under way will still take on the drive the free space is about. @param {any[]} list */
+  const stillToCome = async (list) => {
+    const hashes = new Set(list.map((t) => t?.hash));
+    for (const hash of announced.keys()) if (!hashes.has(hash)) announced.delete(hash);
+    const drive = await driveOf(mediaDrive);
+    let sum = 0;
+    for (const t of list) {
+      if (Number(t?.progress) >= 1 || TAKES_NO_SPACE.test(String(t?.state || '')) || tagsOf(t).includes(PROBE_TAG)) continue;
+      const other = await driveOf(t?.save_path);
+      if (drive !== null && other !== null && other !== drive) continue;
+      // A magnet without its file list has no size yet.
+      const left = Number(t?.size) > 0 ? Number(t.amount_left) : announced.get(t?.hash);
+      sum += Math.max(0, left || 0);
+    }
+    return sum;
+  };
+
+  /** @param {any[]} list what qBittorrent has @param {number} bytes */
+  const assertRoom = async (list, bytes) => {
+    const disk = await diskUsage?.().catch(() => null);
+    if (!disk) return;
+    const needGB = bytes / GB;
+    const promisedGB = (await stillToCome(list)) / GB;
+    const keepFreeGB = typeof lowDiskGB === 'function' ? lowDiskGB() : lowDiskGB;
+    if (Number(disk.freeGB) - promisedGB - needGB >= keepFreeGB) return;
+    const promised = promisedGB >= 0.1 ? `downloads under way still need ${promisedGB.toFixed(1)} GB, ` : '';
+    throw new AppError(507, `Not enough free space: ${disk.freeGB} GB free, ${promised}this needs about ${needGB.toFixed(1)} GB, and ${keepFreeGB} GB is kept free. Delete something first.`);
   };
 
   /**
    * @param {Set<string>} before
-   * @param {string | undefined} known the magnet link's info-hash, if it has one
+   * @param {string | undefined} known the info-hash, if the link or file tells it
+   * @param {string} tag
    * @returns {Promise<string | null>}
    */
-  const waitForNewTorrent = async (before, known) => {
+  const waitForNewTorrent = async (before, known, tag) => {
     for (let i = 0; i < ADD_CHECKS; i++) {
       // Only Jarvis's own (tagged) adds count, so a torrent added some other
       // way at the same moment is not mistaken for this one.
-      const current = await listHashes(JARVIS_TAG).catch(() => new Set());
+      const current = await listHashes(tag).catch(() => new Set());
       if (known && current.has(known)) return known;
       // With a known hash, a new one that differs is somebody else's.
       const fresh = known ? undefined : [...current].find((h) => !before.has(h));
@@ -719,6 +849,51 @@ function downloadRoutes({
     }
     return null;
   };
+
+  /** @param {string} tag */
+  const forgetTag = (tag) => qbt.call('/api/v2/torrents/deleteTags', { method: 'POST', headers: FORM, body: `tags=${tag}` }).catch(() => undefined);
+
+  /**
+   * Links qBittorrent was still fetching when Add gave up on them.
+   * Only in memory: after a restart such a torrent still downloads, but without
+   * its link to a title and with every episode of a pack.
+   * `holds` is set for a package of several seasons.
+   * @type {Map<string, { at: number, release: string, holds: Seasons | null, arrived: (hash: string) => void }>} by the tag they were added with
+   */
+  const late = new Map();
+  /** Releases that were added since, from another site. @type {Set<string>} */
+  const releasesSince = new Set();
+  /** The seasons of shows that were added since. @type {Seasons[]} */
+  const seasonsSince = [];
+  /** @type {Promise<void> | null} */
+  let checkingLate = null;
+  const checkLate = () => {
+    checkingLate ??= lookForLate().finally(() => { checkingLate = null; });
+    return checkingLate;
+  };
+  async function lookForLate() {
+    for (const [tag, link] of late) {
+      const [hash] = await listHashes(tag).catch(() => []);
+      const waiting = now() - link.at < LATE_MS;
+      if (!hash && waiting) continue;
+      const twice = releasesSince.has(link.release) || seasonsSince.some((s) => overlap(s, link.holds));
+      if (hash && twice) {
+        // Paused, not removed: which of the two to keep is the owner's choice.
+        const problem = await setPaused(hash, true).then(() => '', (/** @type {any} */ err) => String(err?.message || err));
+        if (problem && waiting) continue; // tried again at the next look
+        if (problem) logger?.warn('a slow link arrived after the same release was added from another site, and could not be paused', { hash, error: problem });
+        else logger?.warn('a slow link arrived after the same release was added from another site, so it was paused', { hash });
+      } else if (hash) {
+        link.arrived(hash);
+      }
+      late.delete(tag);
+      await forgetTag(tag);
+    }
+    if (!late.size) {
+      releasesSince.clear();
+      seasonsSince.length = 0;
+    }
+  }
 
   /** Page lookups in progress: repeated taps share one Python run, and at most two run at once. @type {Map<string, Promise<string | null>>} */
   const pageLookups = new Map();
@@ -904,36 +1079,56 @@ function downloadRoutes({
       });
     };
     // A season added for some missing episodes: don't download the ones already in the library.
-    /** @param {string} hash */
-    const skipOwned = (hash) => {
+    /** @param {string} hash @param {boolean} [listed] it was in qBittorrent already */
+    const skipOwned = async (hash, listed = false) => {
       const season = Number(input?.season);
       const want = Array.isArray(input?.wantEpisodes) ? input.wantEpisodes.map(Number).filter((n) => Number.isInteger(n) && n > 0 && n < 1000) : [];
       if (input?.mediaType !== 'tv' || !Number.isInteger(season) || season < 0 || !want.length) return;
-      skipUnwantedEpisodes({ qbt, hash, season, want, logger, sleep }).catch((/** @type {any} */ err) => {
-        logger?.warn('could not skip episodes already in the library', { hash, error: String(err?.message || err) });
-      });
+      const failed = (/** @type {any} */ err) => {
+        if (err instanceof AppError) throw err;
+        logger?.warn('could not choose the episodes of a pack', { hash, error: String(err?.message || err) });
+        return false;
+      };
+      if (!listed) {
+        skips.add(hash, season, want).catch(failed);
+        return;
+      }
+      if (!await skips.include(hash, season, want, (bytes) => assertRoom(list, bytes)).catch(failed)) return;
+      // Until its list says it is unfinished again, the Plex check would take the old end for the new one.
+      for (let i = 0; i < ADD_CHECKS; i++) {
+        const [torrent] = await qbt.call(`/api/v2/torrents/info?hashes=${hash}`).catch(() => []) || [];
+        if (!(Number(torrent?.progress) >= 1)) break;
+        await sleep(ADD_CHECK_MS);
+      }
+      torrents?.markStale();
     };
-    if (diskUsage) {
-      const disk = await diskUsage().catch(() => null);
-      const needGB = sizeBytes / GB;
-      const keepFreeGB = typeof lowDiskGB === 'function' ? lowDiskGB() : lowDiskGB;
-      if (disk && Number(disk.freeGB) - needGB < keepFreeGB) {
-        throw new AppError(507, `Not enough free space: ${disk.freeGB} GB free, this needs about ${needGB.toFixed(1)} GB, and ${keepFreeGB} GB is kept free. Delete something first.`);
+    const list = await listTorrents();
+    const known = listedHash({ target, torrentFile });
+    const before = new Set(list.map((t) => t?.hash).filter(Boolean));
+    if (known && before.has(known)) {
+      const readFiles = () => qbt.call(`/api/v2/torrents/files?hash=${known}`);
+      if (await lostItsFiles(list.find((t) => t.hash === known), readFiles, await tvFolder?.().catch(() => null) ?? null)) {
+        // Deleted in Plex or by hand while it was still listed: only the entry is left.
+        assertAccepted(await qbt.call('/api/v2/torrents/delete', { method: 'POST', headers: FORM, body: `hashes=${known}&deleteFiles=false` }), 'add it again');
+        for (let i = 0; i < ADD_CHECKS && (await listHashes()).has(known); i++) await sleep(ADD_CHECK_MS);
+        before.delete(known);
+        logger?.info('a finished download had lost its files, so it is added again', { title });
+      } else {
+        await skipOwned(known, true);
+        linkTitle(known);
+        await shareTrackers(known, target);
+        return { success: true, duplicate: true, hash: known };
       }
     }
-
-    const known = listedHash({ target, torrentFile });
-    const before = await listHashes();
-    if (known && before.has(known)) {
-      linkTitle(known);
-      await shareTrackers(known, target);
-      return { success: true, duplicate: true, hash: known };
-    }
+    await assertRoom(list, sizeBytes);
 
     // TV goes in the TV library's folder: Plex's Movies library skips episodes,
     // so a season saved with the movies never shows up anywhere.
     /** @type {Record<string, string>} */
     const fields = { tags: JARVIS_TAG };
+    // Without a hash to look for, a tag of its own tells this one from others still on their way.
+    const ownTag = known ? JARVIS_TAG : `${JARVIS_TAG}-add-${crypto.randomBytes(6).toString('hex')}`;
+    if (!known) fields.tags = `${JARVIS_TAG},${ownTag}`;
     // Laid out like the rest of the library: <TV>\<Show>\Season NN\<episodes>.
     if (input?.mediaType === 'tv' && tvFolder) {
       const tvRoot = await tvFolder().catch(() => null);
@@ -995,13 +1190,31 @@ function downloadRoutes({
     // "Accepted" is not "added": for a link qBittorrent must fetch first, it
     // can fail afterwards (a site that hands out a web page instead of a
     // torrent). Wait until the torrent is really in the list.
-    const hash = await waitForNewTorrent(before, known);
+    const arrived = (/** @type {string} */ found) => {
+      announced.set(found, sizeBytes);
+      linkTitle(found);
+      skipOwned(found);
+    };
+    const releaseName = String(input?.releaseName || title);
+    const release = `${tmdbId || title} ${releaseKey(releaseName)}`;
+    const scope = releaseScope(releaseName);
+    // A name that does not say which seasons it holds may hold any of them.
+    const seasons = input?.mediaType === 'tv' && tmdbId > 0 ? { tmdbId, from: scope.from ?? 0, to: scope.to ?? Infinity } : null;
+    // Several seasons in one: a season of it that was added since would be there twice.
+    const holds = /^(seasons|complete)$/.test(scope.kind) ? seasons : null;
+    const hash = await waitForNewTorrent(before, known, ownTag);
     if (!hash) {
+      // It may still come: the page tries the same release from another site meanwhile.
+      if (!known) late.set(ownTag, { at: now(), release, holds, arrived });
       // qBittorrent took the link but could not use it (a site handing out a web page instead of a torrent).
       throw new AppError(422, NOT_HANDED_OVER);
     }
-    linkTitle(hash);
-    skipOwned(hash);
+    if (late.size) {
+      releasesSince.add(release);
+      if (seasons) seasonsSince.push(seasons);
+    }
+    if (!known) forgetTag(ownTag);
+    arrived(hash);
     await shareTrackers(hash, target);
     notifier.send(`Asset "${title}" has been successfully added to the download queue.`).catch(() => false);
     return { success: true, hash };
@@ -1064,7 +1277,7 @@ function downloadRoutes({
     });
     const id = started?.id;
     if (!Number.isInteger(id)) throw new AppError(502, 'qBittorrent would not start a search');
-    searches.set(id, now());
+    // Not in `searches`: this one is deleted below, and the sweep could take it before its results are read.
     try {
       for (let i = 0; i < CATCHUP_SEARCH_CHECKS; i++) {
         await sleep(CATCHUP_SEARCH_CHECK_MS);
@@ -1085,7 +1298,6 @@ function downloadRoutes({
         .filter(keepResult)
         .sort((/** @type {any} */ a, /** @type {any} */ b) => b.rank - a.rank);
     } finally {
-      searches.delete(id);
       await qbt.call('/api/v2/search/delete', { method: 'POST', headers: FORM, body: `id=${id}` }).catch(() => undefined);
     }
   }
@@ -1176,6 +1388,8 @@ function downloadRoutes({
     (async () => {
       const added = [];
       const notFound = [];
+      /** Seasons where some of the picks could not be added. @type {number[]} */
+      const incomplete = [];
       if (whole) {
         setCatchUpStatus(tmdbId, true, 'Searching for a complete package…');
         try {
@@ -1197,20 +1411,29 @@ function downloadRoutes({
         try {
           const picks = await bestForSeason(title, show, s.season, s.missing);
           if (!picks.length) { notFound.push(s.season); continue; }
+          let failed = 0;
           for (const pick of picks) {
-            await addTorrent({
-              computer, url: pick.fileUrl, title, engine: pick.engineName, tmdbId, mediaType: 'tv', year,
-              releaseName: pick.fileName, season: s.season, wantEpisodes: s.missing,
-            });
-            added.push(pick.fileName);
+            try {
+              await addTorrent({
+                computer, url: pick.fileUrl, title, engine: pick.engineName, tmdbId, mediaType: 'tv', year,
+                releaseName: pick.fileName, season: s.season, wantEpisodes: s.missing,
+              });
+              added.push(pick.fileName);
+            } catch (/** @type {any} */ err) { // one site that does not answer must not cost the other episodes
+              failed += 1;
+              logger?.warn('catch up: a download could not be added', { title, release: pick.fileName, error: String(err?.message || err) });
+            }
           }
+          if (failed === picks.length) notFound.push(s.season);
+          else if (failed) incomplete.push(s.season);
         } catch (/** @type {any} */ err) {
           logger?.warn('catch up: a season could not be added', { title, season: s.season, error: String(err?.message || err) });
           notFound.push(s.season);
         }
       }
-      logger?.info('caught up a show', { title, added: added.length, notFound });
-      const missingText = notFound.length ? ` Nothing found for season ${notFound.join(', ')}.` : '';
+      logger?.info('caught up a show', { title, added: added.length, notFound, incomplete });
+      const missingText = (notFound.length ? ` Nothing found for season ${notFound.join(', ')}.` : '')
+        + (incomplete.length ? ` Some episodes of season ${incomplete.join(', ')} could not be added.` : '');
       setCatchUpStatus(tmdbId, false, `Added ${added.length} download${added.length === 1 ? '' : 's'}.${missingText}`);
       notifier.send(`Catch up "${title}": ${added.length} download${added.length === 1 ? '' : 's'} added.${missingText}`).catch(() => false);
     })().catch((/** @type {any} */ err) => {
@@ -1224,4 +1447,4 @@ function downloadRoutes({
   return Object.assign(router, { flush });
 }
 
-module.exports = { downloadRoutes, isReleaseOf, JARVIS_TAG };
+module.exports = { ownPaths, lostItsFiles, downloadRoutes, isReleaseOf, JARVIS_TAG };

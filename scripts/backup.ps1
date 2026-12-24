@@ -30,6 +30,9 @@ $ErrorActionPreference = 'Stop'
 
 $MinFreeGB = 2
 $check = Join-Path ([IO.Path]::GetTempPath()) "jarvis-backup-check-$PID"
+# A run that was cut off left its copy, secrets and all, in the temporary folder.
+Get-ChildItem ([IO.Path]::GetTempPath()) -Directory -Filter 'jarvis-backup-check-*' -ErrorAction SilentlyContinue |
+    Where-Object { -not (Get-Process -Id ($_.Name -split '-')[-1] -ErrorAction SilentlyContinue) } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 $skipped = New-Object System.Collections.Generic.List[string]
 
 function Fail([string]$detail) {

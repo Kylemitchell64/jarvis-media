@@ -85,7 +85,10 @@ install -d "$TOOLS" "$TOOLS/warp"
 if [ "$("$TOOLS/node/bin/node" --version 2>/dev/null || true)" != "v$NODE" ]; then
   fetch "https://nodejs.org/dist/v$NODE/node-v$NODE-linux-$NODE_ARCH.tar.xz" "$WORK/node.tar.xz" "$NODE_SUM"
   mkdir "$WORK/node"; tar -xJf "$WORK/node.tar.xz" -C "$WORK/node" --strip-components=1 --no-same-owner
-  rm -rf "$TOOLS/node"; mv "$WORK/node" "$TOOLS/node"
+  # Kept until the new version runs. One from a run that was cut off is the Node
+  # the version here was running with, so it is not replaced.
+  if [ -d "$TOOLS/node.old" ]; then rm -rf "$TOOLS/node"; elif [ -d "$TOOLS/node" ]; then mv "$TOOLS/node" "$TOOLS/node.old"; fi
+  mv "$WORK/node" "$TOOLS/node"
 fi
 if [ "$(cat "$TOOLS/warp/version" 2>/dev/null || true)" != "$WGCF $BOX" ]; then
   fetch "https://github.com/ViRb3/wgcf/releases/download/v$WGCF/wgcf_${WGCF}_linux_$ARCH" "$WORK/wgcf" "$WGCF_SUM"
@@ -142,7 +145,7 @@ say '4/6 Jarvis'
 NEW=/var/lib/jarvis/app.new; OLD=/var/lib/jarvis/app.old
 # If the last run was cut off in the middle of the swap, the copy with the settings is here.
 [ -d "$APP" ] || [ ! -d "$OLD" ] || mv "$OLD" "$APP"
-rm -rf "$NEW"; mv "$WORK/app" "$NEW"
+rm -rf "$OLD" "$NEW"; mv "$WORK/app" "$NEW"
 install -d -m 700 /var/lib/jarvis/config-backup
 if [ ! -f "$APP/jarvis-config.json" ]; then
   python3 -I - "$NEW/jarvis-config.json" "$HOST" "$LOGIN" <<'P'
@@ -167,7 +170,21 @@ runuser -u jarvis -- env HOME=/var/lib/jarvis PATH="$TOOLS/node/bin:/usr/bin:/bi
 SRC=$NEW/server-tools/linux
 install -m 755 "$SRC/save-smart.sh" "$TOOLS/save-smart.sh"
 for k in tunnel jarvis; do install -d "$TOOLS/resolve-$k"; for f in stub-resolv.conf resolv.conf; do install -m 644 "$SRC/resolv/$k.conf" "$TOOLS/resolve-$k/$f"; done; done
+# --- Checks -------------------------------------------------------------------
+say '5/6 Checking that downloads cannot leave outside the tunnel'
+# Before qBittorrent starts. The first try, without the limit, shows that the
+# second one fails because of it, and not because this check does not work here.
+probe() { systemd-run --quiet --wait --pipe --collect --uid=qbittorrent "$@" curl -s -o /dev/null --max-time 8 https://1.1.1.1; }
+probe || probe || stop 'could not check that downloads stay inside the tunnel: the test page did not answer. Is this computer online? Run this again.'
+if probe -p IPAddressDeny=any -p 'IPAddressAllow=127.0.0.1/32 ::1/128'; then
+  systemctl disable --now --quiet jarvis-qbittorrent || true
+  stop 'this computer does not enforce the network limit, so downloads could show your home address. qBittorrent was turned off.'
+fi
+
+# --- Services ------------------------------------------------------------------
+install -d "$WORK/units"
 for u in jarvis-warp jarvis-qbittorrent jarvis-media jarvis-smart; do
+  for was in "$u.service" "$u.service.d"; do [ ! -e "$UNITS/$was" ] || cp -a "$UNITS/$was" "$WORK/units/"; done
   install -m 644 "$SRC/systemd/$u.service" "$UNITS/"
   [ ! -d "$SRC/systemd/$u.service.d" ] || { install -d "$UNITS/$u.service.d"; install -m 644 "$SRC/systemd/$u.service.d"/*.conf "$UNITS/$u.service.d/"; }
 done
@@ -216,11 +233,22 @@ printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\nHa
 systemctl kill -s HUP systemd-logind || true
 
 # --- Start --------------------------------------------------------------------
-say '5/6 Starting'
+say '6/6 Starting'
 systemctl daemon-reload
 # Settings and data are copied only once Jarvis has stopped, so that nothing it
 # saved while the new version was being installed is lost.
-back() { [ -d "$APP" ] || [ ! -d "$OLD" ] || mv "$OLD" "$APP"; systemctl start jarvis-media || true; }
+# back: the version that was here, with the Node and the units it ran with.
+back() {
+  systemctl stop jarvis-media 2>/dev/null || true
+  if [ -d "$OLD" ]; then rm -rf "$NEW"; [ ! -d "$APP" ] || mv "$APP" "$NEW"; mv "$OLD" "$APP"; fi
+  if [ -d "$TOOLS/node.old" ]; then rm -rf "$TOOLS/node"; mv "$TOOLS/node.old" "$TOOLS/node"; fi
+  for was in "$WORK/units"/*; do
+    [ -e "$was" ] || continue
+    rm -rf "$UNITS/${was##*/}"; cp -a "$was" "$UNITS/"
+  done
+  systemctl daemon-reload || true
+  systemctl start jarvis-media || true
+}
 trap 'back; say "Stopped at line $LINENO. The version that was here is running; it is safe to run this again."' ERR
 systemctl stop jarvis-media 2>/dev/null || true
 for keep in jarvis-config.json data logs; do [ ! -e "$APP/$keep" ] || cp -a "$APP/$keep" "$NEW/"; done
@@ -232,20 +260,14 @@ systemctl restart jarvis-warp jarvis-qbittorrent jarvis-smart.service jarvis-sma
 healthy() { for _ in $(seq 45); do curl -sf -o /dev/null http://127.0.0.1:8090/api/health && return 0; sleep 1; done; return 1; }
 if ! healthy; then
   if [ -d "$OLD" ]; then
-    systemctl stop jarvis-media; rm -rf "$NEW"; mv "$APP" "$NEW"; mv "$OLD" "$APP"; systemctl start jarvis-media
+    back
     stop 'the new version did not start, so the old one was put back. See: journalctl -u jarvis-media'
   fi
   stop 'Jarvis did not start. See: journalctl -u jarvis-media'
 fi
-rm -rf "$OLD"
+rm -rf "$OLD" "$TOOLS/node.old"
+trap 'say "Stopped at line $LINENO. Jarvis is running; it is safe to run this again."' ERR
 
-# --- Checks -------------------------------------------------------------------
-say '6/6 Checking that downloads cannot leave outside the tunnel'
-probe() { systemd-run --quiet --wait --pipe --collect --uid=qbittorrent -p IPAddressDeny=any -p 'IPAddressAllow=127.0.0.1/32 ::1/128' curl -s -o /dev/null --max-time 8 "$@"; }
-if probe https://1.1.1.1; then
-  systemctl disable --now --quiet jarvis-qbittorrent
-  stop 'this computer does not enforce the network limit, so downloads could show your home address. qBittorrent was turned off.'
-fi
 TUNNEL=no
 for _ in $(seq 15); do
   if curl -s --max-time 8 --socks5-hostname 127.0.0.1:40000 https://www.cloudflare.com/cdn-cgi/trace | grep -q '^warp=on'; then TUNNEL=yes; break; fi

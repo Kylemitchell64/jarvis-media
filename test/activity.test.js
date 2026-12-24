@@ -9,6 +9,7 @@ const path = require('node:path');
 const express = require('express');
 const { describe, listActivity } = require('../src/activity');
 const { createAudit } = require('../src/audit');
+const { startApp } = require('./helpers');
 
 /** @param {Partial<import('../src/audit').AuditEntry>} e */
 const entry = (e) => /** @type {import('../src/audit').AuditEntry} */ ({ at: '2026-12-19T10:00:00.000Z', user: 'u', name: 'Kid', role: 'member', via: 'tailscale', method: 'POST', path: '/', status: 200, ...e });
@@ -25,6 +26,15 @@ test('activity: changes become sentences; reads, searches and failures are left 
 
   const audit = { list: async () => [entry({ path: '/api/library/search' }), entry({ path: '/api/library/add', details: { title: 'A' } }), entry({ path: '/api/library/add', details: { title: 'B' } })] };
   assert.deepEqual((await listActivity(audit, 1)).map((i) => i.text), ['added A']);
+});
+
+test('audit: a body made to break the record does not stop the server', async (t) => {
+  const app = await startApp({ upstream: () => undefined });
+  t.after(app.close);
+  // Thrown inside a response event, this would be an uncaught exception.
+  await app.api('/api/nothing-here', { method: 'POST', body: { hashes: [{ toString: 1 }, 'abc', 7] }, headers: { 'content-type': 'application/json' } });
+  const { entries } = (await app.api('/api/audit')).data;
+  assert.deepEqual(entries[0].details, { hashes: ['?', 'abc', '7'] });
 });
 
 test('audit: a change whose caller left before the answer is recorded, and a rotated log still counts', async (t) => {

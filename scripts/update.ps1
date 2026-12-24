@@ -46,7 +46,11 @@ $DeployLog = Join-Path $ProjectDir 'logs\deploy.log'
 # closed window): the checkout then says nothing about what is installed or running.
 $InProgress = Join-Path $ProjectDir 'logs\deploy-in-progress'
 
-function Fail([string]$message) { Exit-WithResult 'failed' $message }
+# In a window that stays open, a script that ends does not let go of its files.
+function Close-DeployLock { if ($script:deployLock) { $script:deployLock.Dispose(); $script:deployLock = $null } }
+trap { Close-DeployLock; break }
+function Finish([string]$status, [string]$message) { Close-DeployLock; Exit-WithResult $status $message }
+function Fail([string]$message) { Finish 'failed' $message }
 function Short([string]$sha) { if ($sha) { $sha.Substring(0, [Math]::Min(7, $sha.Length)) } else { '' } }
 
 function Write-DeployLog([string]$result, [string]$from, [string]$to, [string]$detail = '') {
@@ -75,8 +79,16 @@ function Get-RunningCommit {
 }
 
 function Install-Packages {
-    npm ci --omit=dev --silent
+    $global:LASTEXITCODE = 1 # a missing npm sets no exit code, and the last one was git's 0
+    # Caught here, or the trap above would end the script where it has to roll back.
+    try { npm ci --omit=dev --silent } catch { Write-Host "npm ci: $($_.Exception.Message)" -ForegroundColor Red; return $false }
     return ($LASTEXITCODE -eq 0)
+}
+
+# Its output is hidden: it gives up sooner than Wait-Healthy, so its own RESULT
+# line can say failed for a server that is still starting. Wait-Healthy decides.
+function Restart-Site {
+    try { & "$PSScriptRoot\restart.ps1" 6>$null } catch { Write-Host "restart.ps1: $($_.Exception.Message)" -ForegroundColor Yellow }
 }
 
 # --- Preconditions ---------------------------------------------------------------------------
@@ -84,6 +96,16 @@ if (-not (Test-Path (Join-Path $ProjectDir '.git')) -or -not (Get-Command git -E
     Write-Host "This copy wasn't installed with git (for example from Download ZIP), so it can't update itself." -ForegroundColor Yellow
     Write-Host "To update: download the newest ZIP, unzip it, and run Setup.cmd again. Your settings are kept." -ForegroundColor Yellow
     Fail 'this copy was not installed with git; nothing changed'
+}
+if (-not $DryRun) {
+    # One deploy at a time: two would check out and install over each other.
+    New-Item -ItemType Directory -Force (Split-Path $DeployLog) | Out-Null
+    try { $deployLock = [IO.File]::Open((Join-Path $ProjectDir 'logs\deploy.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
+    catch {
+        $sharingViolation = 32
+        if (($_.Exception.GetBaseException().HResult -band 0xFFFF) -eq $sharingViolation) { Fail 'another deploy is running; nothing changed. See logs\deploy.log when it is done.' }
+        Fail "logs\deploy.lock could not be opened; nothing changed. $($_.Exception.GetBaseException().Message)"
+    }
 }
 if (git status --porcelain) {
     if (Test-Path $InProgress) { Write-Host 'The last deploy was cut off, which may be where these changes come from.' -ForegroundColor Yellow }
@@ -160,7 +182,7 @@ if ($SkipCiCheck) {
 $running = Get-RunningCommit
 $behind = $running -and -not $target.StartsWith($running)
 if ($target -eq $current -and -not $interrupted -and -not $behind) {
-    if (Test-JarvisRunning) { Exit-WithResult 'ok' "already on $(Short $current) and running, nothing changed" }
+    if (Test-JarvisRunning) { Finish 'ok' "already on $(Short $current) and running, nothing changed" }
     Fail "already on $(Short $current), but Jarvis does not answer. Run scripts\restart.ps1; see logs\jarvis.log."
 }
 git merge-base --is-ancestor $current $target
@@ -168,7 +190,7 @@ $forward = ($LASTEXITCODE -eq 0)
 $summary = git log --oneline "$current..$target" 2>$null
 Write-Host "Deploying $(Short $current) -> $(Short $target)$(if (-not $forward) { ' (older: a rollback)' })"
 if ($summary) { $summary | ForEach-Object { Write-Host "  $_" } }
-if ($DryRun) { Exit-WithResult 'ok' "dry run: would deploy $(Short $target), nothing changed" }
+if ($DryRun) { Finish 'ok' "dry run: would deploy $(Short $target), nothing changed" }
 
 # --- Trial -----------------------------------------------------------------------------------
 # The target starts beside the live server first, in trial mode, and only a
@@ -196,6 +218,9 @@ if ($interrupted) {
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $backup = Join-Path $BackupRoot "$stamp-$(Short $current)"
 New-Item -ItemType Directory -Force $backup | Out-Null
+# These copies hold the same secrets as the config: for this Windows user only.
+icacls $BackupRoot /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F" /grant:r '*S-1-5-18:(OI)(CI)F' /Q | Out-Null
+if ($LASTEXITCODE -ne 0) { Write-Host "Could not limit who can read $BackupRoot." -ForegroundColor Yellow }
 foreach ($item in 'jarvis-config.json', '.env', 'stack.json', 'data') {
     $path = Join-Path $ProjectDir $item
     if (Test-Path $path) { Copy-Item $path $backup -Recurse -Force }
@@ -214,9 +239,7 @@ git -c advice.detachedHead=false checkout --quiet -B main $target
 if ($LASTEXITCODE -ne 0) { $failure = 'checkout failed' }
 elseif (-not (Install-Packages)) { $failure = 'npm ci failed' }
 else {
-    # Its output is hidden: it gives up sooner than Wait-Healthy, so its own
-    # RESULT line can say failed for a server that is still starting.
-    & "$PSScriptRoot\restart.ps1" 6>$null
+    Restart-Site
     if (-not (Wait-Healthy $target)) { $failure = "not healthy within $HealthTimeoutSec s" }
 }
 
@@ -229,7 +252,7 @@ if (-not $failure) {
     $config = Join-Path $backup 'jarvis-config.json'
     if (Test-Path $config) { Copy-Item $config (Join-Path $ProjectDir 'jarvis-config.json') -Force }
     $restored = (Install-Packages)
-    & "$PSScriptRoot\restart.ps1" 6>$null
+    Restart-Site
     $healthy = $restored -and (Wait-Healthy $current)
     Write-DeployLog 'rolled-back' $current $target $failure
     if ($healthy) { Remove-Item $InProgress -Force }
@@ -239,6 +262,7 @@ if (-not $failure) {
 
 # Keep the TV app the PC serves at /tv.apk on the newest build. Not fatal:
 # the TV app shows the live site, so site fixes reach it without a new APK.
-& "$PSScriptRoot\get-tv-app.ps1" 6>$null
-$tvApp = if ($LASTEXITCODE -eq 0) { 'TV app on the newest build' } else { 'TV app not refreshed, the current build was kept' }
-Exit-WithResult 'ok' "deployed $(Short $target) and healthy ($trialNote); $tvApp"
+$gotTvApp = $false
+try { & "$PSScriptRoot\get-tv-app.ps1" 6>$null; $gotTvApp = $LASTEXITCODE -eq 0 } catch { }
+$tvApp = if ($gotTvApp) { 'TV app on the newest build' } else { 'TV app not refreshed, the current build was kept' }
+Finish 'ok' "deployed $(Short $target) and healthy ($trialNote); $tvApp"

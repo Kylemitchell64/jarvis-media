@@ -2,7 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { replaceFile } = require('./replaceFile');
+const { replaceFile, setAside } = require('./replaceFile');
 
 /**
  * Other computers' media in this computer's libraries (docs/DEVICES.md). Each
@@ -26,6 +26,9 @@ const LOOK_MS = 2 * 60 * 1000;
 const READ_MS = 20 * 1000;
 const MAX_DEPTH = 5;
 const KEEP_MARKS_MS = 90 * 24 * 60 * 60 * 1000;
+/** Looking for titles that came back reads the whole library, so it slows down while none do. */
+const RESTORE_FIRST_MS = 60 * 1000;
+const RESTORE_MAX_MS = 60 * 60 * 1000;
 
 const ROOT = '/mnt/jarvis';
 const FOLDER = /^(movies|tv)(-\d+)?$/;
@@ -82,7 +85,9 @@ function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, da
   let marks = {};
   try {
     marks = JSON.parse(fs.readFileSync(dataFile, 'utf8')) || {};
-  } catch { /* nothing written down yet */ }
+  } catch (/** @type {any} */ err) {
+    setAside(dataFile, err, now(), logger);
+  }
   function saveMarks() {
     replaceFile(dataFile, JSON.stringify(marks));
   }
@@ -195,9 +200,14 @@ function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, da
     for (const item of items) {
       const file = filesOf(item).find((f) => isUnder(f, folders));
       if (!file) continue;
-      marks[placeOf(file)] = {
-        at: now(), added: Number(item.addedAt) || 0, watched: Number(item.viewCount) > 0,
-        offset: Number(item.viewOffset) || 0, rating: Number(item.userRating) || 0,
+      // It may have gone again before its older marks were put back: those still count.
+      const place = placeOf(file);
+      const old = Object.hasOwn(marks, place) ? marks[place] : null;
+      const added = Number(item.addedAt) || 0;
+      marks[place] = {
+        at: now(), added: old?.added ? Math.min(old.added, added || old.added) : added,
+        watched: Number(item.viewCount) > 0 || !!old?.watched,
+        offset: Number(item.viewOffset) || old?.offset || 0, rating: Number(item.userRating) || old?.rating || 0,
       };
     }
     saveMarks();
@@ -210,7 +220,7 @@ function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, da
     if (!res.ok) throw new Error(`Plex answered HTTP ${res.status}`);
   }
 
-  /** Give titles that came back their added date, and their marks when Plex lost them. @param {string} section @param {number} leaf */
+  /** Give titles that came back their added date, and their marks when Plex lost them. @param {string} section @param {number} leaf @returns {Promise<number>} how many came back */
   async function restore(section, leaf) {
     const items = (await plex.json(`/library/sections/${section}/all?type=${leaf}`)).Metadata || [];
     let done = 0;
@@ -234,7 +244,11 @@ function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, da
       onChange();
       logger?.info('put back dates and marks', { titles: done });
     }
+    return done;
   }
+
+  /** When each library is next searched for titles that came back. @type {Map<string, { at: number, wait: number }>} */
+  const restores = new Map();
 
   /** Libraries whose folders changed (or may have) without a scan that was accepted. @type {Set<string>} */
   const owed = new Set();
@@ -262,9 +276,13 @@ function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, da
         }
         await change(`/library/sections/${section.key}/refresh`, 'GET');
         owed.delete(section.key);
+        restores.delete(section.key);
         onChange();
       } else if (Object.keys(marks).length && current.some((f) => MOUNTED.test(f))) {
-        await restore(section.key, kind.leaf);
+        const next = restores.get(section.key);
+        if (next && now() < next.at) continue;
+        const wait = await restore(section.key, kind.leaf) ? RESTORE_FIRST_MS : Math.min((next?.wait ?? RESTORE_FIRST_MS / 2) * 2, RESTORE_MAX_MS);
+        restores.set(section.key, { at: now() + wait, wait });
       }
     }
   }

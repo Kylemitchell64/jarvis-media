@@ -1,0 +1,235 @@
+'use strict';
+
+// Answers that arrive late or out of order, in the Library, the import folder,
+// the download search and Settings. The API is played by the test.
+
+const { describe, it, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { collectErrors, launchBrowser, markGuideSeen, newPage, openHome, startTestPreview } = require('./helpers');
+
+const DESKTOP = { width: 1280, height: 800 };
+const GB = 1024 ** 3;
+
+/** @type {import('playwright-core').Browser} */
+let browser;
+/** @type {Awaited<ReturnType<typeof startTestPreview>>} */
+let preview;
+before(async () => { browser = await launchBrowser(); preview = await startTestPreview({ port: 8138 }); });
+after(async () => { await browser.close(); await preview.close(); });
+
+/** @param {(page: import('playwright-core').Page) => Promise<void>} run */
+async function onHome(run) {
+  const { context, page } = await newPage(browser, DESKTOP);
+  try {
+    await markGuideSeen(context, preview.url);
+    // Nine pages in one minute, about ninety posters each: more than one person's allowance.
+    await page.route(/\/(img\/|api\/plex\/thumb)/, (r) => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"/>' }));
+    const errors = collectErrors(page);
+    await run(page);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+}
+/** Answers a path from the test. @param {import('playwright-core').Page} page @param {string} pathname @param {(url: URL) => any} answer */
+const play = (page, pathname, answer) => page.route((url) => url.pathname === pathname, async (r) => {
+  const body = await answer(new URL(r.request().url()));
+  await r.fulfill({ json: body });
+});
+const openLibrary = (/** @type {import('playwright-core').Page} */ page) => page.click('.nav-link:has-text("Library")');
+/** A promise and the function that keeps it. */
+function gate() {
+  /** @type {(value?: unknown) => void} */
+  let open = () => undefined;
+  const opened = new Promise((resolve) => { open = resolve; });
+  return { open, opened };
+}
+
+describe('late and missing answers', () => {
+  it('does not offer other titles when nothing matches', () => onHome(async (page) => {
+    await play(page, '/api/library/search', () => ({ id: 1 }));
+    await play(page, '/api/library/search/1/status', () => [{ status: 'Stopped' }]);
+    await play(page, '/api/library/search/1/processed', () => ({ results: [] }));
+    await play(page, '/api/library/search/1/results', () => ({ results: [{ fileName: 'Another Show S01', fileSize: GB, nbSeeders: 9, fileUrl: 'magnet:?xt=urn:btih:a' }] }));
+    await openHome(page, preview.url);
+    await page.locator('.row-scroll .card[role="button"]').nth(5).click();
+    await page.click('.detail-modal button:has-text("Find Downloads")');
+    await page.waitForSelector('text=No downloads found for this title.');
+    assert.equal(await page.locator('text=Another Show S01').count(), 0);
+  }));
+
+  it('keeps the movies found for one import file away from another', () => onHome(async (page) => {
+    const slow = gate();
+    await play(page, '/api/import', () => ({ folder: 'C:\\Import', files: [{ name: 'Alpha.mkv', size: GB }, { name: 'Beta.mkv', size: GB }] }));
+    await play(page, '/api/search', async (url) => {
+      const q = String(url.searchParams.get('q'));
+      if (q === 'Alpha') await slow.opened;
+      return { results: [{ id: q === 'Alpha' ? 1 : 2, media_type: 'movie', title: `Movie for ${q}`, release_date: '2001-01-01' }] };
+    });
+    await openHome(page, preview.url);
+    await openLibrary(page);
+    await page.locator('.import-box button:has-text("Which movie?")').first().click();
+    await page.locator('.import-box button:has-text("Which movie?")').first().click(); // Alpha is open, so this is Beta
+    await page.waitForSelector('text=Movie for Beta');
+    const late = page.waitForResponse((r) => r.url().includes('q=Alpha'));
+    slow.open();
+    await late;
+    await page.waitForTimeout(100);
+    assert.equal(await page.locator('text=Movie for Alpha').count(), 0);
+    assert.equal(await page.locator('text=Movie for Beta').count(), 1);
+  }));
+
+  it('does not bring back a title from an older answer, and frees the next delete at once', () => onHome(async (page) => {
+    const movie = (/** @type {string} */ key) => ({ key, title: `Film ${key}`, year: 2000, sizeBytes: GB, files: 1, addedAt: 1 });
+    let movies = [movie('1'), movie('2')];
+    const old = gate();
+    const slowDisk = gate();
+    let deletes = 0;
+    await play(page, '/api/import', () => ({ folder: '', files: [] })); // the preview has no import folder
+    await play(page, '/api/plex/scan', () => ({ success: true }));
+    await play(page, '/api/plex/library', async (url) => {
+      const now = { movies: [...movies], shows: [], canDelete: true };
+      if (url.searchParams.has('fresh')) await old.opened;
+      return now;
+    });
+    await play(page, '/api/plex/delete', () => {
+      deletes += 1;
+      movies = movies.slice(1);
+      return { success: true, title: `Film ${deletes}`, freedBytes: GB };
+    });
+    await openHome(page, preview.url);
+    await openLibrary(page);
+    await page.waitForSelector('text=Film 1');
+    await page.click('button:has-text("Refresh")'); // its answer is late, and lists both
+    const remove = async (/** @type {string} */ title) => {
+      await page.locator(`[role="button"]:has-text("${title}")`).first().click();
+      await page.locator('[role="dialog"] button:has-text("Delete")').first().click();
+      await page.fill('.confirm-box input', '1234');
+    };
+    await remove('Film 1');
+    await page.route((url) => url.pathname === '/api/disk', async (r) => { await slowDisk.opened; await r.continue(); });
+    await page.click('.confirm-box button[type="submit"]');
+    await page.waitForSelector('.confirm-box', { state: 'detached' });
+    await page.waitForFunction(() => !document.body.innerText.includes('Film 1 '));
+    const late = page.waitForResponse((r) => r.url().includes('fresh=1'));
+    old.open();
+    await late;
+    await page.waitForTimeout(100);
+    assert.equal(await page.locator('[role="button"]:has-text("Film 1")').count(), 0, 'the deleted film came back');
+    await remove('Film 2');
+    assert.equal(await page.locator('.confirm-box button[type="submit"]').textContent().then((x) => x?.trim()), 'Delete');
+    slowDisk.open();
+  }));
+
+  it('lets the import search go on after its title was edited', () => onHome(async (page) => {
+    const slow = gate();
+    await play(page, '/api/import', () => ({ folder: 'C:\\Import', files: [{ name: 'Alpha.mkv', size: GB }] }));
+    await play(page, '/api/search', async () => { await slow.opened; return { results: [] }; });
+    await openHome(page, preview.url);
+    await openLibrary(page);
+    await page.click('.import-box button:has-text("Which movie?")');
+    await page.fill('.import-box input', 'Alph');
+    slow.open();
+    await page.waitForSelector('.import-box button:has-text("Search"):not([disabled])');
+  }));
+
+  it('says nothing about a search whose text was changed since', () => onHome(async (page) => {
+    const first = gate();
+    await play(page, '/api/search', async (url) => {
+      await (url.searchParams.get('q') === 'dun' ? first.opened : new Promise(() => undefined)); // "dune" gets no answer
+      return { results: [] };
+    });
+    await openHome(page, preview.url);
+    await page.click('button.search-toggle');
+    const box = page.locator('input[aria-label="Search titles, people and genres"]');
+    const asked = page.waitForRequest((r) => r.url().includes('q=dun'));
+    await box.fill('dun');
+    await asked;
+    await box.fill('dune');
+    const late = page.waitForResponse((r) => r.url().includes('q=dun'));
+    first.open();
+    await late;
+    await page.waitForTimeout(50);
+    assert.equal(await page.locator('.empty:has-text("Searching")').count(), 1);
+  }));
+
+  it('keeps the Library on the page when an older refresh fails', () => onHome(async (page) => {
+    const old = gate();
+    await play(page, '/api/import', () => ({ folder: '', files: [] }));
+    await play(page, '/api/plex/scan', () => ({ success: true }));
+    await page.route((url) => url.pathname === '/api/plex/library', async (r) => {
+      if (!r.request().url().includes('fresh')) {
+        await r.fulfill({ json: { movies: [{ key: '1', title: 'Film 1', year: 2000, sizeBytes: GB, files: 1, addedAt: 1 }], shows: [], canDelete: true } });
+        return;
+      }
+      await old.opened;
+      await r.fulfill({ body: 'not json' });
+    });
+    await openHome(page, preview.url);
+    await openLibrary(page);
+    await page.waitForSelector('text=Film 1');
+    const asked = page.waitForRequest((r) => r.url().includes('fresh=1'));
+    await page.click('button:has-text("Refresh")');
+    await asked;
+    await page.click('.nav-link:has-text("Home")');
+    const newer = page.waitForResponse((r) => r.url().endsWith('/api/plex/library'));
+    await openLibrary(page);
+    await newer;
+    const late = page.waitForResponse((r) => r.url().includes('fresh=1'));
+    old.open();
+    await late;
+    await page.waitForTimeout(50);
+    assert.equal(await page.locator('[role="button"]:has-text("Film 1")').count(), 1);
+  }));
+
+  it('asks again who is there when the first answer failed', () => onHome(async (page) => {
+    let asked = 0;
+    await page.route((url) => url.pathname === '/api/me', async (r) => {
+      asked += 1;
+      if (asked === 1) await r.abort();
+      else await r.continue();
+    });
+    page.removeAllListeners('console'); // the aborted request is reported there
+    await openHome(page, preview.url);
+    await page.waitForFunction(() => document.querySelector('.hero-title, .state'));
+    for (let i = 0; i < 100 && asked < 2; i++) await page.waitForTimeout(100);
+    assert.ok(asked >= 2);
+  }));
+
+  it('reaches a summary with the arrows, and scrolls the log before leaving it', () => onHome(async (page) => {
+    await openHome(page, preview.url);
+    const at = await page.evaluate(() => {
+      const box = document.createElement('div');
+      box.dataset.layer = '99';
+      box.style.cssText = 'position:fixed;inset:0;z-index:999';
+      box.innerHTML = '<button id="t1">a</button><details><summary id="t2">b</summary></details><pre id="t3" class="log-view" tabindex="0"></pre><button id="t4">c</button>';
+      document.body.append(box);
+      const log = /** @type {HTMLElement} */ (document.getElementById('t3'));
+      log.textContent = 'line\n'.repeat(40);
+      document.getElementById('t1')?.focus();
+      const seen = [];
+      for (let i = 0; i < 8; i++) {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        seen.push(document.activeElement?.id);
+      }
+      return { seen, end: log.scrollTop + log.clientHeight >= log.scrollHeight - 1 };
+    });
+    assert.deepEqual([...new Set(at.seen)], ['t2', 't3', 't4']);
+    assert.equal(at.end, true);
+  }));
+
+  it('does not save an empty number as 0', () => onHome(async (page) => {
+    let saves = 0;
+    await page.route((url) => url.pathname === '/api/settings', async (r) => {
+      if (r.request().method() === 'PUT') saves += 1;
+      await r.continue();
+    });
+    await openHome(page, preview.url);
+    await page.click('button[aria-label="Settings"]');
+    const minutes = page.locator('input[aria-label="Minutes"]');
+    await minutes.fill('');
+    await page.click('button:text-is("Save")');
+    await page.waitForSelector('text=Fill in both numbers.');
+    assert.equal(saves, 0);
+  }));
+});

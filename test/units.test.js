@@ -9,12 +9,28 @@ const { TtlCache } = require('../src/cache');
 const { loadConfig } = require('../src/config');
 const { PinGuard } = require('../src/pinGuard');
 const { createWatchlist, MAX_ITEMS } = require('../src/watchlist');
+const { createEpisodeSkips } = require('../src/episodes');
+const { createDeviceMedia } = require('../src/deviceMedia');
+const { createRequests } = require('../src/requests');
+const { createAccess } = require('../src/access');
 const { redact } = require('../src/logger');
 const { hostnameOf, intParam, textParam, mediaType } = require('../src/security');
 const { AppError } = require('../src/errors');
 const { isReleaseOf } = require('../src/routes/downloads');
 
 // --- TtlCache ---
+
+test('TtlCache: what was being loaded when it was cleared is not kept, and is asked for again', async () => {
+  const cache = new TtlCache();
+  /** @type {(value: string) => void} */
+  let finish = () => undefined;
+  const old = cache.wrap('k', { ttlMs: 1000 }, () => new Promise((resolve) => { finish = resolve; }));
+  cache.clear();
+  const fresh = cache.wrap('k', { ttlMs: 1000 }, async () => 'new');
+  finish('old');
+  assert.deepEqual(await Promise.all([old, fresh]), ['old', 'new']);
+  assert.equal(await cache.wrap('k', { ttlMs: 1000 }, async () => 'unused'), 'new');
+});
 
 test('cache: serves fresh values without calling the loader again', async () => {
   let time = 0;
@@ -193,6 +209,19 @@ test('watchlist: a corrupt file is set aside, not overwritten', async (t) => {
 });
 
 // --- small helpers ---
+
+test('state files: one that cannot be read is set aside, not overwritten', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-aside-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const broken = (/** @type {string} */ name) => { fs.writeFileSync(path.join(dir, name), '{half'); return path.join(dir, name); };
+  const now = () => 42;
+  const none = /** @type {any} */ ({});
+  createEpisodeSkips({ qbt: none, file: broken('skips.json'), now });
+  createDeviceMedia(/** @type {any} */ ({ computers: none, plex: none, jellyfin: none, dataFile: broken('marks.json'), now }));
+  await createRequests(/** @type {any} */ ({ file: broken('requests.json'), now })).list().catch(() => undefined);
+  await createAccess(/** @type {any} */ ({ mode: 'lan', owners: [], members: [], tokenFile: broken('tokens.json'), now })).revokeToken('x');
+  for (const name of ['skips', 'marks', 'requests', 'tokens']) assert.equal(fs.readFileSync(path.join(dir, `${name}.json.corrupt-42`), 'utf8'), '{half', name);
+});
 
 test('redact: keys, tokens, topics and PINs never reach a log line', () => {
   const line = redact('GET https://api.themoviedb.org/3/x?api_key=abc123&page=2 X-Plex-Token: zzz999 https://ntfy.sh/my-topic {"pin":"6246"}');

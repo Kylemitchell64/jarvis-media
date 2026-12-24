@@ -25,6 +25,9 @@ function traceThroughProxy(port) {
     const fail = (/** @type {any} */ err) => { socket.destroy(); reject(err instanceof Error ? err : new Error(String(err))); };
     socket.setTimeout(TIMEOUT_MS, () => fail(new Error('timed out')));
     socket.once('error', fail);
+    // Closed without a word: nothing else would ever come, not even the timeout.
+    const closed = () => fail(new Error('the tunnel closed the connection'));
+    socket.once('close', closed);
     socket.once('connect', () => socket.write(`CONNECT ${TRACE_HOST}:443 HTTP/1.1\r\nHost: ${TRACE_HOST}:443\r\n\r\n`));
     let head = '';
     const onData = (/** @type {Buffer} */ chunk) => {
@@ -33,6 +36,8 @@ function traceThroughProxy(port) {
       socket.off('data', onData);
       if (!/^HTTP\/1\.[01] 200/.test(head)) return fail(new Error(`proxy said ${head.split('\r\n')[0]}`));
       const secure = tls.connect({ socket, servername: TRACE_HOST });
+      socket.off('close', closed);
+      secure.once('close', closed);
       secure.setTimeout(TIMEOUT_MS, () => { secure.destroy(); fail(new Error('timed out')); });
       secure.once('error', fail);
       let body = '';

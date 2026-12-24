@@ -11,7 +11,8 @@
 # Choosing anything else writes stack.json next to it (not in git), which wins.
 # An install with a jarvis-config.json keeps the stack in there instead.
 #
-# The search helpers and the WARP tunnel stay as they are: Setup adds and removes
+# Programs added with -Extra before stay unless -Extra is given again (-Extra @()
+# removes them). The search helpers and the WARP tunnel stay as they are: Setup adds and removes
 # those (extras in jarvis-config.json).
 #
 # Ends with one RESULT line. Roll back: run it again with the previous choices,
@@ -85,6 +86,13 @@ function CustomEntry([string]$exe, [string]$role) {
 $saved = @(Get-SavedServices)
 Write-Host "  Now: $(Format-Services $saved)"
 
+# A saved entry with the same program may have a path or name of its own: that stays.
+function Get-PresetEntry([string]$preset) {
+    $known = $saved | Where-Object { $_.preset -eq $preset } | Select-Object -First 1
+    if ($known) { return $known }
+    return [ordered]@{ preset = $preset }
+}
+
 $interactive = -not $TorrentClient -and -not $MediaServer -and -not $Extra.Count
 $services = New-Object System.Collections.ArrayList
 
@@ -92,17 +100,20 @@ if (-not $TorrentClient) { $TorrentClient = Choose 'Torrent client' @('qbittorre
 if ($TorrentClient -eq 'other') {
     [void]$services.Add((CustomEntry (Read-Host '  Path to the torrent client .exe') 'torrent'))
 } elseif ($TorrentClient -ne 'none') {
-    [void]$services.Add([ordered]@{ preset = $TorrentClient })
+    [void]$services.Add((Get-PresetEntry $TorrentClient))
 }
 
 if (-not $MediaServer) { $MediaServer = Choose 'Media server' @('plex', 'jellyfin', 'emby', 'other', 'none') }
 if ($MediaServer -eq 'other') {
     [void]$services.Add((CustomEntry (Read-Host '  Path to the media server .exe') 'media'))
 } elseif ($MediaServer -ne 'none') {
-    [void]$services.Add([ordered]@{ preset = $MediaServer })
+    [void]$services.Add((Get-PresetEntry $MediaServer))
 }
 
 foreach ($e in $Extra) { [void]$services.Add((CustomEntry $e 'other')) }
+if (-not $interactive -and -not $PSBoundParameters.ContainsKey('Extra')) {
+    foreach ($other in @($saved | Where-Object { -not $_.preset -and $_.role -notin 'torrent', 'media' })) { [void]$services.Add($other) }
+}
 if ($interactive) {
     Write-Host "`n  Anything else to keep running (Sonarr, Radarr, a VPN app...)?" -ForegroundColor Cyan
     while ($true) {

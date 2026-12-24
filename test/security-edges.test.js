@@ -25,6 +25,9 @@ test('torrent links: only magnets and public http(s) addresses reach qBittorrent
     'http://169.254.169.254/latest',
     'http://media-pc/x.torrent', // bare name resolves on the home network
     'http://router.lan/x',
+    'http://localhost.:8090/x', // the closing dot changes nothing for DNS
+    'http://router.lan./x',
+    'http://[febf::1]/x', // link-local is fe80 to febf
     'https://example.org/a.torrent\nhttps://example.org/b.torrent', // smuggled second link
     'magnet:?dn=no-hash',
     'ftp://example.org/x',

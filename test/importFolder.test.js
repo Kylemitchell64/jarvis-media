@@ -58,7 +58,28 @@ test('import: only listed files, never overwrites, no paths out of the folder', 
   assert.equal(fs.existsSync(path.join(movies, 'X (2000)')), false, 'no empty folder left behind');
 });
 
+test('import: a move to another drive that fails leaves the file, and no empty folder', async (t) => {
+  const { movies, inbox, importer } = setup(t);
+  fs.mkdirSync(inbox);
+  fs.writeFileSync(path.join(inbox, 'a.mkv'), 'video');
+  t.mock.method(fs.promises, 'rename', async () => { throw Object.assign(new Error('cross-device'), { code: 'EXDEV' }); });
+  await assert.rejects(importer.importMovie({ name: 'a.mkv', title: 'Up', year: 2009 }), { status: 409 });
+  assert.ok(fs.existsSync(path.join(inbox, 'a.mkv')));
+  assert.deepEqual(fs.readdirSync(movies), []);
+});
+
 test('import: no Movies library is a clear error', async () => {
   const importer = createImportFolder({ moviesFolder: async () => null });
   await assert.rejects(importer.list(), /No Movies library/);
+});
+
+test('import: two at once for the same title: the second is told so, and nothing is overwritten', async (t) => {
+  const { movies, inbox, importer } = setup(t);
+  fs.mkdirSync(inbox);
+  fs.writeFileSync(path.join(inbox, 'a.mkv'), 'first');
+  fs.writeFileSync(path.join(inbox, 'b.mkv'), 'second');
+  const moved = await Promise.allSettled(['a.mkv', 'b.mkv'].map((name) => importer.importMovie({ name, title: 'Up', year: 2009 })));
+  assert.deepEqual(moved.map((m) => m.status), ['fulfilled', 'rejected']);
+  assert.equal(fs.readFileSync(path.join(movies, 'Up (2009)', 'Up (2009).mkv'), 'utf8'), 'first');
+  assert.ok(fs.existsSync(path.join(inbox, 'b.mkv')));
 });

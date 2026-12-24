@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createRecycleBin, parseInfoFile } = require('../src/recycleBin');
+const { ownPaths } = require('../src/routes/downloads');
 
 /** Builds a Windows 10/11 style $I file. */
 function infoFile(originalPath, size, deletedAtMs) {
@@ -40,6 +41,15 @@ test('parseInfoFile reads the original path, size and time', () => {
   const info = parseInfoFile(infoFile('C:\\Movies\\A (2020)\\A.mkv', 4096, 1_700_000_000_000));
   assert.deepEqual(info, { originalPath: 'C:\\Movies\\A (2020)\\A.mkv', size: 4096, deletedAt: 1_700_000_000_000 });
   assert.equal(parseInfoFile(Buffer.alloc(10)), null);
+});
+
+test('a pack saved in the season folder names its own files, not the folder', async () => {
+  const files = async () => [{ name: 'Show.S01E01.mkv' }, { name: 'Subs/Show.S01E01.srt' }];
+  const season = 'C:\\TV\\Show\\Season 01';
+  assert.deepEqual(await ownPaths({ content_path: season, save_path: `${season}\\` }, files), [`${season}\\Show.S01E01.mkv`, `${season}\\Subs\\Show.S01E01.srt`]);
+  assert.deepEqual(await ownPaths({ content_path: '/tv/Show', save_path: '/tv/Show' }, files), ['/tv/Show/Show.S01E01.mkv', '/tv/Show/Subs/Show.S01E01.srt']);
+  assert.deepEqual(await ownPaths({ content_path: `${season}\\Pack`, save_path: season }, files), [`${season}\\Pack`]);
+  assert.deepEqual(await ownPaths({ content_path: season, save_path: season }, async () => { throw new Error('down'); }), [], 'not known: nothing is emptied from the bin');
 });
 
 test('purge removes only the recycled copies of what Jarvis just deleted', async () => {

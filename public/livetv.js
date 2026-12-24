@@ -206,7 +206,10 @@
       }
       function back() {
         if (!props.watching) return;
-        if (document.hidden) hiddenAt = Date.now();
+        if (document.hidden) {
+          hiddenAt = Date.now();
+          if (window.JarvisNav?.isTV) video.value?.pause(); // another app is on the screen: no sound under it
+        }
         else if (Date.now() - hiddenAt > AWAY_MS || !on.value) { retries.value = 0; tune(); }
         else if (!pod.value) play();
       }

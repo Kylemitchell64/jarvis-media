@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const { startApp, json } = require('./helpers');
 const { createKeptCopies } = require('../src/keptCopies');
@@ -204,4 +205,35 @@ test('kept copies: nothing is fetched onto a nearly full drive', async (t) => {
   });
   await kept.check();
   assert.equal(asked, 0);
+});
+
+test('kept copies: a file that stops arriving is given up, and one that only takes long is not', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-kept-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const text = '{"items":[]}';
+  const sha256 = crypto.createHash('sha256').update(text).digest('hex');
+  let stops = true;
+  const kept = createKeptCopies({
+    dir, logger: silentLogger, stalledMs: 200, statfs: async () => ({ bsize: 1, bavail: 1024 ** 4 }),
+    computers: /** @type {any} */ ({
+      list: async () => [{ id: 'desk', name: 'Desk', online: true }],
+      copyManifest: async () => ({ id: 'ab'.repeat(8), at: new Date(0).toISOString(), files: [{ path: 'data/watchlist.json', size: text.length, sha256 }] }),
+      copyFile: async () => new ReadableStream({
+        async start(stream) {
+          for (const letter of text) {
+            stream.enqueue(Buffer.from(letter));
+            if (stops) return;
+            await new Promise((resolve) => setTimeout(resolve, 40)); // 480 ms in all
+          }
+          stream.close();
+        },
+      }),
+    }),
+  });
+  const copies = () => fs.readdirSync(path.join(dir, 'desk')).filter((n) => n !== 'checked.json').length;
+  await kept.check();
+  assert.equal(copies(), 0);
+  stops = false;
+  await kept.check();
+  assert.equal(copies(), 1);
 });

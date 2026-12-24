@@ -14,6 +14,12 @@ test('seasonOf: one season or episode gives its number, several seasons give nul
   assert.equal(seasonOf('Workaholics S01-S07 1080p'), null);
   assert.equal(seasonOf('Workaholics S01-07 1080p'), null);
   assert.equal(seasonOf('Attack on Titan Season 1-3 1080p'), null);
+  assert.equal(seasonOf('Show S01 to S05 Complete 1080p'), null);
+  assert.equal(seasonOf('Show Season 1 to 5 1080p'), null);
+  assert.equal(seasonOf('Show S01 S02 S03 1080p'), null);
+  assert.equal(seasonOf('Show S01 - 09 Complete 1080p'), null);
+  assert.equal(seasonOf('[Group] Show S2 - 05 (1080p)'), 2);
+  assert.equal(seasonOf('Road to Avonlea S02 1080p'), 2);
   assert.equal(seasonOf('Some Show Complete Series 1080p'), null);
   assert.equal(seasonOf(''), null);
 });

@@ -13,10 +13,12 @@
  */
 (function () {
   // The skip link is for Tab only: arrow keys and the TV should not land on it.
-  const FOCUSABLE = 'button, [tabindex="0"], input, select, a[href]:not(.skip-link)';
+  const FOCUSABLE = 'button, [tabindex="0"], input, select, summary, a[href]:not(.skip-link)';
   const TV_AGENT = /JarvisTV|Android TV|GoogleTV|Google TV|CrKey|BRAVIA|AFT[A-Z]|SMART-TV|Tizen|Web0S/i;
   /** Items whose top edges are within this many pixels count as one row. */
   const ROW_TOLERANCE = 40;
+  /** How far one press scrolls the server log, in pixels. */
+  const LOG_STEP = 120;
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 
   const params = new URLSearchParams(location.search);
@@ -159,6 +161,13 @@
       // In a text box, left and right move the caret; a select keeps up and down.
       if (typing && (direction === 'left' || direction === 'right')) return;
       if (el && el.tagName === 'SELECT' && (direction === 'up' || direction === 'down')) return;
+      // The server log scrolls to its end before focus moves on.
+      const step = direction === 'down' ? LOG_STEP : direction === 'up' ? -LOG_STEP : 0;
+      if (step && el && el.matches('.log-view')) {
+        const at = el.scrollTop;
+        el.scrollTop += step;
+        if (el.scrollTop !== at) { event.preventDefault(); return; }
+      }
       if (move(direction)) event.preventDefault();
       return;
     }

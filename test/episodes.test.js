@@ -2,7 +2,10 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseEpisodes, releaseScope, skipUnwantedEpisodes } = require('../src/episodes');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { parseEpisodes, releaseScope, createEpisodeSkips } = require('../src/episodes');
 
 test('releaseScope: labels a release by the part of the show it holds', () => {
   const label = (/** @type {string} */ n, seasons = 3) => releaseScope(n, seasons).label;
@@ -15,12 +18,27 @@ test('releaseScope: labels a release by the part of the show it holds', () => {
   assert.equal(label('Smiling Friends S01 COMPLETE 1080p'), 'S1', 'one complete season, not the show');
   assert.equal(label('Smiling Friends S01 1080p', 1), 'All seasons', 'a one-season show');
   assert.equal(releaseScope('Smiling Friends S01-S03', 3).kind, 'complete');
+  assert.equal(label('Show S01 S02 S03 COMPLETE', 10), 'S1–S3', 'complete seasons, not the complete show');
+  assert.equal(label('Show S01 S02 S03'), 'All seasons');
+  assert.equal(label('[Group] Show S1 - 05 (1080p)'), 'S1 E5', 'one episode, not seasons 1 to 5');
+  assert.deepEqual(parseEpisodes('[Group] Show S2 - 05 (1080p)'), { season: 2, episodes: [5] });
+  assert.equal(label('Show S01 - S05 1080p', 5), 'All seasons');
+  assert.equal(label('Show S01-05 1080p', 5), 'All seasons');
+  assert.equal(label('Show S01 - 1080p'), 'S1');
+  assert.equal(label('Show S01 - 09 Complete 1080p', 9), 'All seasons', 'a package, not episode 9');
+  assert.equal(label('Show S01 - 03 Complete 1080p', 9), 'S1–S3');
+  assert.equal(parseEpisodes('Show S01 - 09 Complete 1080p'), null);
+  assert.equal(label('The Complete Show S1 - 05 (1080p)'), 'S1 E5', 'the word is in the title');
   assert.equal(releaseScope('Smiling Friends S01-S02', 3).kind, 'seasons');
 });
 
 test('parseEpisodes: episodes, multi-episode files and season packs', () => {
   assert.deepEqual(parseEpisodes('Its.Always.Sunny.in.Philadelphia.S18E03.1080p.WEB.h264'), { season: 18, episodes: [3] });
   assert.deepEqual(parseEpisodes('Show S01E01-E03 1080p'), { season: 1, episodes: [1, 2, 3] });
+  assert.deepEqual(parseEpisodes('Show.S01E01-02.mkv'), { season: 1, episodes: [1, 2] });
+  assert.deepEqual(parseEpisodes('Show.S01E01-1080p.mkv'), { season: 1, episodes: [1] });
+  assert.deepEqual(parseEpisodes('Show S01E05-02 x'), { season: 1, episodes: [5] });
+  assert.equal(parseEpisodes('Show S01 to S05 1080p'), null);
   assert.deepEqual(parseEpisodes('Show.S01E01E02.720p'), { season: 1, episodes: [1, 2] });
   assert.deepEqual(parseEpisodes('Its Always Sunny in Philadelphia S18 1080p WEB'), { season: 18, episodes: [] });
   assert.equal(parseEpisodes('Corporate Retreat 2026 1080p'), null);
@@ -31,26 +49,96 @@ test('parseEpisodes: episodes, multi-episode files and season packs', () => {
   assert.deepEqual(parseEpisodes('Show S02 1080p DDP5.1x264'), { season: 2, episodes: [] }, '5.1x264 is audio and codec, not 1x26');
 });
 
-test('skipUnwantedEpisodes: only the missing episodes of that season are downloaded', async () => {
-  /** @type {string[]} */
-  const posts = [];
-  const files = [
-    { index: 0, name: 'Pack/Show.S18E01.mkv' },
-    { index: 1, name: 'Pack/Show.S18E02.mkv' },
-    { index: 2, name: 'Pack/Show.S18E03.mkv' },
-    { index: 3, name: 'Pack/Show.S18E04.mkv' },
-    { index: 4, name: 'Pack/Show.S17E08.mkv' },
-    { index: 5, name: 'Pack/info.nfo' },
-  ];
-  let calls = 0;
-  const qbt = {
-    async call(/** @type {string} */ endpoint, /** @type {any} */ options) {
-      if (endpoint.startsWith('/api/v2/torrents/files')) return (calls += 1) === 1 ? [] : files; // file list arrives later
-      posts.push(options.body);
-      return 'Ok.';
-    },
+const PACK = [
+  { index: 0, name: 'Pack/Show.S18E01.mkv' },
+  { index: 1, name: 'Pack/Show.S18E02.mkv' },
+  { index: 2, name: 'Pack/Show.S18E03.mkv' },
+  { index: 3, name: 'Pack/Show.S18E04.mkv' },
+  { index: 4, name: 'Pack/Show.S17E08.mkv' },
+  { index: 5, name: 'Pack/info.nfo' },
+];
+
+/** qBittorrent with one pack; `files` is what it says about it. */
+function fakeQbt() {
+  const state = { files: /** @type {any} */ ([]), /** @type {string[]} */ posts: [], list: [{ hash: 'another' }], answer: 'Ok.' };
+  const call = async (/** @type {string} */ endpoint, /** @type {any} */ options) => {
+    if (endpoint.startsWith('/api/v2/torrents/files')) return state.files;
+    if (endpoint === '/api/v2/torrents/info') return state.list;
+    state.posts.push(`${endpoint.split('/').pop()} ${options.body}`);
+    return state.answer;
   };
-  const skipped = await skipUnwantedEpisodes({ qbt, hash: 'h', season: 18, want: [3, 4], sleep: async () => {} });
-  assert.equal(skipped, 3);
-  assert.deepEqual(posts, ['hash=h&id=0|1|4&priority=0']);
+  return { state, call };
+}
+
+test('episode skips: only the missing episodes of that season are downloaded, however late the file list comes', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-skips-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'episode-skips.json');
+  const qbt = fakeQbt();
+  let clock = 0;
+  await createEpisodeSkips({ qbt, file, now: () => clock }).add('h', 18, [3, 4]);
+  assert.deepEqual(qbt.state.posts, []);
+
+  clock = 50 * 60 * 1000;
+  qbt.state.files = PACK;
+  const afterRestart = createEpisodeSkips({ qbt, file, now: () => clock });
+  await afterRestart.check();
+  await afterRestart.check();
+  assert.deepEqual(qbt.state.posts, ['filePrio hash=h&id=0|1|4&priority=0']);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{}');
+});
+
+test('episode skips: a torrent that was removed is forgotten', async () => {
+  const qbt = fakeQbt();
+  let clock = 0;
+  const skips = createEpisodeSkips({ qbt, now: () => clock });
+  qbt.state.files = 'Not Found';
+  await skips.add('h', 18, [3]);
+  await skips.check();
+  clock = 2 * 60 * 1000;
+  await skips.check();
+  qbt.state.files = PACK;
+  await skips.check();
+  assert.deepEqual(qbt.state.posts, []);
+});
+
+test('episode skips: a qBittorrent that is still starting, or refuses, is asked again', async () => {
+  const qbt = fakeQbt();
+  let clock = 0;
+  const skips = createEpisodeSkips({ qbt, now: () => clock });
+  qbt.state.files = 'Not Found';
+  qbt.state.list = [];
+  await skips.add('h', 18, [3, 4]);
+  clock = 60 * 60 * 1000;
+  await skips.check();
+  await skips.check();
+  qbt.state.files = PACK;
+  qbt.state.answer = 'Conflict';
+  await skips.check();
+  qbt.state.answer = 'Ok.';
+  await skips.check();
+  await skips.check();
+  assert.deepEqual(qbt.state.posts, Array(2).fill('filePrio hash=h&id=0|1|4&priority=0'));
+});
+
+test('episode skips: files switched back on have to fit on the drive', async () => {
+  const qbt = fakeQbt();
+  const skips = createEpisodeSkips({ qbt });
+  qbt.state.files = PACK.map((f) => ({ ...f, size: 5, priority: 0 }));
+  await assert.rejects(skips.include('h', 18, [2, 3], async (bytes) => { throw new Error(`no room for ${bytes}`); }), /no room for 10/);
+  assert.deepEqual(qbt.state.posts, []);
+});
+
+test('episode skips: more episodes of a pack that is there already are switched on', async () => {
+  const qbt = fakeQbt();
+  const skips = createEpisodeSkips({ qbt });
+  await skips.add('h', 18, [3]);
+  await skips.include('h', 18, [4]); // before its file list is there
+  qbt.state.files = PACK;
+  await skips.check();
+  assert.deepEqual(qbt.state.posts.splice(0), ['filePrio hash=h&id=0|1|4&priority=0']);
+
+  qbt.state.files = PACK.map((f) => ({ ...f, priority: [0, 1, 4].includes(f.index) ? 0 : 1 }));
+  await skips.include('h', 18, [2, 3]);
+  assert.deepEqual(qbt.state.posts, ['filePrio hash=h&id=1&priority=1', 'start hashes=h']);
 });

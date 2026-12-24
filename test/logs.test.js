@@ -30,6 +30,8 @@ test('log tail: newest lines last, warnings filter, a cut first line dropped, mi
 test('redact: query tokens and authorization headers', () => {
   const key = 'ab'.repeat(16);
   assert.equal(redact(`GET /x?apikey=${key}&a=1`), 'GET /x?apikey=[redacted]&a=1');
+  assert.equal(redact(`http://127.0.0.1:9117/dl/x?jackett_apikey=${key}&path=1`), 'http://127.0.0.1:9117/dl/x?jackett_apikey=[redacted]&path=1');
+  assert.equal(redact(`https://tracker.example/get?id=1&passkey=${key}`), 'https://tracker.example/get?id=1&passkey=[redacted]');
   assert.equal(redact(`token=${key}`), `token=${key}`, 'only as a query parameter');
   assert.equal(redact(`url /y?token=${key}`), 'url /y?token=[redacted]');
   assert.equal(redact(`Authorization: Bearer ${key}`), 'Authorization: Bearer [redacted]');

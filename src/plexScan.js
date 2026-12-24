@@ -25,6 +25,8 @@ const SCAN_COALESCE_MS = 30 * 1000;
 const SCAN_ALL_MIN_GAP_MS = 20 * 1000;
 const MAX_BACKOFF_MS = 5 * 60 * 1000;
 const MAX_HANDLED = 2000;
+/** What a download's own file ends in. Not any short ending: folders are called "Film.2019.1080p.x264". */
+const FILE_NAME = /\.(mkv|mp4|avi|m4v|mov|ts|m2ts|wmv|mpe?g|webm|vob|flv|ogm|divx|rmvb|3gp|iso|srt|zip|rar|7z|mp3|m4b|flac|epub|pdf|exe)$/i;
 
 /** @param {string} p */
 const normPath = (p) => String(p || '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
@@ -56,9 +58,12 @@ function createPlexScanner({ plex, qbt, logger, now = Date.now, onScanned, handl
    * @type {Set<string>}
    */
   const handled = new Set();
+  /** No list was kept yet, so what finished long ago is not known. */
+  let firstEver = true;
   if (handledFile) {
     try {
       for (const h of JSON.parse(fs.readFileSync(handledFile, 'utf8'))) if (typeof h === 'string') handled.add(h);
+      firstEver = false;
     } catch { /* first run, or unreadable: start empty */ }
   }
   const saveHandled = () => {
@@ -168,7 +173,7 @@ function createPlexScanner({ plex, qbt, logger, now = Date.now, onScanned, handl
   const itemFolder = (t) => {
     const content = String(t.content_path || '');
     if (!content || normPath(content) === normPath(t.save_path)) return String(t.save_path || '');
-    return /\.[a-z0-9]{2,4}$/i.test(content) ? path.win32.dirname(content) : content;
+    return FILE_NAME.test(content) ? path.win32.dirname(content) : content;
   };
 
   /** Ask Plex to scan the folders of downloads that finished after its last scan of that library. */
@@ -190,7 +195,11 @@ function createPlexScanner({ plex, qbt, logger, now = Date.now, onScanned, handl
         const section = await sectionFor(folder);
         // Marked only after Plex took the scan (or the download is outside every
         // library), so a scan that fails while Plex is down is tried again.
-        if (section && (Number(t.completion_on) || 0) > section.scannedAt) {
+        // Plex's time is for the whole library and moves with every folder scan, so
+        // it only tells what was there before Jarvis kept its own list.
+        if (section && (!firstEver || (Number(t.completion_on) || 0) > section.scannedAt)) {
+          // Just scanned, perhaps before this file was there: the next check asks again.
+          if (now() - (lastScan.get(normPath(folder)) ?? -Infinity) < SCAN_COALESCE_MS) continue;
           await scanFolder(folder, `download finished: ${t.name}`);
           onDownloadScanned?.(t);
         }
@@ -198,6 +207,7 @@ function createPlexScanner({ plex, qbt, logger, now = Date.now, onScanned, handl
         changed = true;
       }
       lookedOnce = true;
+      firstEver = false;
       if (changed) saveHandled();
       if (failures) logger?.info('Plex and qBittorrent reachable again; finished downloads are being scanned in');
       failures = 0;

@@ -221,6 +221,10 @@ createApp({
       }
     }
     async function saveSettings() {
+      if ([settingsPanel.lowDiskGB, settingsPanel.seedRemoveMinutes].includes('')) { // an empty field would be saved as 0
+        settingsPanel.error = 'Fill in both numbers.';
+        return;
+      }
       settingsPanel.saving = true;
       settingsPanel.error = '';
       try {
@@ -783,15 +787,17 @@ createApp({
     // "The.Movie.2009.1080p.mkv" -> "The Movie 2009", a starting point for the search.
     const guessTitle = (name) => name.split('/').pop().replace(/\.[^.]+$/, '').replace(/[._]+/g, ' ')
       .replace(/\b(1080p|2160p|720p|480p|bluray|remux|web[- ]?dl|x26[45]|hevc|title\d+)\b.*$/i, '').trim();
+    let importSeq = 0;
     async function searchImport() {
+      const seq = ++importSeq; // an answer to an older search, or for another file, is not wanted any more
       const q = imports.query.trim();
+      imports.searching = !!q;
       if (!q) return;
-      imports.searching = true;
       try {
         const data = await getJson(`/api/search?q=${encodeURIComponent(q)}`);
-        imports.results = (data.results || []).filter(r => r.media_type === 'movie' && r.release_date).slice(0, 6);
+        if (seq === importSeq) imports.results = (data.results || []).filter(r => r.media_type === 'movie' && r.release_date).slice(0, 6);
       } catch (err) { showToast(err.message); } finally {
-        imports.searching = false;
+        if (seq === importSeq) imports.searching = false;
       }
     }
     function pickImport(file) {
@@ -1056,6 +1062,8 @@ createApp({
       } catch {
         health.value = null;
       }
+      // Who this is was never answered: until then the page offers what the owner may do.
+      if (meFailed && health.value) loadMe();
       reloadIfUpdated();
     }
 
@@ -1069,16 +1077,20 @@ createApp({
       if (build === loadedBuild) return;
       if (!inUse()) location.reload();
     }
-    const inUse = () => sheetOpen.value || searchOpen.value || sources.loading || busy.size || imports.picking;
+    const inUse = () => sheetOpen.value || searchOpen.value || sources.loading || busy.size || (tab.value === 'library' && imports.picking);
 
+    let meFailed = false;
     async function loadMe() {
+      meFailed = false;
       try {
         const res = await fetch('/api/me');
         const data = await res.json().catch(() => ({}));
         if (res.ok) { me.value = data; accessError.value = ''; maybeShowGuide(); }
         else if (res.status === 401 || res.status === 403) accessError.value = data.error || 'This account cannot open Jarvis Media.';
+        else meFailed = true;
       } catch {
-        // Offline: keep what we had; loadHealth reports the outage.
+        meFailed = true;
+        // Offline: keep what we had; loadHealth reports the outage, and asks again.
       }
     }
 
@@ -1419,7 +1431,13 @@ createApp({
           await loadLibrary();
           if (!library.loaded) throw new Error(library.error || 'Could not reach Plex');
         }
-        const item = (kind === 'movie' ? data.movies : data.shows).find(x => x.key === key);
+        const find = () => (kind === 'movie' ? data.movies : data.shows).find(x => x.key === key);
+        let item = find();
+        if (!item && data === library) { // the home rows are newer than a Library opened a while ago
+          await loadLibrary();
+          if (library.error) throw new Error(library.error);
+          item = find();
+        }
         if (item) openLibItem(item, kind);
         else showToast(goneText);
       } catch (err) {
@@ -1478,8 +1496,19 @@ createApp({
       return { movies: tag(data.movies), shows: tag(data.shows), canDelete };
     }
 
+    // Keep an open sheet pointing at fresh data (or close it if the item is gone).
+    function renewLibItem(source, data) {
+      if (libItem.value?.source !== source) return;
+      const fresh = (libItem.value.kind === 'movie' ? data.movies : data.shows).find(x => x.key === libItem.value.key);
+      if (fresh) libItem.value = { ...fresh, kind: libItem.value.kind, jellyfinUrl: libItem.value.jellyfinUrl };
+      else if (!del.show) { closeLibItem(); dropLayers(1); }
+    }
+
+    let librarySeq = 0;
+    let libraryShown = 0; // the newest request whose answer is on the page
     async function loadLibrary({ fresh: skipCache = false } = {}) {
       const source = librarySource.value;
+      const seq = ++librarySeq;
       const base = source === 'jellyfin' ? '/api/jellyfin/library' : '/api/plex/library';
       library.loading = true;
       library.error = '';
@@ -1488,21 +1517,17 @@ createApp({
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `Could not reach ${LIBRARY_SOURCE_LABEL[source]}`);
         // The person may have switched while this was loading: drop the old answer.
-        if (source !== librarySource.value) return;
+        // So is one that was asked for before the answer already shown.
+        if (source !== librarySource.value || seq < libraryShown) return;
+        libraryShown = seq;
         const next = tagLibrary(source, data);
         library.movies = next.movies;
         library.shows = next.shows;
         library.canDelete = next.canDelete;
         library.loaded = true;
-        // Keep an open sheet pointing at fresh data (or close it if the item is gone).
-        if (libItem.value && libItem.value.source === source) {
-          const list = libItem.value.kind === 'movie' ? library.movies : library.shows;
-          const fresh = list.find(x => x.key === libItem.value.key);
-          if (fresh) libItem.value = { ...fresh, kind: libItem.value.kind, jellyfinUrl: libItem.value.jellyfinUrl };
-          else if (!del.show) { closeLibItem(); dropLayers(1); }
-        }
+        renewLibItem(source, library);
       } catch (err) {
-        if (source === librarySource.value) library.error = err.message;
+        if (source === librarySource.value && seq > libraryShown) library.error = err.message;
       } finally {
         if (source === librarySource.value) library.loading = false;
       }
@@ -1595,8 +1620,8 @@ createApp({
     const catchUpState = reactive({ id: 0, active: false, message: '' });
     let catchUpTimer = 0;
     async function pollCatchUp(id) {
+      if (!id || !can.value.download || detail.value?.id !== id) return; // another show is open: its timer goes on
       clearTimeout(catchUpTimer);
-      if (!id || detail.value?.id !== id) return;
       try {
         const res = await fetch(`/api/library/catchup/${id}`);
         const data = await res.json().catch(() => ({}));
@@ -1633,7 +1658,7 @@ createApp({
         // Already running (a second tap): just show what it's doing.
         if (res.status === 409) { pollCatchUp(d.id); return; }
         if (!res.ok) throw new Error(data.error || `Catch up failed (${res.status})`);
-        Object.assign(catchUpState, { id: d.id, active: true, message: 'Starting…' });
+        if (detail.value?.id === d.id) Object.assign(catchUpState, { id: d.id, active: true, message: 'Starting…' });
         pollCatchUp(d.id);
         for (const ms of [20000, 45000, 90000, 150000]) setTimeout(loadTorrents, ms);
       } catch (err) {
@@ -1716,7 +1741,7 @@ createApp({
       openTorrent.value = '';
       dropLayers(1);
       showToast(`Deleted "${data.name}" · freed ${formatBytes(data.freedBytes)}`);
-      await loadTorrents();
+      loadTorrents(); // not waited for: the next delete may start before it is in
       loadDisk();
       // Plex rescans that folder once the file is gone; the server caches the
       // library for a minute, so look again after that too.
@@ -1813,7 +1838,7 @@ createApp({
 
     // The Downloads tab's "When a download finishes" choice.
     const setSeeding = (stop) => once('seeding', async () => {
-      if (!health.value || health.value.stopSeedingWhenDone === stop) return;
+      if (!health.value) return;
       try {
         const res = await fetch('/api/settings/seeding', {
           method: 'PUT',
@@ -1852,8 +1877,9 @@ createApp({
     // A download just finished: the server asks Plex to scan within ~5 s and
     // Plex adds it a moment later, so refresh Recently Added a few times.
     function onDownloadFinished() {
+      // The server forgets its own copy of the library after a scan, so this need not ask Plex for all of it.
       for (const ms of [4000, 9000, 16000]) {
-        setTimeout(() => { loadOwned(); loadPlexHome(); if (library.loaded && librarySource.value === 'plex') loadLibrary({ fresh: true }); }, ms);
+        setTimeout(() => { loadOwned(); loadPlexHome(); if (library.loaded && librarySource.value === 'plex') loadLibrary(); }, ms);
       }
     }
 
@@ -1883,7 +1909,14 @@ createApp({
         showToast(data.filesLeft
           ? `Removed "${data.title}" from Plex, but ${data.filesLeft} file(s) are still on disk`
           : `Deleted "${data.title}" · freed ${formatBytes(data.freedBytes)}`);
-        await Promise.all([loadLibrary(), loadOwned(), loadDisk()]);
+        // Not waited for: the next delete may start before these are in.
+        loadLibrary();
+        loadOwned();
+        loadDisk();
+        // A Plex sheet opened from Home by someone whose Library shows Jellyfin.
+        if (librarySource.value !== 'plex' && libItem.value?.source === 'plex') {
+          getJson('/api/plex/library').then(fresh => renewLibItem('plex', tagLibrary('plex', fresh))).catch(() => {});
+        }
       } catch (err) {
         del.error = err.message;
       } finally {
@@ -1913,6 +1946,7 @@ createApp({
     let searchSeq = 0;
     function onSearch() {
       clearTimeout(searchTimeout);
+      const seq = ++searchSeq; // from the first keystroke on, the last answer is out of date
       const query = searchQuery.value.trim();
       if (!query) {
         searchResults.value = [];
@@ -1922,7 +1956,6 @@ createApp({
       searchState.value = 'searching';
       if (!library.loaded && !library.loading) loadLibrary();
       searchTimeout = setTimeout(async () => {
-        const seq = ++searchSeq;
         try {
           const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
           const data = await res.json();
@@ -1970,6 +2003,7 @@ createApp({
       sources.showLow = false;
       detailRating.value = '';
       detailJellyfin.value = '';
+      collection.value = null;
       loadTorrents(); // so a title that is downloading shows its progress at once
 
       const type = item.media_type === 'tv' ? 'tv' : 'movie';
@@ -2156,27 +2190,6 @@ createApp({
           }
 
           const stopped = statusIsStopped(statusData);
-          if (stopped && !sources.results.length) {
-            const rawRes = await fetch(`/api/library/search/${searchId}/results?limit=20`);
-            const rawData = await rawRes.json();
-            if (sources.searchId !== searchId) return;
-            if (rawData.results?.length) {
-              sources.results = rawData.results
-                .filter(r => r.nbSeeders > 0)
-                .sort((a, b) => b.nbSeeders - a.nbSeeders)
-                .slice(0, 10)
-                .map(r => ({
-                  ...r,
-                  added: false,
-                  quality: {
-                    resolution: '', source: '', codec: '', hdr: '',
-                    sizeGB: +(r.fileSize / (1024 * 1024 * 1024)).toFixed(1),
-                    label: 'Unknown', score: 0,
-                  },
-                }));
-            }
-          }
-
           // Sites answer at very different speeds (some in ~1 s, others up to
           // ~25 s), so show what has arrived but keep collecting until every
           // site has answered or the time runs out, instead of stopping at the
@@ -2227,7 +2240,7 @@ createApp({
     }
     // The same release listed by another site: "Show.S01.1080p-NPMS [SomeSite]" and
     // "Show S01 1080p NPMS [Torrent Downloads]" are one release.
-    const releaseKey = (name) => String(name || '').toLowerCase().replace(/\[[^\]]*\]/g, '').replace(/[^a-z0-9]/g, '');
+    const releaseKey = (name) => String(name || '').toLowerCase().replace(/\[[^[\]]*\]/g, '').replace(/[^a-z0-9]/g, '');
     function sameReleaseElsewhere(result, tried) {
       const key = releaseKey(result.fileName);
       return sources.results.find(r => r !== result && !tried.has(r.fileUrl) && !r.added && releaseKey(r.fileName) === key);
@@ -2346,7 +2359,7 @@ createApp({
       // Anything still downloading is watched closely on every page, so its
       // finish (and the Plex refresh after it) is noticed within seconds.
       const watching = tab.value === 'downloads'
-        || torrents.value.some(t => !torrentDone(t))
+        || torrents.value.some(t => !torrentDone(t) && !torrentPaused(t))
         || (detail.value && sources.results.some(r => r.added));
       if (Date.now() - lastTorrentPoll >= (watching ? FAST_POLL_MS : SLOW_POLL_MS)) {
         lastTorrentPoll = Date.now();

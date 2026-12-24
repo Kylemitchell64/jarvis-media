@@ -1,6 +1,7 @@
 package media.jarvis.tv;
 
 import android.annotation.SuppressLint;
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
@@ -19,6 +20,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -123,6 +125,19 @@ public class MainActivity extends Activity {
         webView.saveState(outState);
     }
 
+    /** Pauses what plays in the page while another app is on the screen. */
+    @Override
+    protected void onPause() {
+        webView.onPause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        webView.onResume();
+    }
+
     @Override
     protected void onDestroy() {
         main.removeCallbacks(loadTimeout);
@@ -139,6 +154,11 @@ public class MainActivity extends Activity {
     }
 
     private void connect() {
+        // An address was chosen: what a search still finds must not replace it.
+        if (search != null) {
+            search.shutdownNow();
+            search = null;
+        }
         loadFailed = false;
         showWeb();
         main.removeCallbacks(loadTimeout);
@@ -211,8 +231,9 @@ public class MainActivity extends Activity {
     private static String scan(ExecutorService pool, List<String> hosts, int port) {
         ExecutorCompletionService<String> done = new ExecutorCompletionService<>(pool);
         List<Future<String>> tasks = new ArrayList<>();
-        for (String host : hosts) tasks.add(done.submit(() -> probe("http://" + host + ":" + port)));
         try {
+            // Refused when the search was cancelled while the name was being tried.
+            for (String host : hosts) tasks.add(done.submit(() -> probe("http://" + host + ":" + port)));
             for (int i = 0; i < tasks.size(); i++) {
                 Future<String> f = done.poll(PROBE_CONNECT_TIMEOUT_MS + PROBE_READ_TIMEOUT_MS + 5_000L, TimeUnit.MILLISECONDS);
                 if (f == null) break;
@@ -220,7 +241,7 @@ public class MainActivity extends Activity {
                 if (url != null) return url;
             }
         } catch (Exception ignored) {
-            // Interrupted (the app closed) or a probe blew up: give up quietly.
+            // Cancelled, interrupted (the app closed) or a probe blew up: give up quietly.
         } finally {
             for (Future<String> f : tasks) f.cancel(true);
         }
@@ -305,6 +326,14 @@ public class MainActivity extends Activity {
                 onLoadFailed();
             }
 
+            /** Android ended the page's process, for its memory for example: start over instead of closing the app. */
+            @TargetApi(26) // never called by older versions
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail detail) {
+                recreate();
+                return true;
+            }
+
             @Override
             public void onPageFinished(WebView v, String url) {
                 main.removeCallbacks(loadTimeout);
@@ -384,7 +413,8 @@ public class MainActivity extends Activity {
 
     private void showSetup(String message) {
         setupMessage.setText(message);
-        addressInput.setText(serverUrl());
+        // Already on the screen: someone may be typing an address.
+        if (setupView.getVisibility() != View.VISIBLE) addressInput.setText(serverUrl());
         webView.setVisibility(View.INVISIBLE);
         setupView.setVisibility(View.VISIBLE);
         addressInput.requestFocus();

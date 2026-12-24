@@ -68,21 +68,29 @@ function plexRoutes({ plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileE
     if (!fresh && library && now() - library.ts < (live() ? LIVE_TTL_MS : LIBRARY_TTL_MS)) return Promise.resolve(library);
     if (!libraryInFlight) {
       const startedIn = generation;
-      libraryInFlight = buildLibrary(plex.json, now, isHidden)
+      const building = buildLibrary(plex.json, now, isHidden)
         .then((built) => {
           if (startedIn === generation) library = built;
           return built;
         })
         .finally(() => {
-          libraryInFlight = null;
+          if (libraryInFlight === building) libraryInFlight = null;
         });
+      libraryInFlight = building;
     }
     return libraryInFlight;
   }
 
-  function invalidate() {
+  /**
+   * Forget the listing. While Plex scans it says so every few seconds, and a
+   * large library takes longer than that to list: with `keepBuild` those who ask
+   * still share the running one, which is not kept, so the next request reads again.
+   * @param {{ keepBuild?: boolean }} [options]
+   */
+  function invalidate({ keepBuild = false } = {}) {
     generation += 1;
     library = null;
+    if (!keepBuild) libraryInFlight = null; // it may still list what was just deleted
     homeCache.clear();
   }
 

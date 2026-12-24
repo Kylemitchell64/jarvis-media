@@ -36,7 +36,10 @@ function createImportFolder({ moviesFolder, scan, logger }) {
     return { movies, inbox: path.join(path.dirname(movies), IMPORT_FOLDER_NAME) };
   }
 
-  return {
+  /** @type {Promise<unknown>} */
+  let importing = Promise.resolve();
+
+  const api = {
     /** The import folder and the video files in it (top level and one folder down). */
     async list() {
       const { inbox } = await folders();
@@ -67,30 +70,39 @@ function createImportFolder({ moviesFolder, scan, logger }) {
      * Move one listed file into the Movies library under the chosen title.
      * @param {{ name: string, title: string, year: number }} pick
      */
-    async importMovie({ name, title, year }) {
-      const { movies, inbox } = await folders();
-      const listed = (await this.list()).files.some((f) => f.name === name);
-      if (!listed) throw new AppError(404, 'That file is not in the import folder.');
-      const source = path.join(inbox, ...name.split('/'));
-      // Belt and braces: the joined path must still be inside the import folder.
-      if (path.relative(inbox, source).startsWith('..')) throw new AppError(400, 'Not a file in the import folder.');
-      const label = safeFolderName(`${title} (${year})`);
-      const folder = path.join(movies, label);
-      const target = path.join(folder, `${label}${path.extname(name).toLowerCase()}`);
-      if (await fs.access(target).then(() => true, () => false)) throw new AppError(409, `${label} is already in the library.`);
-      await fs.mkdir(folder, { recursive: true });
-      try {
-        await fs.rename(source, target);
-      } catch (/** @type {any} */ err) {
-        await fs.rmdir(folder).catch(() => undefined); // only if it is still empty
-        if (err?.code === 'EXDEV') throw new AppError(409, 'The import folder is on another drive than the library; move the file by hand.');
-        throw err;
-      }
-      logger?.info('imported a movie', { title: label });
-      await scan?.(folder, `imported: ${label}`).catch((/** @type {any} */ err) => logger?.warn('Plex did not start a scan', { error: String(err?.message || err) }));
-      return { title: label };
+    importMovie(pick) {
+      // One at a time: two for the same title would both find its place free.
+      const move = importing.then(() => moveIn(pick));
+      importing = move.catch(() => undefined);
+      return move;
     },
   };
+  return api;
+
+  /** @param {{ name: string, title: string, year: number }} pick */
+  async function moveIn({ name, title, year }) {
+    const { movies, inbox } = await folders();
+    const listed = (await api.list()).files.some((f) => f.name === name);
+    if (!listed) throw new AppError(404, 'That file is not in the import folder.');
+    const source = path.join(inbox, ...name.split('/'));
+    // Belt and braces: the joined path must still be inside the import folder.
+    if (path.relative(inbox, source).startsWith('..')) throw new AppError(400, 'Not a file in the import folder.');
+    const label = safeFolderName(`${title} (${year})`);
+    const folder = path.join(movies, label);
+    const target = path.join(folder, `${label}${path.extname(name).toLowerCase()}`);
+    if (await fs.access(target).then(() => true, () => false)) throw new AppError(409, `${label} is already in the library.`);
+    await fs.mkdir(folder, { recursive: true });
+    try {
+      await fs.rename(source, target);
+    } catch (/** @type {any} */ err) {
+      await fs.rmdir(folder).catch(() => undefined); // only if it is still empty
+      if (err?.code === 'EXDEV') throw new AppError(409, 'The import folder is on another drive than the library; move the file by hand.');
+      throw err;
+    }
+    logger?.info('imported a movie', { title: label });
+    await scan?.(folder, `imported: ${label}`).catch((/** @type {any} */ err) => logger?.warn('Plex did not start a scan', { error: String(err?.message || err) }));
+    return { title: label };
+  }
 }
 
 module.exports = { createImportFolder, IMPORT_FOLDER_NAME };

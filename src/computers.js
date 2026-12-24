@@ -274,7 +274,7 @@ function createComputers({
     /** One file of it. @param {string} id @param {string} copy @param {number} index */
     async copyFile(id, copy, index) {
       const computer = find(id);
-      const res = await request(`${computer.url}/api/copy/${encodeURIComponent(copy)}/${index}`, { timeoutMs: COPY_TIMEOUT_MS, redirect: 'manual' });
+      const res = await request(`${computer.url}/api/copy/${encodeURIComponent(copy)}/${index}`, { timeoutMs: COPY_TIMEOUT_MS, redirect: 'manual', stream: true });
       if (!res.ok || !res.body) throw new AppError(502, `${computer.name} did not send its data.`);
       return res.body;
     },

@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { startApp, json, text, plexFixture, plexHandler } = require('./helpers');
 
 const realFetchRaw = globalThis.fetch;
@@ -358,6 +359,42 @@ test('delete: an episode that shares its file with another says so before both g
   assert.equal((await app.api('/api/plex/delete', { method: 'POST', body: { ...body, sameFile: true } })).status, 200);
 });
 
+test('delete: a listing that Plex began before it is not handed out after it', async (t) => {
+  const fixture = plexFixture();
+  let held = false;
+  /** @type {() => void} */
+  let release = () => undefined;
+  const gate = new Promise((resolve) => { release = () => resolve(undefined); });
+  let listings = 0;
+  /** @type {Promise<any> | undefined} */
+  let before;
+  const app = await startApp({
+    upstream: async (call) => {
+      if (call.method === 'DELETE') {
+        held = true; // someone opens the library while Plex deletes
+        before = app.api('/api/plex/library?fresh=1');
+        while (!listings) await new Promise((resolve) => setTimeout(resolve, 5));
+        return text('', 200);
+      }
+      if (held && /\/library\/sections\/\d+\/all/.test(call.url.pathname)) {
+        listings += 1;
+        await gate;
+      }
+      return plexHandler(fixture)(call);
+    },
+  });
+  t.after(app.close);
+  await app.api('/api/plex/library');
+  assert.equal((await app.api('/api/plex/delete', { method: 'POST', body: { key: '10', title: 'Heat', pin: '4321' } })).status, 200);
+  const began = listings;
+  const after = app.api('/api/plex/library');
+  for (let i = 0; i < 100 && listings === began; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+  const askedAgain = listings > began;
+  release();
+  await Promise.all([before, after]);
+  assert.ok(askedAgain);
+});
+
 test('delete: reports files Plex left behind instead of claiming the space was freed', async (t) => {
   const app = await startApp({
     fileExists: async () => true,
@@ -586,6 +623,61 @@ test('catch up, whole show: one complete package is added instead of a download 
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.deepEqual(searched, ['Smiling Friends'], 'one whole-show search, no per-season searches');
   assert.deepEqual(added, ['magnet:?xt=urn:btih:all']);
+});
+
+test('catch up: a site that does not answer costs one episode, not the rest of the season', async (t) => {
+  /** @type {string[]} */
+  const added = [];
+  const r = (/** @type {number} */ ep) => ({ fileName: `Show S03E0${ep} 1080p WEB-DL`, fileSize: 1e9, nbSeeders: 90, fileUrl: `magnet:?xt=urn:btih:e${ep}` });
+  const app = await startApp({
+    sleep: async () => undefined,
+    upstream: (call) => {
+      if (!isQbt(call)) return undefined;
+      if (call.url.pathname === '/api/v2/auth/login') return text('Ok.', 200, { 'set-cookie': 'SID=abc; HttpOnly' });
+      if (call.url.pathname === '/api/v2/search/start') return json({ id: 5 });
+      if (call.url.pathname === '/api/v2/search/status') return json([{ status: 'Stopped' }]);
+      if (call.url.pathname === '/api/v2/search/results') return json({ results: [r(4), r(5)] });
+      if (call.url.pathname === '/api/v2/torrents/add') {
+        const url = new URLSearchParams(call.body).get('urls') || '';
+        if (url.endsWith('e4')) return text('refused by the site');
+        added.push(url);
+        return text('Ok.');
+      }
+      if (call.url.pathname === '/api/v2/torrents/info') return json(added.map((_u, i) => ({ hash: `h${i + 1}` })));
+      return undefined;
+    },
+  });
+  t.after(app.close);
+  await app.api('/api/library/catchup', { method: 'POST', body: { tmdbId: 9, title: 'Show', seasons: [{ season: 3, missing: [4, 5] }] } });
+  let status;
+  for (let i = 0; i < 100; i++) {
+    status = (await app.api('/api/library/catchup/9')).data;
+    if (!status.active) break;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.deepEqual(added, ['magnet:?xt=urn:btih:e5']);
+  assert.equal(status.message, 'Added 1 download. Some episodes of season 3 could not be added.');
+});
+
+test('search: qBittorrent sends its whole list again only when something was found since', async (t) => {
+  let lists = 0;
+  let total = 1;
+  const app = await startApp({
+    upstream: (call) => {
+      if (!isQbt(call)) return undefined;
+      if (call.url.pathname === '/api/v2/auth/login') return text('Ok.', 200, { 'set-cookie': 'SID=abc; HttpOnly' });
+      if (call.url.pathname === '/api/v2/search/status') return json([{ id: 1, status: 'Running', total }]);
+      if (call.url.pathname !== '/api/v2/search/results') return undefined;
+      lists += 1;
+      return json({ results: Array.from({ length: total }, (_x, i) => ({ fileName: `Film 2026 1080p WEB-DL ${i}`, fileSize: (i + 1) * 1e9, nbSeeders: 50, fileUrl: `magnet:?xt=urn:btih:f${i}` })) });
+    },
+  });
+  t.after(app.close);
+  const poll = async () => (await app.api('/api/library/search/1/processed')).data.total;
+  await poll();
+  assert.deepEqual([await poll(), lists], [1, 1]);
+  total = 2;
+  assert.deepEqual([await poll(), lists], [2, 2]);
 });
 
 test('add: understands qBittorrent 5.1+ JSON answers, and "accepted" counts only once the torrent appears', async (t) => {
@@ -1129,12 +1221,59 @@ test('add: refuses a search result that points at the home network, and one that
   assert.deepEqual(added, [], 'nothing reached qBittorrent');
 });
 
+test('add: what earlier downloads still need counts too, and a finished one that lost its files is added again', async (t) => {
+  const hashOf = (/** @type {number} */ n) => String(n).repeat(40);
+  /** @type {any[]} */
+  let list = [];
+  /** @type {string[]} */
+  const removed = [];
+  const app = await startApp({
+    upstream: (call) => {
+      if (!isQbt(call)) return undefined;
+      const { pathname } = call.url;
+      if (pathname === '/api/v2/auth/login') return text('Ok.', 200, { 'set-cookie': 'SID=abc; HttpOnly' });
+      if (pathname === '/api/v2/search/results') {
+        return json({ results: [1, 2, 3].map((n) => ({ fileName: `Movie ${n} 2026 1080p WEB-DL`, fileSize: 5 * 1024 ** 3, nbSeeders: 50, fileUrl: `magnet:?xt=urn:btih:${hashOf(n)}` })) });
+      }
+      if (pathname === '/api/v2/torrents/add') {
+        list.push({ hash: hashOf(list.length + 1), progress: 0, size: -1, amount_left: 0 }); // a magnet: no size yet
+        return text('Ok.');
+      }
+      if (pathname === '/api/v2/torrents/delete') {
+        removed.push(call.body);
+        list = [];
+        return text('');
+      }
+      if (pathname === '/api/v2/torrents/info') return json(list);
+      return undefined;
+    },
+  });
+  t.after(app.close);
+  await app.api('/api/library/search/1/processed');
+  const add = (/** @type {number} */ n) => app.api('/api/library/add', { method: 'POST', body: { url: `magnet:?xt=urn:btih:${hashOf(n)}`, title: 'x' } });
+  // About 23 GB is free and 10 GB must stay free: two of 5 GB fit, three do not.
+  assert.equal((await add(1)).status, 200);
+  assert.equal((await add(2)).status, 200);
+  const third = await add(3);
+  assert.equal(third.status, 507);
+  assert.match(third.data.error, /under way still need 10\.0 GB/);
+
+  const here = path.join(app.rootDir, 'data');
+  list = [{ hash: hashOf(1), progress: 1, size: 5, amount_left: 0, content_path: here }];
+  assert.equal((await add(1)).data.duplicate, true, 'its files are there');
+  assert.deepEqual(removed, []);
+  list[0].content_path = path.join(here, 'deleted.mkv');
+  assert.deepEqual((await add(1)).data, { success: true, hash: hashOf(1) });
+  assert.deepEqual(removed, [`hashes=${hashOf(1)}&deleteFiles=false`]);
+});
+
 test("add: Jarvis fetches Jackett's links itself (qBittorrent's proxy can't reach 127.0.0.1); other local addresses are refused", async (t) => {
   /** @type {(string | FormData)[]} what reached qBittorrent */
   const added = [];
   const jackettLink = (/** @type {string} */ file) => `http://127.0.0.1:9117/dl/somesite/?jackett_apikey=k&path=abc&file=${file}`;
   const MAGNET = `magnet:?xt=urn:btih:${'b'.repeat(40)}&dn=Movie`;
   const TORRENT = 'd8:announce3:url4:infod4:name5:Moviee';
+  const TORRENT_HASH = createHash('sha1').update('d4:name5:Moviee').digest('hex');
   /** @type {Record<string, () => Response>} what Jackett answers for each file */
   const jackettAnswers = {
     Redirect: () => new Response(null, { status: 302, headers: { location: MAGNET } }),
@@ -1157,7 +1296,7 @@ test("add: Jarvis fetches Jackett's links itself (qBittorrent's proxy can't reac
         added.push(call.form || new URLSearchParams(call.body).get('urls') || '');
         return json({ success_count: 1, failure_count: 0, pending_count: 0 });
       }
-      if (call.url.pathname === '/api/v2/torrents/info') return json(added.map((_, i) => ({ hash: 'ba'[i].repeat(40) })));
+      if (call.url.pathname === '/api/v2/torrents/info') return json(added.map((_, i) => ({ hash: ['b'.repeat(40), TORRENT_HASH][i] })));
       return undefined;
     },
   });
@@ -1176,6 +1315,7 @@ test("add: Jarvis fetches Jackett's links itself (qBittorrent's proxy can't reac
   assert.ok(form instanceof FormData, 'a .torrent from Jackett is uploaded as a file');
   assert.equal(await /** @type {Blob} */ (form.get('torrents')).text(), TORRENT);
   assert.equal(form.get('tags'), 'jarvis');
+  assert.deepEqual((await add(jackettLink('File'))).data, { success: true, duplicate: true, hash: TORRENT_HASH }, 'the same file again is known by its hash');
 
   const broken = await add(jackettLink('Broken'));
   assert.equal(broken.status, 422);

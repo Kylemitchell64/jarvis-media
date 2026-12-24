@@ -17,6 +17,7 @@
 const fs = require('node:fs/promises');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
+const { manySeasons } = require('./episodes');
 const { replaceFile } = require('./replaceFile');
 
 /** @param {string} s */
@@ -38,8 +39,7 @@ const safeFolderName = (name) => String(name)
  */
 function seasonOf(releaseName) {
   const name = String(releaseName || '');
-  if (/\bS\d{1,2}\s*(?:[-–]\s*S|-)\d{1,2}\b/i.test(name)) return null; // S01-S03, S01-03
-  if (/\bSeasons?[ ._-]?\d{1,2}\s*[-–]\s*\d{1,2}\b/i.test(name)) return null; // Season 1-3
+  if (manySeasons(name)) return null;
   const m = /\bS(\d{1,2})(?:E\d{1,3}|\b|[^a-z0-9])/i.exec(name) || /\bSeason[ ._-]?(\d{1,2})\b/i.exec(name);
   return m ? Number(m[1]) : null;
 }

@@ -99,6 +99,23 @@ test('computers: a download goes to the chosen computer only, and is managed the
   assert.deepEqual(laptopQbt.changes, []);
 });
 
+test('computers: a redirect is an error, and the PIN never goes where it points', async (t) => {
+  /** @type {string[]} */
+  const asked = [];
+  const laptop = await startApp({
+    lookup,
+    env: { ...TAILNET, COMPUTER_NAME: 'Laptop', OTHER_COMPUTERS: others('Desktop') },
+    upstream: (call) => {
+      asked.push(`${call.url.host} ${call.redirect}`);
+      return call.url.host === 'desktop.example.ts.net' ? text('', 307, { location: 'https://elsewhere.example/api/qbt/delete' }) : undefined;
+    },
+  });
+  t.after(laptop.close);
+  const res = await laptop.api('/api/computers/desktop/delete', { method: 'POST', headers: OWNER, body: { hash: HASH, pin: '4321' } });
+  assert.equal(res.status, 502);
+  assert.ok(asked.length > 0 && asked.every((a) => a === 'desktop.example.ts.net manual'), asked.join(', '));
+});
+
 test('computers: one that is off is shown as off, and nothing is added anywhere instead', async (t) => {
   const { laptop, laptopQbt, link } = await twoComputers(t);
   link.on = false;

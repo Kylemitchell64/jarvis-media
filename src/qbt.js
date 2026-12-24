@@ -85,6 +85,9 @@ function createQbt({ baseUrl, request }) {
       res = await send();
     }
     const text = await res.text();
+    // Its refusals are 4xx answers with a text that callers read. An error of
+    // its own can come without any text, which would pass for a yes.
+    if (res.status >= 500) throw new UpstreamError('qBittorrent', `qBittorrent could not do that (error ${res.status}).`);
     try {
       return JSON.parse(text);
     } catch {

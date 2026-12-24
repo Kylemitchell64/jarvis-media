@@ -131,3 +131,20 @@ test('stack: a launch error is reported, and page loads check at most once a min
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(checks, 2);
 });
+
+test('stack: looking at the state does not keep the site from starting what is down', async (t) => {
+  const dir = tempRoot({ 'stack.json': { services: [{ preset: 'qbittorrent', exe: 'C:\\qbt.exe' }] } });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let launches = 0;
+  const stack = createStack({ rootDir: dir, now: () => 5_000_000, listProcesses: async () => [], launch: async () => { launches += 1; }, exists: () => true });
+  await stack.status(); // the alerts do this every minute
+  stack.touch();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(launches, 1);
+
+  const other = createStack({ rootDir: dir, now: () => 5_000_000, listProcesses: async () => [], launch: async () => { launches += 1; }, exists: () => true });
+  const looking = other.status();
+  assert.deepEqual((await other.ensure('timer')).map((s) => s.state), ['starting'], 'also while a look is under way');
+  assert.deepEqual((await looking).map((s) => s.state), ['failed']);
+  assert.equal(launches, 2);
+});

@@ -147,7 +147,7 @@ namespace JarvisTray
         {
             if (!CanAct()) return;
             if (Confirm("Restart Jarvis Media now?",
-                "Restart Jarvis Media now?\n\nThe site will be away for about a minute while it restarts."))
+                "Restart Jarvis Media now?\n\nThe site will be away for about a minute while it restarts.") && CanAct())
             {
                 Start(Script.Restart, "Restart");
             }
@@ -158,7 +158,7 @@ namespace JarvisTray
             if (!CanAct()) return;
             if (Confirm("Update Jarvis Media now?",
                 "Update Jarvis Media now?\n\nThe site will be away for about a minute while the newest version starts. "
-                + "If it does not start, the update goes back to the previous version by itself."))
+                + "If it does not start, the update goes back to the previous version by itself.") && CanAct())
             {
                 Start(Script.Update, "Update");
             }
