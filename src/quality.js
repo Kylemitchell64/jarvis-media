@@ -33,12 +33,13 @@ const JAPANESE_AUDIO = /\bJAP(?:ANESE)?\b|\bJPN?\b/;
 const SUBBED_RELEASE = /\bSUBBED\b|\bSUBSPLEASE\b|\bERAI RAWS\b|\bHORRIBLESUBS\b|\bJUDAS\b|\bASW\b/;
 const FOREIGN_PENALTY = 70;
 const MULTI_PENALTY = 15;
-// What the living-room TV (a Chromecast with Google TV 4K, through the Plex
-// app) cannot play as it is, so Plex converts it on the mini PC while it
-// plays. Video conversion is heavy and can stutter; audio conversion is light.
-const VIDEO_TRANSCODE = /\bAV1\b/;
-const AUDIO_TRANSCODE = /\bDTS(?:-?HD|-?X|-?MA)?\b|\bTRUE-?HD\b/;
-/** About the gain an efficient codec gives: an AV1 release no longer ranks above an equal HEVC one. */
+// What the living-room TV (an onn. 4K Streaming Box Pro, through the Plex
+// app) cannot play as it is, so Plex converts it on the server while it
+// plays. The onn. 4K Pro 2 (Amlogic S905X4) hardware-decodes H.264, HEVC,
+// VP9 and AV1, and passes through DTS and TrueHD over HDMI: nothing common
+// needs server-side conversion. Update these if the TV is replaced.
+const VIDEO_TRANSCODE = /(?!)/;
+const AUDIO_TRANSCODE = /(?!)/;
 const VIDEO_TRANSCODE_PENALTY = 20;
 
 /** The other language a release name says it is in, or '' for English (the default). @param {string} upper */

@@ -540,7 +540,7 @@ test('now playing: Plex sessions for the owner only, with whether the video is c
     upstream: (call) => (call.url.pathname === '/status/sessions'
       ? json({ MediaContainer: { Metadata: [
         { type: 'episode', grandparentTitle: 'The Wire', parentIndex: 1, index: 3, title: 'The Buys', grandparentThumb: '/library/metadata/20/thumb/2', viewOffset: 600, duration: 2400,
-          User: { title: 'Living room' }, Player: { title: 'Chromecast', state: 'paused' }, TranscodeSession: { videoDecision: 'transcode', audioDecision: 'copy' } },
+          User: { title: 'Living room' }, Player: { title: 'onn. 4K Pro', state: 'paused' }, TranscodeSession: { videoDecision: 'transcode', audioDecision: 'copy' } },
         { type: 'movie', title: 'Heat', year: 1995, thumb: 'http://elsewhere/x.jpg', Player: { product: 'Plex Web', state: 'playing' } },
       ] } })
       : plexHandler(plexFixture())(call)),
@@ -548,7 +548,7 @@ test('now playing: Plex sessions for the owner only, with whether the video is c
   t.after(app.close);
   const res = await app.api('/api/plex/playing');
   assert.equal(res.status, 200);
-  assert.deepEqual(res.data.items[0], { title: 'The Wire', subtitle: 'S1 E3 \u00b7 The Buys', thumb: '/library/metadata/20/thumb/2', user: 'Living room', player: 'Chromecast', state: 'paused', progress: 0.25, transcode: 'video' });
+  assert.deepEqual(res.data.items[0], { title: 'The Wire', subtitle: 'S1 E3 \u00b7 The Buys', thumb: '/library/metadata/20/thumb/2', user: 'Living room', player: 'onn. 4K Pro', state: 'paused', progress: 0.25, transcode: 'video' });
   assert.equal(res.data.items[1].thumb, '', 'only Plex poster paths are passed on');
   assert.equal(res.data.items[1].transcode, '');
   assert.equal(res.data.items[1].player, 'Plex Web');

@@ -584,7 +584,7 @@ html:not(.tv) .row-lazy { content-visibility: auto; contain-intrinsic-size: auto
 .trailer-box .detail-close { top: -6px; right: -6px; }
 
 /* --- TV mode (set by nav.js on a TV): 10-foot layout driven by the remote --- */
-/* --- TV (Chromecast / Android TV; 960x540 CSS pixels) ---
+/* --- TV (Android TV; 960x540 CSS pixels) ---
    TVs crop ("overscan") a few percent of every edge, so everything sits
    inside a safe area. The header is solid so nothing shows through it, the
    hero starts below it, and focused posters grow a little inside rows padded

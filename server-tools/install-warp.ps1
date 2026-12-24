@@ -1,5 +1,5 @@
 # Sends torrent traffic and searches through Cloudflare WARP (free), and only
-# those: Plex, the Chromecast, phones and everything else on the PC are untouched.
+# those: Plex, the TV, phones and everything else on the PC are untouched.
 #
 #   wgcf      https://github.com/ViRb3/wgcf          (MIT)  registers a free WARP
 #             device and writes a standard WireGuard profile.
