@@ -1,10 +1,20 @@
 # Jarvis Media
 
-A streaming-style dashboard for a home media PC. Browse what's trending, see what's already in your Plex or Jellyfin library, manage downloads, and clean up, from your phone, computer or TV.
+Your own movies and shows, on your own server, with a streaming-style home screen. Put your Blu-ray and DVD rips and home videos on a PC at home, and browse and play them from your phone, computer or TV through [Plex](https://www.plex.tv) or [Jellyfin](https://jellyfin.org).
 
-**No content and no download sources are included.** Find Downloads searches only the sources you add yourself ([docs/SOURCES.md](docs/SOURCES.md)). Use it for things you have the right to download.
+- **Bring your own media.** Drop a video in the Import folder, say which movie it is, and Jarvis names it, files it and tells Plex.
+- **One place for everyone at home:** a home screen, search, My List, a TV app, and a Live TV channel made from your own episodes.
+- **Private.** It runs on your PC and is reached from your home network or your own [Tailscale](https://tailscale.com) network. **Never expose it to the internet.**
 
-It runs on the same Windows PC as Plex and qBittorrent and is meant for your home network only. **Never expose it to the internet.**
+No media is included. Jarvis can also manage downloads through qBittorrent; it comes with no search plugins or site lists of its own ([docs/DOWNLOADS.md](docs/DOWNLOADS.md)). Use it only for media you have the right to copy or download.
+
+## Add your own movies
+
+1. Make a video file from a disc you own, with the tool you prefer and where your law allows it. Jarvis does not rip or decrypt discs.
+2. Put the file (`.mkv`, `.mp4`, `.m4v`, `.avi`, `.mov`, `.wmv`, `.ts` or `.m2ts`) in a folder named `Import` beside your Movies library folder, on the same drive.
+3. Open Jarvis, go to **Library**, and tap **Which movie?** next to the file.
+
+Jarvis moves it to `Movies\<Title> (<year>)\` and asks Plex to scan it. It never overwrites a movie you already have. Importing needs Plex and handles movies; put TV episodes in `TV Shows\<Show>\Season NN\` yourself, then tap **Refresh** in the Library.
 
 ## Set up (one click)
 
@@ -15,11 +25,11 @@ It runs on the same Windows PC as Plex and qBittorrent and is meant for your hom
 Setup then does everything:
 
 - **installs what's missing** (it asks first): Node.js, Python, qBittorrent, and Plex Media Server,
-- **asks only what it can't work out:** your free [TMDB key](https://www.themoviedb.org/settings/api) (it opens the page), and whether you want deleting (with a PIN) and phone notifications,
+- **asks only what it can't work out:** your free [TMDB key](https://www.themoviedb.org/settings/api) (it opens the page), and whether you want deleting (with a PIN),
 - **lets you choose the optional parts** (each asked once, then remembered in the config):
   - **stop sharing downloads as soon as they finish** (recommended), or share them for 30 minutes first. Changeable anytime on the Downloads tab,
   - **extra search tools** (Jackett + FlareSolverr, for sites you list yourself),
-  - **a free VPN for downloads and searches** (Cloudflare WARP; Plex and the rest of the PC are unaffected),
+  - **Cloudflare WARP for downloads and searches** ([docs/DOWNLOADS.md](docs/DOWNLOADS.md)),
 - **sets up qBittorrent** for you: the Web UI, download folders and any [search sources of your own](docs/SOURCES.md). You don't touch its settings,
 - **installs Jarvis** to `%USERPROFILE%\JarvisMedia`, makes it start at every login, and starts it,
 - **saves your config** and a backup copy in `Videos\JARVIS-MEDIA\`,
@@ -37,7 +47,7 @@ Run Setup again anytime: it keeps your settings, only fixes what's missing or di
 
 ### Your config file
 
-Everything about one install lives in **`jarvis-config.json`**: TMDB key, delete PIN, notification topic, port, download folders, qBittorrent login, and which programs Jarvis keeps running. The template is [`jarvis-config.example.json`](jarvis-config.example.json).
+Everything about one install lives in **`jarvis-config.json`**: TMDB key, delete PIN, port, download folders, qBittorrent login, and which programs Jarvis keeps running. The template is [`jarvis-config.example.json`](jarvis-config.example.json).
 
 - **Keep the backup** in `Videos\JARVIS-MEDIA\`, next to your Movies and TV Shows folders. Copy it somewhere safe too (a USB stick or cloud drive). To rebuild a PC, or set up another media server the same way, run Setup with that file. `backupFolder` in the config changes where the backup goes.
 - **It holds secrets,** so don't share or commit it. It's gitignored.
@@ -47,25 +57,11 @@ Everything about one install lives in **`jarvis-config.json`**: TMDB key, delete
 
 - **Browse**: trending, popular, genres, streaming services, Hot Picks, and a 100+ movie browser. Titles you already have are marked or hidden.
 - **Title page**: cast, trailer, where it streams, Play in Plex, My List, and what you have per season (aired episodes only).
-- **Missing episodes**: *Get missing* on a season searches that season and downloads only the episodes you don't have (ones you have are skipped inside a season pack, whatever their quality). *Catch up* finds and adds the best download for every incomplete season by itself. In the Library, *Missing episodes* on a show opens this view.
-- **Quality rules**: cam, telesync and telecine releases are never shown. For movies, anything below 1080p is hidden while a 1080p or 4K release exists; when none does yet, a banner says why (not out on digital yet, just released, or the sources don't have it), and the lower ones are a tap away.
-- **Find Downloads**: searches every working source and ranks results by quality and seeds. Results from slower sites keep arriving for about 30 seconds.
-- **Download progress**: a progress bar with speed and time left on the title page, on poster badges, and on the Downloads tab. Things you already have show **View download**, not Add.
+- **Import**: files your own rips into the Movies library under the right title and year.
+- **Downloads (optional)**: manage downloads in qBittorrent, with progress on the title page ([docs/DOWNLOADS.md](docs/DOWNLOADS.md)).
 - **Library**: everything in Plex with sizes and free space. Refresh asks Plex to scan for new files.
 - **Delete**: remove a movie, show, season or episode, or a download and its file. Deletes ask for your PIN, and 5 wrong tries lock deleting for 15 minutes.
-- **My List**, **TV mode** (remote-friendly), and optional **phone notifications** through [ntfy.sh](https://ntfy.sh).
-
-## How a download flows
-
-1. **Find Downloads → Add.** Movies save to `downloads.folder`. TV saves into your TV library the way Plex wants it, `TV Shows\<Show>\Season NN\`, reusing the show's folder if you have one; a multi-season pack goes in the show folder as it comes. "Added" only shows once the torrent is really in qBittorrent. If a site hands back a web page, Jarvis gets the real link through that site's plugin, the same way qBittorrent's own search does. Jarvis won't add a download that would leave less than `disk.lowDiskGB` free.
-2. **Watch it** on the title page or the Downloads tab, with connected seeds and peers so a stalled download is obvious.
-3. **When it finishes**, Jarvis asks Plex to scan that download's folder within seconds, so it appears in Recently Added. You don't need Plex's automatic scanning. If Plex is down, it keeps trying. Then it checks that Plex matched the right title, using the TMDB id from the title page you added it on. If Plex was thrown by the file name (a site name in front, for example), Jarvis does Fix Match and refreshes the metadata itself.
-4. **Sharing:** by default it stops sharing the moment it finishes (`downloads.stopSeedingWhenDone`, or the choice on the Downloads tab). Either way, **30 minutes later** it leaves qBittorrent; the file stays. Change that with `downloads.seedRemoveMinutes`.
-5. **Done with it?** Delete it from the Library or Downloads tab. The file is removed from disk and Plex drops it. On Windows, Plex puts deleted files in the Recycle Bin, so Jarvis then empties exactly those files out of it and the space is freed at once. Anything else in the bin is left alone.
-
-Changed your mind mid-download? **Stop download** warns you first, then removes it and deletes the partial file.
-
-Housekeeping only touches downloads Jarvis added; they carry the qBittorrent tag `jarvis`. Anything you add to qBittorrent yourself, such as private-tracker torrents that must keep seeding, is left alone. Among Jarvis's own downloads, a magnet that never gets its file list within an hour is removed, and you get one phone notice for a download stuck with no seeds for hours.
+- **My List**, **TV mode** (remote-friendly), and **notifications** under the bell.
 
 ## It looks after itself
 
@@ -88,15 +84,6 @@ Jarvis is built for a trusted home network and has no login. What protects it:
 
 Don't forward the port on your router or put Jarvis on the internet.
 
-### Torrents through a VPN (optional, free)
-
-`server-tools\install-warp.ps1` sends **only** torrent traffic and searches through Cloudflare WARP. Plex, the Chromecast, phones and the rest of the PC are untouched, and no admin rights or system-wide VPN are needed.
-
-- [wgcf](https://github.com/ViRb3/wgcf) registers a free WARP device (this accepts Cloudflare's terms) and [sing-box](https://github.com/SagerNet/sing-box) connects to it with WireGuard inside its own process, offering a proxy on 127.0.0.1:40000. Both are open source, verified like the search tools, and kept in `%USERPROFILE%\JarvisTools\warp` (readable by your Windows user only). Jarvis keeps the tunnel running (stack preset `warp`).
-- qBittorrent (peers, trackers, `.torrent` downloads, search plugins), Jackett with FlareSolverr, and the plugins Jarvis runs itself all use it. **If the tunnel is down they can't connect at all**: nothing falls back to the home connection. A **VPN** dot in the header shows the state; it is green only when a request through the tunnel really exits via WARP.
-- To make the proxy mandatory, qBittorrent runs in anonymous mode, which also turns off DHT, UDP trackers and incoming connections. HTTP(S) trackers are added to every download so peers are still found. Expect popular torrents at full speed and rare ones slower.
-- WARP is a privacy tool, not an anonymity service: your ISP sees only encrypted traffic to Cloudflare and other peers see a Cloudflare address, but Cloudflare (a US company) could link connections to the WARP device if compelled.
-
 ## Watch on the TV (Chromecast with Google TV / Android TV)
 
 1. On the PC, once: `powershell -ExecutionPolicy Bypass -File scripts\get-tv-app.ps1`
@@ -113,7 +100,6 @@ Edit the file, then run `scripts\restart.ps1`, or just run Setup again.
 |---|---|---|
 | `tmdbApiKey` | *(required)* | Movie and TV data |
 | `deletePin` | *(off)* | PIN for deleting (4+ characters). Empty turns deleting off |
-| `ntfyTopic` | *(off)* | Phone notifications through ntfy.sh. Use a long random name |
 | `port` | `8090` | Port this site uses |
 | `downloads.folder` / `incompleteFolder` | `Videos\Movies\Downloads` / `Videos\incomplete` | Where qBittorrent saves; keep it inside a Plex library folder |
 | `downloads.tvFolder` | the Plex TV library's folder | Where TV downloads go, as `<Show>\Season NN\` (an existing show folder is reused) |

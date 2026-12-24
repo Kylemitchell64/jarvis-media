@@ -1,6 +1,6 @@
 # Search sources
 
-Find Downloads asks qBittorrent's own search, which runs small Python plugins. **Jarvis ships no plugins and no list of sites.** Which sources an install uses is up to the person running it, and stays out of this repository.
+Find Downloads asks qBittorrent's own search, which runs small Python plugins. **Jarvis ships no plugins and no list of sites.** qBittorrent may come with some of its own. Which sources an install uses is up to the person running it, and stays out of this repository.
 
 Use sources you trust, for things you have the right to download: public domain films, Creative Commons work, Linux images, your own files. You are responsible for following the law where you live.
 

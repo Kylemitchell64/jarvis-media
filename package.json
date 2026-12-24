@@ -1,7 +1,7 @@
 {
   "name": "jarvis-media",
   "version": "3.0.0",
-  "description": "Media discovery and Plex library dashboard for a home media PC, with a TV mode",
+  "description": "Your own movies and shows on your own server: a home screen, library and TV app for Plex and Jellyfin",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
