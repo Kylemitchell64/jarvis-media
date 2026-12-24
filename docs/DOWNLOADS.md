@@ -25,7 +25,7 @@ Housekeeping only touches downloads Jarvis added; they carry the qBittorrent tag
 
 ## Torrents through a VPN (optional, free)
 
-`server-tools\install-warp.ps1` sends **only** torrent traffic and searches through Cloudflare WARP. Plex, the Chromecast, phones and the rest of the PC are untouched, and no admin rights or system-wide VPN are needed.
+`server-tools\install-warp.ps1` sends **only** torrent traffic and searches through Cloudflare WARP. Plex, the TV, phones and the rest of the PC are untouched, and no admin rights or system-wide VPN are needed.
 
 - [wgcf](https://github.com/ViRb3/wgcf) registers a free WARP device (this accepts Cloudflare's terms) and [sing-box](https://github.com/SagerNet/sing-box) connects to it with WireGuard inside its own process, offering a proxy on 127.0.0.1:40000. Both are open source, verified like the search tools, and kept in `%USERPROFILE%\JarvisTools\warp` (readable by your Windows user only). Jarvis keeps the tunnel running (stack preset `warp`).
 - qBittorrent (peers, trackers, `.torrent` downloads, search plugins), Jackett with FlareSolverr, and the plugins Jarvis runs itself all use it. **If the tunnel is down they can't connect at all**: nothing falls back to the home connection. A **VPN** dot in the header shows the state; it is green only when a request through the tunnel really exits via WARP.

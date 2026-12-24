@@ -84,14 +84,14 @@ test('cam rips are flagged under every common name, and real releases are not', 
   ]) assert.equal(pq(name, 1e9).cam, false, name);
 });
 
-test('transcode: AV1 video and DTS or TrueHD audio are flagged, and AV1 no longer outranks HEVC', () => {
+test('transcode: onn. 4K Pro 2 direct-plays everything, AV1 scores equal to HEVC', () => {
   const GB = 1024 ** 3;
-  assert.equal(parseQuality('Movie.2024.1080p.WEB-DL.AV1.Opus', 4 * GB).transcode, 'video');
-  assert.equal(parseQuality('Movie 2024 1080p BluRay x264 DTS-HD MA 5.1', 8 * GB).transcode, 'audio');
-  assert.equal(parseQuality('Movie.2024.2160p.REMUX.HEVC.TrueHD.Atmos', 12 * GB).transcode, 'audio');
+  assert.equal(parseQuality('Movie.2024.1080p.WEB-DL.AV1.Opus', 4 * GB).transcode, '');
+  assert.equal(parseQuality('Movie 2024 1080p BluRay x264 DTS-HD MA 5.1', 8 * GB).transcode, '');
+  assert.equal(parseQuality('Movie.2024.2160p.REMUX.HEVC.TrueHD.Atmos', 12 * GB).transcode, '');
   assert.equal(parseQuality('Movie.2024.1080p.WEB-DL.x265.DDP5.1', 3 * GB).transcode, '');
   assert.equal(parseQuality('Movie.Credits.2024.1080p.WEB-DL.x264', 3 * GB).transcode, '', 'letters inside a word do not count');
   const av1 = parseQuality('Movie.2024.1080p.WEB-DL.AV1', 3 * GB).score;
   const hevc = parseQuality('Movie.2024.1080p.WEB-DL.x265', 3 * GB).score;
-  assert.ok(av1 < hevc);
+  assert.equal(av1, hevc);
 });

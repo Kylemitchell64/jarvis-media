@@ -33,7 +33,7 @@ Setup then does everything:
 - **sets up qBittorrent** for you: the Web UI, download folders and any [search sources of your own](docs/SOURCES.md). You don't touch its settings,
 - **installs Jarvis** to `%USERPROFILE%\JarvisMedia`, makes it start at every login, and starts it,
 - **saves your config** and a backup copy in `Videos\JARVIS-MEDIA\`,
-- **opens a page with the link for your phone** and step-by-step setup for a Chromecast or other TV (also at `http://<pc-ip>:8090/connect.html`).
+- **opens a page with the link for your phone** and step-by-step setup for an Android TV device (also at `http://<pc-ip>:8090/connect.html`).
 
 New Plex installs need one manual step: sign in and add your Movies and TV folders. Setup opens Plex and waits for you. To allow deleting from Jarvis, turn on *Settings › Library › Allow media deletion* in Plex.
 
@@ -84,7 +84,7 @@ Jarvis is built for a trusted home network and has no login. What protects it:
 
 Don't forward the port on your router or put Jarvis on the internet.
 
-## Watch on the TV (Chromecast with Google TV / Android TV)
+## Watch on the TV (Android TV or Google TV)
 
 1. On the PC, once: `powershell -ExecutionPolicy Bypass -File scripts\get-tv-app.ps1`
 2. On the TV, install **Downloader** (by AFTVnews) from the Play Store. Then go to *Settings › System › About* and click *Android TV OS build* 7 times, and under *Settings › Apps › Security & restrictions › Unknown sources* allow Downloader.
