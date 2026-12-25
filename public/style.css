@@ -40,7 +40,7 @@ body {
 
 .nav-links { display: flex; gap: 16px; margin-left: 12px; }
 .nav-link {
-  font-size: 13px; color: var(--text-dim); text-decoration: none;
+  font-size: 13px; padding: 8px 0; color: var(--text-dim); text-decoration: none;
   cursor: pointer; transition: color 0.2s; background: none; border: none; font-family: inherit;
 }
 .nav-link:hover, .nav-link.active { color: var(--text); font-weight: 600; }
@@ -440,7 +440,7 @@ html:not(.tv) .row-lazy { content-visibility: auto; contain-intrinsic-size: auto
 .owned-season-missing { color: var(--text-muted); min-width: 0; overflow-wrap: anywhere; }
 .owned-season { align-items: center; }
 .owned-get { margin-left: auto; flex-shrink: 0; }
-.btn-xs { padding: 4px 10px; font-size: 11px; }
+.btn-xs { padding: 9px 12px; font-size: 11px; }
 .season-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
 .season-pick-label { font-size: 12px; color: var(--text-muted); margin-right: 2px; }
 .quality-size-full { color: var(--text-muted); font-size: 11px; margin-left: 2px; }

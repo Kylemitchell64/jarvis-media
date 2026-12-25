@@ -179,6 +179,8 @@ function errorHandler(logger) {
     if (err?.type === 'entity.parse.failed' || err?.type === 'entity.too.large') {
       return res.status(err.status || 400).json({ error: 'Request body is not valid JSON' });
     }
+    // An address with a broken %-code: Express could not read it.
+    if (err instanceof URIError) return res.status(400).json({ error: 'That address is not valid' });
     logger.error('unhandled route error', { method: req.method, path: req.path, error: describe(err) });
     res.status(500).json({ error: 'Something went wrong on the server' });
   };

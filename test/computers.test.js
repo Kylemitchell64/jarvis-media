@@ -169,8 +169,8 @@ test('computers: one that only shares files is not offered downloads, on or off'
   const store = await startApp({ lookup, env: { ...TAILNET, COMPUTER_NAME: 'Desktop', TAKES_DOWNLOADS: 'false', OTHER_COMPUTERS: others('Laptop') },
     upstream: (call) => { if (call.url.port === '8080') link.paths.push('qBittorrent'); return undefined; } });
   let time = Date.now();
-  const main = await startApp({
-    lookup, now: () => time, env: { ...TAILNET, COMPUTER_NAME: 'Laptop', OTHER_COMPUTERS: others('Desktop') },
+  const start = (/** @type {string | undefined} */ rootDir) => startApp({
+    rootDir, lookup, now: () => time, env: { ...TAILNET, COMPUTER_NAME: 'Laptop', OTHER_COMPUTERS: others('Desktop') },
     upstream: async (call) => {
       if (call.url.host !== 'desktop.example.ts.net') return fakeQbt().handler(call);
       link.paths.push(call.url.pathname);
@@ -179,9 +179,10 @@ test('computers: one that only shares files is not offered downloads, on or off'
       return json(answer.data, answer.status);
     },
   });
+  const main = await start(undefined);
   t.after(async () => { await main.close(); await store.close(); });
 
-  const desktop = async () => (await main.api('/api/computers', { headers: OWNER })).data.computers[1];
+  const desktop = async (app = main) => (await app.api('/api/computers', { headers: OWNER })).data.computers[1];
   const on = await desktop();
   assert.equal(on.online, true);
   assert.equal(on.downloads, false);
@@ -193,6 +194,9 @@ test('computers: one that only shares files is not offered downloads, on or off'
   const off = await desktop();
   assert.equal(off.online, false);
   assert.equal(off.downloads, false, 'remembered while it is off');
+  const restarted = await start(main.rootDir);
+  t.after(() => restarted.close());
+  assert.equal((await desktop(restarted)).downloads, false, 'and when this one restarts meanwhile');
 
   // Asked directly, it says why, and never looks for a qBittorrent.
   assert.equal((await store.api('/api/health', { headers: OWNER })).data.services.qbt, 'unconfigured');

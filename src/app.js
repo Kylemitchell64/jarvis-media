@@ -206,6 +206,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   // Other computers running Jarvis that a download can be sent to.
   const computers = createComputers({ name: config.computerName, others: config.otherComputers, request: requestFor('The other computer'), lookup, now, logger,
     tailnet,
+    shareOnlyFile: path.join(config.dataDir, 'share-only.json'),
     save: (others) => updateConfigFile(path.join(config.rootDir, 'jarvis-config.json'), (cfg) => {
       cfg.computers = { ...cfg.computers, others };
     }, logger),
