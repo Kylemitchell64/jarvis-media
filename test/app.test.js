@@ -1429,3 +1429,11 @@ test('seeding setting: the page can read and change it; bad values are refused',
   assert.match(sets[0], /"max_ratio":0/);
   assert.equal((await app.api('/api/health')).data.stopSeedingWhenDone, true);
 });
+
+test('an address with a broken %-code is a bad request, not a server error', async (t) => {
+  const app = await startApp();
+  t.after(() => app.close());
+  const { status, data } = await app.api('/api/details/movie/%E0%A4%A');
+  assert.equal(status, 400);
+  assert.equal(data.error, 'That address is not valid');
+});

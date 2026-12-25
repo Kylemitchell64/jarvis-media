@@ -515,7 +515,9 @@ createApp({
     // Release names start with the title and usually carry the year:
     // "Sinners.2025.1080p.WEB-DL..." belongs to Sinners (2025), not Sinners (1990).
     const normName = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
-      .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+      .replace(/&/g, ' and ').replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
+    // What may follow a show's title. Any other word makes it another show: "Dark Matter S01" is not Dark.
+    const AFTER_SHOW = /^((the )?(complete|final)\b|s\d|e\d|\d|(season|series|ep|part|vol|us|uk|web|multi|dual|uncut|proper)\b|blu|hd|dvd|$)/;
 
     function torrentMatches(t, item, type) {
       const title = normName(item.title || item.name);
@@ -523,7 +525,9 @@ createApp({
       const name = ` ${normName(t.name)} `;
       if (!name.startsWith(` ${title} `)) return false;
       const year = Number((item.release_date || item.first_air_date || '').slice(0, 4));
-      if (type === 'tv' || !year) return true;
+      if (type === 'tv') return AFTER_SHOW.test(name.slice(title.length + 2).trim());
+      if (/ s\d\d?(e\d+)? | season \d/.test(name)) return false; // a show with the film's name
+      if (!year) return true;
       const years = (name.match(/ (19|20)\d\d(?= )/g) || []).map(Number);
       return !years.length || years.some(y => Math.abs(y - year) <= 1);
     }
@@ -2240,7 +2244,7 @@ createApp({
     }
     // The same release listed by another site: "Show.S01.1080p-NPMS [SomeSite]" and
     // "Show S01 1080p NPMS [Torrent Downloads]" are one release.
-    const releaseKey = (name) => String(name || '').toLowerCase().replace(/\[[^[\]]*\]/g, '').replace(/[^a-z0-9]/g, '');
+    const releaseKey = (name) => String(name || '').toLowerCase().replace(/\[[^[\]]*\]/g, '').replace(/[^\p{L}\p{N}]/gu, '');
     function sameReleaseElsewhere(result, tried) {
       const key = releaseKey(result.fileName);
       return sources.results.find(r => r !== result && !tried.has(r.fileUrl) && !r.added && releaseKey(r.fileName) === key);
