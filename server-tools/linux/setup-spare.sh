@@ -9,6 +9,10 @@
 #   curl -fsSO https://<a computer that runs Jarvis>.ts.net/api/setup/linux.sh
 #   sudo bash linux.sh https://<that computer>.ts.net
 #
+# For an old or weak computer, add --storage-only: it shares its files and takes
+# no downloads, so there is no qBittorrent and no tunnel. That also works on a
+# 32-bit ARM board. The choice is kept when this is run again.
+#
 # To keep the media on another drive, mount that drive at /srv/media first.
 # It registers a free Cloudflare WARP device for the downloads, which accepts
 # Cloudflare's terms: https://www.cloudflare.com/application/terms/
@@ -17,6 +21,7 @@ umask 022
 trap 'say "Stopped at line $LINENO. Nothing was removed; it is safe to run this again."' ERR
 
 FROM=${1:-}; FROM=${FROM%/}
+STORAGE=no
 APP=/var/lib/jarvis/app
 TOOLS=/opt/jarvis-tools
 WARP=/var/lib/jarvis-warp
@@ -34,6 +39,8 @@ case $(uname -m) in
     NODE_SUM=2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152
     WGCF_SUM=710ab2d8ac145d81a4cf0c11bdb0e05914f77ae2a45f67b87e718d84b4cb7301
     BOX_SUM=4b5430e10694163a03abe0781213a4e1d9120394c21b65edcd6337d1b3a0d505 ;;
+  armv7l) ARCH=armv7; NODE_ARCH=armv7l
+    NODE_SUM=94948a384274ed827f2c4cdb0e1c0a903fea0dd115d3b26b7118d40df06c6eb7 ;;
   *) ARCH='' ;;
 esac
 
@@ -48,9 +55,18 @@ fetch() {
 # --- Can this work here? Nothing is changed until all of this passes. ---------
 [ "$(id -u)" = 0 ] || stop 'run it with sudo.'
 [ -n "$ARCH" ] || stop "this processor ($(uname -m)) is not supported."
+case ${2:-} in '') ;; --storage-only) STORAGE=yes ;; *) stop "unknown option: $2" ;; esac
 [[ $FROM =~ ^https://[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net$ ]] || stop 'give the address of a computer that runs Jarvis: sudo bash linux.sh https://<name>.<tailnet>.ts.net'
 command -v apt-get >/dev/null && command -v curl >/dev/null && command -v python3 >/dev/null || stop 'this needs Ubuntu or Linux Mint, with curl and python3.'
 systemctl is-active --quiet systemd-resolved || stop 'this needs systemd-resolved, which Ubuntu 24.04 and Linux Mint 22 use. The tunnel depends on it.'
+# Set up before: it stays what it is. Turning one into the other would leave a
+# qBittorrent running that Jarvis no longer looks after, or none where it expects one.
+if [ -f "$APP/jarvis-config.json" ]; then
+  HAS=$(python3 -I -c 'import json, sys; print("yes" if json.load(open(sys.argv[1])).get("downloads", {}).get("enabled") is False else "no")' "$APP/jarvis-config.json") || stop 'jarvis-config.json here cannot be read.'
+  [ "$STORAGE" = no ] || [ "$HAS" = yes ] || stop 'this computer already takes downloads. --storage-only is for a new one.'
+  STORAGE=$HAS
+fi
+[ "$STORAGE" = yes ] || [ "$ARCH" != armv7 ] || stop 'this processor can only share files. Run this again with --storage-only at the end.'
 [ ! -e "$APP/.git" ] || stop 'Jarvis is already installed here with git, so this is not a spare computer. Nothing was changed.'
 command -v tailscale >/dev/null || stop 'install Tailscale first (https://tailscale.com/download/linux) and sign in with the owner'"'"'s account.'
 STATUS=$(tailscale status --json 2>/dev/null || true)
@@ -80,8 +96,8 @@ say "Setting up $HOST from $FROM"
 say '1/6 Programs'
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq -o Dpkg::Options::=--force-confold ca-certificates xz-utils ffmpeg smartmontools qbittorrent-nox >/dev/null
-install -d "$TOOLS" "$TOOLS/warp"
+apt-get install -y -qq -o Dpkg::Options::=--force-confold ca-certificates xz-utils ffmpeg smartmontools $([ "$STORAGE" = yes ] || echo qbittorrent-nox) >/dev/null
+install -d "$TOOLS"
 if [ "$("$TOOLS/node/bin/node" --version 2>/dev/null || true)" != "v$NODE" ]; then
   fetch "https://nodejs.org/dist/v$NODE/node-v$NODE-linux-$NODE_ARCH.tar.xz" "$WORK/node.tar.xz" "$NODE_SUM"
   mkdir "$WORK/node"; tar -xJf "$WORK/node.tar.xz" -C "$WORK/node" --strip-components=1 --no-same-owner
@@ -90,7 +106,8 @@ if [ "$("$TOOLS/node/bin/node" --version 2>/dev/null || true)" != "v$NODE" ]; th
   if [ -d "$TOOLS/node.old" ]; then rm -rf "$TOOLS/node"; elif [ -d "$TOOLS/node" ]; then mv "$TOOLS/node" "$TOOLS/node.old"; fi
   mv "$WORK/node" "$TOOLS/node"
 fi
-if [ "$(cat "$TOOLS/warp/version" 2>/dev/null || true)" != "$WGCF $BOX" ]; then
+if [ "$STORAGE" = no ] && [ "$(cat "$TOOLS/warp/version" 2>/dev/null || true)" != "$WGCF $BOX" ]; then
+  install -d "$TOOLS/warp"
   fetch "https://github.com/ViRb3/wgcf/releases/download/v$WGCF/wgcf_${WGCF}_linux_$ARCH" "$WORK/wgcf" "$WGCF_SUM"
   fetch "https://github.com/SagerNet/sing-box/releases/download/v$BOX/sing-box-$BOX-linux-$ARCH.tar.gz" "$WORK/box.tar.gz" "$BOX_SUM"
   mkdir "$WORK/box"; tar -xzf "$WORK/box.tar.gz" -C "$WORK/box" --strip-components=1 --no-same-owner
@@ -103,19 +120,19 @@ fi
 # --- Accounts and folders -----------------------------------------------------
 say '2/6 Accounts and folders'
 getent group media >/dev/null || groupadd --system media
-for u in jarvis qbittorrent jarvis-warp; do
+for u in jarvis $([ "$STORAGE" = yes ] || echo qbittorrent jarvis-warp); do
   id "$u" >/dev/null 2>&1 || useradd --system --user-group --home-dir "/var/lib/$u" --shell /usr/sbin/nologin "$u"
   install -d -m 750 -o "$u" -g "$u" "/var/lib/$u"
 done
-chmod 700 "$WARP"
-usermod -aG media jarvis; usermod -aG media qbittorrent
+usermod -aG media jarvis
+[ "$STORAGE" = yes ] || { chmod 700 "$WARP"; usermod -aG media qbittorrent; }
 install -d -m 755 /srv/media
 for d in Movies 'TV Shows' incomplete incomplete/audio-check; do install -d -m 2775 -o root -g media "/srv/media/$d"; done
 
 # --- The tunnel ---------------------------------------------------------------
-say '3/6 The tunnel for downloads'
+[ "$STORAGE" = yes ] && say '3/6 No tunnel: this computer takes no downloads' || say '3/6 The tunnel for downloads'
 as_warp() { runuser -u jarvis-warp -- env HOME="$WARP" sh -c "cd $WARP && umask 077 && $1"; }
-if [ ! -f "$WARP/sing-box.json" ]; then
+if [ "$STORAGE" = no ] && [ ! -f "$WARP/sing-box.json" ]; then
   [ -f "$WARP/wgcf-account.toml" ] || as_warp "$TOOLS/warp/wgcf register --accept-tos >/dev/null 2>&1" || stop 'Cloudflare did not register a tunnel. Try again in a few minutes.'
   as_warp "$TOOLS/warp/wgcf generate >/dev/null 2>&1"
   runuser -u jarvis-warp -- python3 -I - "$WARP" <<'P'
@@ -148,9 +165,9 @@ NEW=/var/lib/jarvis/app.new; OLD=/var/lib/jarvis/app.old
 rm -rf "$OLD" "$NEW"; mv "$WORK/app" "$NEW"
 install -d -m 700 /var/lib/jarvis/config-backup
 if [ ! -f "$APP/jarvis-config.json" ]; then
-  python3 -I - "$NEW/jarvis-config.json" "$HOST" "$LOGIN" <<'P'
+  python3 -I - "$NEW/jarvis-config.json" "$HOST" "$LOGIN" "$STORAGE" <<'P'
 import json, os, socket, sys
-file, host, login = sys.argv[1:]
+file, host, login, storage = sys.argv[1:]
 cfg = {
  'port': 8090, 'backupFolder': '/var/lib/jarvis/config-backup',
  'downloads': {'folder': '/srv/media/Movies', 'incompleteFolder': '/srv/media/incomplete', 'tvFolder': '/srv/media/TV Shows', 'seedRemoveMinutes': 30, 'stopSeedingWhenDone': True},
@@ -161,6 +178,11 @@ cfg = {
  'access': {'mode': 'tailscale', 'owners': [login], 'members': '*', 'publicUrl': 'https://' + host},
  'computers': {'name': socket.gethostname()[:30], 'others': []},
  'stack': {'services': [{'preset': 'qbittorrent'}, {'preset': 'warp'}]}}
+if storage == 'yes':
+    cfg['downloads'] = {'enabled': False}
+    cfg['extras']['warp'] = False
+    cfg['stack'] = {'services': []}
+    del cfg['qbittorrent']
 with os.fdopen(os.open(file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as f: json.dump(cfg, f, indent=2)
 P
 fi
@@ -169,8 +191,9 @@ chown -R jarvis:jarvis "$NEW" /var/lib/jarvis/config-backup; chmod 750 "$NEW"
 runuser -u jarvis -- env HOME=/var/lib/jarvis PATH="$TOOLS/node/bin:/usr/bin:/bin" sh -c "cd $NEW && npm ci --omit=dev --no-audit --no-fund --no-update-notifier --loglevel=error >/dev/null"
 SRC=$NEW/server-tools/linux
 install -m 755 "$SRC/save-smart.sh" "$TOOLS/save-smart.sh"
-for k in tunnel jarvis; do install -d "$TOOLS/resolve-$k"; for f in stub-resolv.conf resolv.conf; do install -m 644 "$SRC/resolv/$k.conf" "$TOOLS/resolve-$k/$f"; done; done
+[ "$STORAGE" = yes ] || for k in tunnel jarvis; do install -d "$TOOLS/resolve-$k"; for f in stub-resolv.conf resolv.conf; do install -m 644 "$SRC/resolv/$k.conf" "$TOOLS/resolve-$k/$f"; done; done
 # --- Checks -------------------------------------------------------------------
+if [ "$STORAGE" = yes ]; then say '5/6 No downloads, so nothing to check'; else
 say '5/6 Checking that downloads cannot leave outside the tunnel'
 # Before qBittorrent starts. The first try, without the limit, shows that the
 # second one fails because of it, and not because this check does not work here.
@@ -180,17 +203,24 @@ if probe -p IPAddressDeny=any -p 'IPAddressAllow=127.0.0.1/32 ::1/128'; then
   systemctl disable --now --quiet jarvis-qbittorrent || true
   stop 'this computer does not enforce the network limit, so downloads could show your home address. qBittorrent was turned off.'
 fi
+fi
 
 # --- Services ------------------------------------------------------------------
 install -d "$WORK/units"
-for u in jarvis-warp jarvis-qbittorrent jarvis-media jarvis-smart; do
+RUN='jarvis-media jarvis-smart'; [ "$STORAGE" = yes ] || RUN="jarvis-warp jarvis-qbittorrent $RUN"
+for u in $RUN; do
   for was in "$u.service" "$u.service.d"; do [ ! -e "$UNITS/$was" ] || cp -a "$UNITS/$was" "$WORK/units/"; done
   install -m 644 "$SRC/systemd/$u.service" "$UNITS/"
   [ ! -d "$SRC/systemd/$u.service.d" ] || { install -d "$UNITS/$u.service.d"; install -m 644 "$SRC/systemd/$u.service.d"/*.conf "$UNITS/$u.service.d/"; }
 done
 install -m 644 "$SRC/systemd/jarvis-smart.timer" "$UNITS/"
 printf '[Service]\nExecStart=\nExecStart=%s/node/bin/node server.js\n' "$TOOLS" > "$UNITS/jarvis-media.service.d/node.conf"
-if [ ! -f "$QBT/config/qBittorrent.conf" ]; then
+if [ "$STORAGE" = yes ]; then
+  # Lookups go the normal way without a tunnel, and there is no qbittorrent group:
+  # systemd does not start a service that names a missing one.
+  rm -f "$UNITS/jarvis-media.service.d/dns.conf"
+  printf '[Service]\nSupplementaryGroups=\nSupplementaryGroups=media\n' > "$UNITS/jarvis-media.service.d/storage-only.conf"
+elif [ ! -f "$QBT/config/qBittorrent.conf" ]; then
   install -d -m 750 -o qbittorrent -g qbittorrent "$QBT" "$QBT/config"
   # Without the version number, qBittorrent 4.6 takes this for an old file and
   # turns HostnameLookupEnabled off.
@@ -255,8 +285,10 @@ for keep in jarvis-config.json data logs; do [ ! -e "$APP/$keep" ] || cp -a "$AP
 install -d -m 700 -o jarvis -g jarvis "$NEW/data" "$NEW/logs"
 rm -rf "$OLD"; [ ! -d "$APP" ] || mv "$APP" "$OLD"
 mv "$NEW" "$APP"
-systemctl enable --quiet jarvis-warp jarvis-qbittorrent jarvis-media jarvis-smart.service jarvis-smart.timer
-systemctl restart jarvis-warp jarvis-qbittorrent jarvis-smart.service jarvis-smart.timer jarvis-media
+# shellcheck disable=SC2086 # a list of names
+systemctl enable --quiet $RUN jarvis-smart.timer
+# shellcheck disable=SC2086
+systemctl restart $RUN jarvis-smart.timer
 healthy() { for _ in $(seq 45); do curl -sf -o /dev/null http://127.0.0.1:8090/api/health && return 0; sleep 1; done; return 1; }
 if ! healthy; then
   if [ -d "$OLD" ]; then
@@ -268,8 +300,8 @@ fi
 rm -rf "$OLD" "$TOOLS/node.old"
 trap 'say "Stopped at line $LINENO. Jarvis is running; it is safe to run this again."' ERR
 
-TUNNEL=no
-for _ in $(seq 15); do
+TUNNEL=$STORAGE
+[ "$TUNNEL" = yes ] || for _ in $(seq 15); do
   if curl -s --max-time 8 --socks5-hostname 127.0.0.1:40000 https://www.cloudflare.com/cdn-cgi/trace | grep -q '^warp=on'; then TUNNEL=yes; break; fi
   sleep 2
 done

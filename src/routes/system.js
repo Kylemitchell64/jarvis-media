@@ -89,6 +89,8 @@ function systemRoutes({ config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier
       totalGB: (total / BYTES_PER_GB).toFixed(1),
       percentUsed: total > 0 ? ((used / total) * 100).toFixed(0) : '0',
       low: free / BYTES_PER_GB < lowDiskGB(),
+      // Read by the other computers, so they do not offer this one for downloads.
+      ...(config.takesDownloads ? {} : { downloads: false }),
     };
   }
 
@@ -113,10 +115,10 @@ function systemRoutes({ config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier
         if (!(await plex.hasToken())) return 'unconfigured';
         return plex.json('/identity').then(() => 'ok', () => 'down');
       })(),
-      qbt.call('/api/v2/app/version').then(
+      config.takesDownloads ? qbt.call('/api/v2/app/version').then(
         (version) => (typeof version === 'string' && /^v?\d/.test(version) ? 'ok' : 'down'),
         () => 'down'
-      ),
+      ) : 'unconfigured',
       jellyfin ? jellyfin.status() : Promise.resolve('unconfigured'),
     ]);
     return { tmdb: tmdbState, plex: plexState, qbt: qbtState, jellyfin: jellyfinState };

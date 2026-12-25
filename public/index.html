@@ -783,9 +783,9 @@
           </button>
 
           <!-- Which computer downloads it, when more than one runs Jarvis -->
-          <div class="seed-choice where-pick" v-if="can.download && computers.length" role="radiogroup" aria-label="Download to">
+          <div class="seed-choice where-pick" v-if="can.download && takers.length > 1" role="radiogroup" aria-label="Download to">
             <span class="seed-choice-label">Download to:</span>
-            <template v-for="c in computers" :key="c.id">
+            <template v-for="c in takers" :key="c.id">
               <button class="btn btn-sm" role="radio" :aria-checked="downloadTo === c.id ? 'true' : 'false'" :class="downloadTo === c.id ? 'btn-white' : 'btn-ghost'"
                 :disabled="!c.online" @click="downloadTo = c.id">{{ c.name }} · {{ !c.online ? 'off' : c.freeGB === null ? 'on' : Math.floor(c.freeGB) + ' GB free' }}</button>
             </template>
@@ -1103,7 +1103,7 @@
             <ul class="service-list device-list">
               <template v-for="c in computers" :key="c.id"><li>
                 <span class="svc-dot" :class="c.online ? 'ok' : ''"></span>
-                <span>{{ c.name }}<small>{{ c.id === 'this' ? 'This computer' : c.online ? 'On' : 'Off' }}{{ copyNote(c.id) }}</small></span>
+                <span>{{ c.name }}<small>{{ c.id === 'this' ? 'This computer' : c.online ? 'On' : 'Off' }}{{ c.downloads ? '' : ' · shares files only' }}{{ copyNote(c.id) }}</small></span>
                 <button v-if="c.id !== 'this'" class="btn btn-ghost btn-sm" @click="removeDevice(c)" :disabled="!!devices.busy">{{ devices.removing === c.id ? 'Remove ' + c.name + '?' : 'Remove' }}</button>
               </li></template>
               <template v-for="f in devices.found" :key="f.host"><li>

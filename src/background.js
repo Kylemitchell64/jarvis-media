@@ -25,11 +25,13 @@ function startBackgroundJobs({ config, services, crashFile, logger }) {
     return;
   }
   services.stack.start(); // starts the stack's programs that are down, every few minutes
-  services.audioProbe.start(); // audio checks a restart cut off
-  services.plexScanner.start(); // finished downloads appear in Plex without a manual scan
+  if (config.takesDownloads) {
+    services.audioProbe.start(); // audio checks a restart cut off
+    services.plexScanner.start(); // finished downloads appear in Plex without a manual scan
+    services.seedCleanup.start(); // and leave qBittorrent SEED_REMOVE_MINUTES later (files kept)
+    services.seeding.start(); // keep qBittorrent's share limit in line with stopSeedingWhenDone
+  }
   services.jellyfinMatcher.start(); // and Jellyfin names them as Plex does
-  services.seedCleanup.start(); // and leave qBittorrent SEED_REMOVE_MINUTES later (files kept)
-  services.seeding.start(); // keep qBittorrent's share limit in line with stopSeedingWhenDone
   services.diskWatch.start(); // records free space, for the forecast
   services.history.start(); // a week of load, memory and free space
   services.driveHealth.start(); // asks Windows about each drive

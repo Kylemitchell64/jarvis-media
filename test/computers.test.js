@@ -164,6 +164,45 @@ test('computers: receiving is only for a computer in the config, and the link ru
   assert.deepEqual(desktopQbt.changes, ['file']);
 });
 
+test('computers: one that only shares files is not offered downloads, on or off', async (t) => {
+  const link = { on: true, paths: /** @type {string[]} */ ([]) };
+  const store = await startApp({ lookup, env: { ...TAILNET, COMPUTER_NAME: 'Desktop', TAKES_DOWNLOADS: 'false', OTHER_COMPUTERS: others('Laptop') },
+    upstream: (call) => { if (call.url.port === '8080') link.paths.push('qBittorrent'); return undefined; } });
+  let time = Date.now();
+  const main = await startApp({
+    lookup, now: () => time, env: { ...TAILNET, COMPUTER_NAME: 'Laptop', OTHER_COMPUTERS: others('Desktop') },
+    upstream: async (call) => {
+      if (call.url.host !== 'desktop.example.ts.net') return fakeQbt().handler(call);
+      link.paths.push(call.url.pathname);
+      if (!link.on) throw new TypeError('fetch failed');
+      const answer = await store.api(call.url.pathname, { method: call.method, body: call.body || undefined, headers: via(LAPTOP_IP) });
+      return json(answer.data, answer.status);
+    },
+  });
+  t.after(async () => { await main.close(); await store.close(); });
+
+  const desktop = async () => (await main.api('/api/computers', { headers: OWNER })).data.computers[1];
+  const on = await desktop();
+  assert.equal(on.online, true);
+  assert.equal(on.downloads, false);
+  assert.deepEqual((await main.api('/api/computers/desktop/torrents', { headers: OWNER })).data, []);
+  assert.ok(!link.paths.includes('/api/qbt/torrents'));
+
+  link.on = false;
+  time += 60 * 1000;
+  const off = await desktop();
+  assert.equal(off.online, false);
+  assert.equal(off.downloads, false, 'remembered while it is off');
+
+  // Asked directly, it says why, and never looks for a qBittorrent.
+  assert.equal((await store.api('/api/health', { headers: OWNER })).data.services.qbt, 'unconfigured');
+  assert.deepEqual((await store.api('/api/qbt/torrents', { headers: OWNER })).data, []);
+  const add = await store.api('/api/library/add', { method: 'POST', body: { title: 'x', magnet: MAGNET }, headers: OWNER });
+  assert.equal(add.status, 409);
+  assert.match(add.data.error, /only shares its files/);
+  assert.ok(!link.paths.includes('qBittorrent'));
+});
+
 test('computers: the config is checked', () => {
   const bad = (/** @type {unknown} */ list) => parseOthers(JSON.stringify(list)).problems.length;
   assert.equal(bad([{ name: 'Desktop', url: 'https://desktop.example.ts.net/' }]), 0);

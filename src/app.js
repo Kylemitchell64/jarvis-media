@@ -44,7 +44,7 @@ const { createDriveHealth } = require('./driveHealth');
 const { importRoutes } = require('./routes/imports');
 const { createUpdate } = require('./update');
 const { updateRoutes } = require('./routes/update');
-const { createComputers } = require('./computers');
+const { createComputers, NO_DOWNLOADS } = require('./computers');
 const { createTailnet } = require('./tailnet');
 const { createShare } = require('./share');
 const { createDeviceMedia } = require('./deviceMedia');
@@ -368,6 +368,11 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     lowDiskGB: settings.lowDiskGB,
     audioProbe,
   });
+  // A computer that only shares files has no qBittorrent: say so, instead of an error about one.
+  if (!config.takesDownloads) {
+    api.get('/qbt/torrents', (_req, res) => { res.json([]); });
+    api.use(['/qbt', '/library', '/computers/receive'], (_req, _res, next) => next(new AppError(409, `This computer ${NO_DOWNLOADS}`)));
+  }
   api.use(downloads);
   api.use(computerRoutes({ computers, diskUsage: system.diskUsage }));
   api.use(shareRoutes({

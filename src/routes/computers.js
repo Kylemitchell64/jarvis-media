@@ -18,7 +18,7 @@ function hashOf(body) {
  *
  * @param {object} deps
  * @param {ReturnType<typeof import('../computers').createComputers>} deps.computers
- * @param {() => Promise<{ freeGB: string, low: boolean }>} deps.diskUsage
+ * @param {() => Promise<{ freeGB: string, low: boolean, downloads?: boolean }>} deps.diskUsage
  */
 function computerRoutes({ computers, diskUsage }) {
   const router = express.Router();
@@ -26,7 +26,7 @@ function computerRoutes({ computers, diskUsage }) {
   router.get('/computers', route(async (_req, res) => {
     if (!computers.enabled) return res.json({ computers: [] });
     const [disk, others] = await Promise.all([diskUsage().catch(() => null), computers.list()]);
-    res.json({ computers: [{ id: THIS, name: computers.name, online: true, freeGB: disk ? disk.freeGB : null, low: Boolean(disk?.low) }, ...others] });
+    res.json({ computers: [{ id: THIS, name: computers.name, online: true, freeGB: disk ? disk.freeGB : null, low: Boolean(disk?.low), downloads: disk?.downloads !== false }, ...others] });
   }));
 
   router.get('/computers/:id/torrents', route(async (req, res) => {
