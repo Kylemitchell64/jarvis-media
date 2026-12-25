@@ -12,6 +12,8 @@ const JELLYFIN_CACHE_ENTRIES = 500;
 
 const BYTES_PER_GB = 1024 ** 3;
 const HEALTH_TTL_MS = 15 * 1000;
+/** How long the status waits for TMDB when it asks after an outage. */
+const TMDB_TRIAL_MS = 2000;
 const TV_APK_NAME = 'jarvis-tv.apk';
 const TV_VERSION_FILE = 'jarvis-tv.version';
 
@@ -90,8 +92,23 @@ function systemRoutes({ config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier
     };
   }
 
+  /**
+   * After an outage every page is served from the cache, so nothing would call
+   * TMDB and it would be "down" until somebody opened a title that is not kept.
+   * Not waited for beyond a moment: its retries can take most of a minute.
+   */
+  async function tmdbStatus() {
+    if (!tmdb.configured) return 'unconfigured';
+    if (tmdbBreaker.state === 'half-open') {
+      const trial = tmdb.get('/configuration', {}, { refresh: true }).catch(() => undefined);
+      await Promise.race([trial, new Promise((resolve) => { setTimeout(resolve, TMDB_TRIAL_MS).unref(); })]);
+    }
+    return tmdbBreaker.state === 'closed' ? 'ok' : 'down';
+  }
+
   async function serviceStatus() {
-    const [plexState, qbtState, jellyfinState] = await Promise.all([
+    const [tmdbState, plexState, qbtState, jellyfinState] = await Promise.all([
+      tmdbStatus(),
       (async () => {
         if (!(await plex.hasToken())) return 'unconfigured';
         return plex.json('/identity').then(() => 'ok', () => 'down');
@@ -102,7 +119,6 @@ function systemRoutes({ config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier
       ),
       jellyfin ? jellyfin.status() : Promise.resolve('unconfigured'),
     ]);
-    const tmdbState = !tmdb.configured ? 'unconfigured' : tmdbBreaker.state === 'closed' ? 'ok' : 'down';
     return { tmdb: tmdbState, plex: plexState, qbt: qbtState, jellyfin: jellyfinState };
   }
 
