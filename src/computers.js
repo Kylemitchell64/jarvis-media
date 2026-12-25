@@ -1,7 +1,9 @@
 'use strict';
 
 const dns = require('node:dns/promises');
+const fs = require('node:fs');
 const { AppError } = require('./errors');
+const { replaceFile, setAside } = require('./replaceFile');
 
 /**
  * More than one Jarvis, one site. The site somebody has open can send a
@@ -76,13 +78,14 @@ function parseOthers(raw) {
  * @param {Computer[]} deps.others the list to start with
  * @param {(others: { name: string, url: string }[]) => boolean} [deps.save] keep the list; false when there is no config file
  * @param {{ status: () => Promise<{ self: string, computers: import('./tailnet').TailnetComputer[] }> }} [deps.tailnet]
+ * @param {string} [deps.shareOnlyFile] keeps which computers only share files, over a restart
  * @param {(url: string, options?: import('./http').RequestOptions) => Promise<Response>} deps.request
  * @param {(host: string) => Promise<string[]>} [deps.lookup] host name -> addresses
  * @param {() => number} [deps.now]
  * @param {import('./logger').Logger} [deps.logger]
  */
 function createComputers({
-  name, others: initial, save = () => false, tailnet, request, now = Date.now, logger,
+  name, others: initial, save = () => false, shareOnlyFile, tailnet, request, now = Date.now, logger,
   lookup = async (host) => (await dns.lookup(host, { all: true })).map((a) => a.address),
 }) {
   let others = [...initial];
@@ -90,6 +93,15 @@ function createComputers({
   const states = new Map();
   /** Addresses of computers that only share files. Remembered while they are off. @type {Set<string>} */
   const shareOnly = new Set();
+  if (shareOnlyFile) {
+    try {
+      const kept = JSON.parse(fs.readFileSync(shareOnlyFile, 'utf8'));
+      if (!Array.isArray(kept)) throw new Error('not a list');
+      for (const url of kept) shareOnly.add(String(url));
+    } catch (err) {
+      setAside(shareOnlyFile, err, now(), logger);
+    }
+  }
   /** @type {Map<string, { at: number, addresses: string[] }>} */
   const addresses = new Map();
 
@@ -131,12 +143,25 @@ function createComputers({
     throw new AppError(res.status >= 400 && res.status < 600 ? res.status : 502, `${computer.name}: ${said}`);
   }
 
+  /** @param {string} url @param {boolean} only it only shares its files */
+  function noteShareOnly(url, only) {
+    if (shareOnly.has(url) === only) return;
+    if (only) shareOnly.add(url);
+    else shareOnly.delete(url);
+    if (!shareOnlyFile) return;
+    try {
+      replaceFile(shareOnlyFile, JSON.stringify([...shareOnly].filter((known) => others.some((o) => o.url === known))));
+    } catch (/** @type {any} */ err) {
+      logger?.warn('could not keep which devices only share files', { error: String(err?.message || err) });
+    }
+  }
+
   /** @param {Computer} computer */
   async function state(computer) {
     const known = states.get(computer.id);
     if (known && now() - known.at < STATE_MS) return known;
     const disk = await call(computer, '/disk').catch(() => null);
-    if (disk) shareOnly[disk.downloads === false ? 'add' : 'delete'](computer.url);
+    if (disk) noteShareOnly(computer.url, disk.downloads === false);
     const fresh = { at: now(), online: Boolean(disk), disk };
     states.set(computer.id, fresh);
     return fresh;
