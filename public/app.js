@@ -2293,7 +2293,9 @@ createApp({
     const chosenComputer = computed(() => computers.value.find(c => c.id === downloadTo.value));
     // A chosen computer that has gone off stays chosen: adding waits, and never moves to another one unasked.
     const canAdd = computed(() => !computers.value.length || !!chosenComputer.value?.online);
-    const computersOff = computed(() => computers.value.filter(c => !c.online).map(c => c.name));
+    /** The ones a download can go to: a computer may only share its files. */
+    const takers = computed(() => computers.value.filter(c => c.downloads));
+    const computersOff = computed(() => takers.value.filter(c => !c.online).map(c => c.name));
     /** The address for a change to a download, on the computer that has it. */
     const torrentApi = (t, action) => (t.computer && t.computer !== 'this' ? `/api/computers/${t.computer}/${action}` : `/api/qbt/${action}`);
     async function loadComputers() {
@@ -2302,14 +2304,14 @@ createApp({
         if (!res.ok) return;
         computers.value = (await res.json()).computers;
         // A removed computer takes its downloads and the choice of it along.
-        const known = new Set(['this', ...computers.value.map(c => c.id)]);
+        const known = new Set(['this', ...takers.value.map(c => c.id)]);
         torrents.value = torrents.value.filter(t => !t.computer || known.has(t.computer));
         if (!known.has(downloadTo.value)) downloadTo.value = 'this';
       } catch { /* keep the last answer */ }
     }
     let othersInFlight = false;
     async function loadOtherTorrents() {
-      const others = computers.value.filter(c => c.id !== 'this');
+      const others = takers.value.filter(c => c.id !== 'this');
       if (othersInFlight || !others.length) return;
       othersInFlight = true;
       await Promise.all(others.map(async (c) => {
@@ -2559,7 +2561,7 @@ createApp({
       goBack, inMyList, toggleMyList, openInPlex, openHomeCard, openTrailer, detailJellyfin, openInJellyfin,
       librarySource, librarySourceName, jellyfinUp, chooseLibrary, libThumb,
       detailTorrents, torrentDone, torrentLabel, formatEta, resultInDownloads, viewInDownloads, highlightHash,
-      liveOn, watchLive, computers, downloadTo, computerName, canAdd, computersOff,
+      liveOn, watchLive, computers, takers, downloadTo, computerName, canAdd, computersOff,
       busy, torrentsState, openTorrent, askDeleteTorrent, refreshLibrary, removeTorrent, autoRemoveText, resultTorrent,
       rm, confirmRemove, togglePause, torrentPaused, seedsText, slowText,
       upcoming, airLabel, recommended, collection, nowPlaying, playingNote, settingsPanel, devices, findDevices, addDevice, removeDevice, openSettings, saveSettings, toggleStopSharing, activity, showActivity, libraryMatches, imports, pickImport, searchImport, importMovie, serverStatus, SERVICE_NAMES, loadServices, week, showWeek, copyNote, toggleWarningsOnly,

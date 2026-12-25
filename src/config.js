@@ -34,6 +34,7 @@ const MIN_PIN_LENGTH = 4;
  * @property {'*' | string[]} accessMembers Other Tailscale logins allowed in; '*' = anyone on the tailnet
  * @property {string} publicUrl The site's HTTPS address on the tailnet, e.g. https://jarvis.example.ts.net
  * @property {string} listenHost '127.0.0.1' in tailscale mode, '' (all interfaces) otherwise
+ * @property {boolean} takesDownloads false on a computer that only shares its files: no qBittorrent there
  * @property {string} mediaDrive Path whose free space is reported
  * @property {number} lowDiskGB
  * @property {boolean} stopSeedingWhenDone Stop sharing a download as soon as it finishes (else share until seedRemoveMinutes)
@@ -213,6 +214,7 @@ function loadConfig(env = process.env, options = {}) {
     lowDiskGB,
     seedRemoveMinutes,
     stopSeedingWhenDone: /^(1|true|yes)$/i.test(text('STOP_SEEDING_WHEN_DONE')),
+    takesDownloads: !/^(0|false|no)$/i.test(text('TAKES_DOWNLOADS')),
     mediaFolders,
     tvDownloadFolder: text('TV_DOWNLOAD_FOLDER'),
     allowedHosts,

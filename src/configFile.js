@@ -66,6 +66,7 @@ function readConfigFile(rootDir) {
     STOP_SEEDING_WHEN_DONE: typeof c.downloads?.stopSeedingWhenDone === 'boolean' ? String(c.downloads.stopSeedingWhenDone) : undefined,
     TV_DOWNLOAD_FOLDER: c.downloads?.tvFolder ? expand(c.downloads.tvFolder) : undefined,
     SEARCH_SOURCES_DIR: c.downloads?.searchSourcesFolder ? expand(c.downloads.searchSourcesFolder) : undefined,
+    TAKES_DOWNLOADS: typeof c.downloads?.enabled === 'boolean' ? String(c.downloads.enabled) : undefined,
     MEDIA_FOLDERS: c.media ? JSON.stringify({ movies: [c.media.movies ?? []].flat().map(expand), tv: [c.media.tv ?? []].flat().map(expand) }) : undefined,
     ALLOWED_HOSTS: Array.isArray(c.allowedHosts) ? c.allowedHosts.join(',') : str(c.allowedHosts),
     ACCESS_MODE: str(c.access?.mode),

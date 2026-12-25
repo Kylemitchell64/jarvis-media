@@ -66,6 +66,10 @@ curl -fsSO https://<a computer that runs Jarvis>.ts.net/api/setup/linux.sh
 sudo bash linux.sh https://<that computer>.ts.net
 ```
 
+**An old or weak computer**: add `--storage-only` to the second line. It then only shares the files put in `/srv/media`: no qBittorrent, no tunnel, and it is not offered as a place to download to. It needs a 64-bit PC, or a 64-bit or 32-bit (ARMv7) ARM board, with one of the systems above or a matching Ubuntu. In a config written by hand this is `"downloads": { "enabled": false }`.
+
+Android phones cannot join yet. The setup needs systemd and Tailscale's Serve, which an ordinary phone does not have.
+
 `setup-spare.sh` installs Node, qBittorrent behind its own WARP tunnel, and Jarvis, each with a systemd unit. Run it again to update: the settings, data and tunnel keys stay, and the old version goes back if the new one does not start. Before qBittorrent starts it checks that the computer enforces the network limit that keeps downloads in the tunnel; if it does not, qBittorrent stays off. It does not pair by itself: add the computer in Settings, Devices.
 
 Not tested yet: a computer that is really signed in to Tailscale, publishing its site with Serve, and pairing it afterwards.

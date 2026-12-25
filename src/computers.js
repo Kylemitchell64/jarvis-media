@@ -17,6 +17,8 @@ const { AppError } = require('./errors');
 
 /** @typedef {{ id: string, name: string, url: string }} Computer */
 
+const NO_DOWNLOADS = 'only shares its files and does not take downloads.';
+
 /** The computer that serves the page. */
 const THIS = 'this';
 const MAX_OTHERS = 10;
@@ -86,6 +88,8 @@ function createComputers({
   let others = [...initial];
   /** @type {Map<string, { at: number, online: boolean, disk: any }>} */
   const states = new Map();
+  /** Addresses of computers that only share files. Remembered while they are off. @type {Set<string>} */
+  const shareOnly = new Set();
   /** @type {Map<string, { at: number, addresses: string[] }>} */
   const addresses = new Map();
 
@@ -132,6 +136,7 @@ function createComputers({
     const known = states.get(computer.id);
     if (known && now() - known.at < STATE_MS) return known;
     const disk = await call(computer, '/disk').catch(() => null);
+    if (disk) shareOnly[disk.downloads === false ? 'add' : 'delete'](computer.url);
     const fresh = { at: now(), online: Boolean(disk), disk };
     states.set(computer.id, fresh);
     return fresh;
@@ -249,7 +254,7 @@ function createComputers({
     list() {
       return Promise.all(others.map(async (computer) => {
         const { online, disk } = await state(computer);
-        return { id: computer.id, name: computer.name, online, freeGB: online ? String(disk.freeGB) : null, low: Boolean(disk?.low) };
+        return { id: computer.id, name: computer.name, online, freeGB: online ? String(disk.freeGB) : null, low: Boolean(disk?.low), downloads: !shareOnly.has(computer.url) };
       }));
     },
 
@@ -257,6 +262,7 @@ function createComputers({
     async torrents(id) {
       const computer = find(id);
       if (!(await state(computer)).online) throw new AppError(504, `${computer.name} is off or not reachable.`);
+      if (shareOnly.has(computer.url)) return [];
       const list = await call(computer, '/qbt/torrents');
       if (!Array.isArray(list)) throw new AppError(502, `${computer.name} did not send its downloads.`);
       return list;
@@ -283,6 +289,7 @@ function createComputers({
     async assertOnline(id) {
       const computer = find(id);
       if (!(await state(computer)).online) throw new AppError(504, `${computer.name} is off or not reachable, so nothing was added.`);
+      if (shareOnly.has(computer.url)) throw new AppError(409, `${computer.name} ${NO_DOWNLOADS} Nothing was added.`);
     },
 
     /** @param {unknown} id @param {{ hash: string, paused: boolean }} body */
@@ -310,4 +317,4 @@ function createComputers({
   };
 }
 
-module.exports = { createComputers, parseOthers, THIS };
+module.exports = { createComputers, parseOthers, THIS, NO_DOWNLOADS };

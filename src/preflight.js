@@ -33,7 +33,8 @@ async function runPreflight({ config, services, print = console.log }) {
     );
   }
 
-  await services.qbt.call('/api/v2/app/version').then(
+  if (!config.takesDownloads) report('ok', 'Downloads', 'off: this computer only shares its files');
+  else await services.qbt.call('/api/v2/app/version').then(
     (version) => {
       if (typeof version === 'string' && /^v?\d/.test(version)) report('ok', 'qBittorrent', `${version} at ${config.qbtBaseUrl}`);
       else report('warn', 'qBittorrent', 'answered, but refused us. Tick "Bypass authentication for clients on localhost" in its Web UI options.');
