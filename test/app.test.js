@@ -233,6 +233,38 @@ test('a TMDB 404 is a 404, not an outage, and does not trip the breaker', async 
   assert.equal((await app.api('/api/health')).data.services.tmdb, 'ok');
 });
 
+test('after an outage the status finds out by itself that TMDB is back', async (t) => {
+  let time = Date.now();
+  let online = false;
+  let asked = 0;
+  const app = await startApp({
+    now: () => time,
+    upstream: (call) => {
+      if (!isTmdb(call)) return undefined;
+      asked++;
+      if (!online) throw new TypeError('fetch failed');
+      return json({ images: {} });
+    },
+  });
+  t.after(app.close);
+  const status = async () => (await app.api('/api/health')).data.services.tmdb;
+  for (let i = 1; i <= 5; i++) await app.api(`/api/details/movie/${i}`);
+  assert.equal(await status(), 'down');
+
+  const before = asked;
+  time += 16 * 1000;
+  assert.equal(await status(), 'down');
+  assert.equal(asked, before, 'not asked again during the pause');
+
+  time += 60 * 1000;
+  assert.equal(await status(), 'down', 'still off');
+  assert.ok(asked > before, 'asked once the pause is over');
+
+  online = true;
+  time += 60 * 1000;
+  assert.equal(await status(), 'ok', 'back, though nobody opened a title');
+});
+
 test('without a TMDB key the server still runs and says what is missing', async (t) => {
   const app = await startApp({ env: { TMDB_API_KEY: '' } });
   t.after(app.close);
