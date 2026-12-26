@@ -1006,7 +1006,8 @@ test('add: a TV season is saved in the TV library as <Show>\\Season NN, reusing 
       if (call.url.port === '32400' && call.url.pathname === '/library/sections') {
         return json({ MediaContainer: { Directory: [
           { key: '1', type: 'movie', Location: [{ path: 'C:\\Movies' }] },
-          { key: '2', type: 'show', Location: [{ path: tvRoot }] },
+          // Another computer's folder can come first; it is read-only, so nothing is saved there.
+          { key: '2', type: 'show', Location: [{ path: '/mnt/jarvis/other/tv' }, { path: tvRoot }] },
         ] } });
       }
       if (!isQbt(call)) return undefined;
@@ -1026,12 +1027,13 @@ test('add: a TV season is saved in the TV library as <Show>\\Season NN, reusing 
   await app.api('/api/library/search/1/processed');
   const res = await app.api('/api/library/add', {
     method: 'POST',
-    body: { url: `https://example.org/torrent/download/${HASH}`, title: 'The Office', mediaType: 'tv', releaseName: 'The.Office.US.S04.1080p.WEB' },
+    body: { url: `https://example.org/torrent/download/${HASH}`, title: 'The Office', mediaType: 'tv', releaseName: 'The.Office.US.S04.1080p.WEB', season: 4, wantEpisodes: [10] },
   });
   assert.equal(res.data.success, true);
   assert.equal(added[0].get('savepath'), path.join(tvRoot, 'The Office', 'Season 04'));
   assert.equal(added[0].get('contentLayout'), 'NoSubfolder');
   assert.equal(added[0].get('autoTMM'), 'false');
+  assert.equal(added[0].get('stopCondition'), 'MetadataReceived', 'held until the other episodes are off');
 });
 
 test('delete a download: PIN required, only a torrent qBittorrent has, files deleted too', async (t) => {

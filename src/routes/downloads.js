@@ -1079,18 +1079,19 @@ function downloadRoutes({
       });
     };
     // A season added for some missing episodes: don't download the ones already in the library.
+    const season = Number(input?.season);
+    const want = Array.isArray(input?.wantEpisodes) ? input.wantEpisodes.map(Number).filter((/** @type {number} */ n) => Number.isInteger(n) && n > 0 && n < 1000) : [];
+    const picked = input?.mediaType === 'tv' && Number.isInteger(season) && season >= 0 && want.length > 0;
     /** @param {string} hash @param {boolean} [listed] it was in qBittorrent already */
     const skipOwned = async (hash, listed = false) => {
-      const season = Number(input?.season);
-      const want = Array.isArray(input?.wantEpisodes) ? input.wantEpisodes.map(Number).filter((n) => Number.isInteger(n) && n > 0 && n < 1000) : [];
-      if (input?.mediaType !== 'tv' || !Number.isInteger(season) || season < 0 || !want.length) return;
+      if (!picked) return;
       const failed = (/** @type {any} */ err) => {
         if (err instanceof AppError) throw err;
         logger?.warn('could not choose the episodes of a pack', { hash, error: String(err?.message || err) });
         return false;
       };
       if (!listed) {
-        skips.add(hash, season, want).catch(failed);
+        skips.add(hash, season, want, true).catch(failed);
         return;
       }
       if (!await skips.include(hash, season, want, (bytes) => assertRoom(list, bytes)).catch(failed)) return;
@@ -1153,6 +1154,9 @@ function downloadRoutes({
         logger?.warn('no TV folder found (no TV library in Plex?), so this show is saved with the movies', { title });
       }
     }
+    // Nothing is downloaded until the episodes that were not picked are off. qBittorrent makes a
+    // full-size file for each one it starts on, and Plex shows that empty file as an episode.
+    if (picked) Object.assign(fields, torrentFile ? { stopped: 'true', paused: 'true' } : { stopCondition: 'MetadataReceived' });
     /** @type {string | FormData} */
     let body;
     if (torrentFile) {

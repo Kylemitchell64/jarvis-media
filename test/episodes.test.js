@@ -91,6 +91,36 @@ test('episode skips: only the missing episodes of that season are downloaded, ho
   assert.equal(fs.readFileSync(file, 'utf8'), '{}');
 });
 
+test('episode skips: a pack added stopped is started once the other episodes are off, also after a restart', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-skips-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'episode-skips.json');
+  const qbt = fakeQbt();
+  await createEpisodeSkips({ qbt, file }).add('h', 18, [3, 4], true);
+  assert.deepEqual(qbt.state.posts, [], 'not started before its file list is there');
+  qbt.state.files = PACK;
+  const afterRestart = createEpisodeSkips({ qbt, file });
+  await afterRestart.check();
+  await afterRestart.check();
+  assert.deepEqual(qbt.state.posts, ['filePrio hash=h&id=0|1|4&priority=0', 'start hashes=h']);
+});
+
+test('episode skips: a held pack that qBittorrent would not start is started in a later round', async () => {
+  const qbt = fakeQbt();
+  qbt.state.files = PACK;
+  let refuse = true;
+  const call = async (/** @type {string} */ endpoint, /** @type {any} */ options) => {
+    if (endpoint.endsWith('/start') && refuse) return 'Forbidden';
+    return qbt.call(endpoint, options);
+  };
+  const skips = createEpisodeSkips({ qbt: { ...qbt, call } });
+  await skips.add('h', 18, [3, 4], true);
+  assert.ok(!qbt.state.posts.some((/** @type {string} */ p) => p.startsWith('start')), 'refused');
+  refuse = false;
+  await skips.check();
+  assert.equal(qbt.state.posts.at(-1), 'start hashes=h');
+});
+
 test('episode skips: a torrent that was removed is forgotten', async () => {
   const qbt = fakeQbt();
   let clock = 0;

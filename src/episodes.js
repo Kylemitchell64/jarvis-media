@@ -132,7 +132,7 @@ function releaseScope(name, seasonCount = 0) {
  * @param {() => number} [deps.now]
  */
 function createEpisodeSkips({ qbt, file, logger, now = Date.now }) {
-  /** Torrent hash -> the episodes to keep, by season. @type {Map<string, { at: number, want: Record<string, number[]> }>} */
+  /** Torrent hash -> the episodes to keep, by season. `held`: added stopped, to be started once the rest is off. @type {Map<string, { at: number, want: Record<string, number[]>, held?: boolean }>} */
   const jobs = new Map();
   /** @type {Promise<void> | null} */
   let running = null;
@@ -192,6 +192,13 @@ function createEpisodeSkips({ qbt, file, logger, now = Date.now }) {
     if (typeof answer === 'string' && /forbidden|conflict|not found|fail/i.test(answer)) throw new Error(`qBittorrent did not take it: ${answer.slice(0, 100)}`);
   }
 
+  /** Older versions call it resume. @param {string} hash */
+  async function start(hash) {
+    let answer = await post('/api/v2/torrents/start', `hashes=${hash}`);
+    if (answer === 'Not Found') answer = await post('/api/v2/torrents/resume', `hashes=${hash}`);
+    if (typeof answer === 'string' && /forbidden|not found|fail/i.test(answer)) throw new Error(`qBittorrent did not start it: ${answer.slice(0, 100)}`);
+  }
+
   async function round() {
     for (const [hash, job] of jobs) {
       const files = await qbt.call(`/api/v2/torrents/files?hash=${hash}`).catch(() => null);
@@ -205,6 +212,7 @@ function createEpisodeSkips({ qbt, file, logger, now = Date.now }) {
       try {
         await setPriority(hash, known.filter((f) => f.wanted && f.off).map((f) => f.id), 1);
         if (skip.length < files.length) await setPriority(hash, skip.filter((f) => !f.off).map((f) => f.id), 0);
+        if (job.held && JSON.stringify(job.want) === wanted) await start(hash);
       } catch {
         continue; // qBittorrent is away or not ready: the next round does it
       }
@@ -221,9 +229,9 @@ function createEpisodeSkips({ qbt, file, logger, now = Date.now }) {
 
   return {
     check,
-    /** @param {string} hash @param {number} season @param {number[]} want episodes to keep */
-    add(hash, season, want) {
-      jobs.set(hash, { at: now(), want: { [season]: want } });
+    /** @param {string} hash @param {number} season @param {number[]} want episodes to keep @param {boolean} [held] it was added stopped: start it after */
+    add(hash, season, want, held = false) {
+      jobs.set(hash, { at: now(), want: { [season]: want }, ...(held ? { held } : {}) });
       save();
       return check();
     },
@@ -246,8 +254,7 @@ function createEpisodeSkips({ qbt, file, logger, now = Date.now }) {
       if (!back.length) return false;
       await assertRoom?.(back.reduce((sum, f) => sum + f.size, 0));
       await setPriority(hash, back.map((f) => f.id), 1);
-      // One that was finished without them has stopped. Older versions call it resume.
-      if (await post('/api/v2/torrents/start', `hashes=${hash}`) === 'Not Found') await post('/api/v2/torrents/resume', `hashes=${hash}`);
+      await start(hash); // one that was finished without them has stopped
       logger?.info('downloading more episodes of a pack', { hash, files: back.length });
       return true;
     },

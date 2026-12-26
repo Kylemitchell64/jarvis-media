@@ -144,4 +144,4 @@ function createShare({ sections, now = Date.now }) {
   };
 }
 
-module.exports = { createShare };
+module.exports = { createShare, MOUNTS };

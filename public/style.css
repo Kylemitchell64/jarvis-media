@@ -342,7 +342,7 @@ html:not(.tv) .row-lazy { content-visibility: auto; contain-intrinsic-size: auto
 
 /* min(): on a phone narrower than 320px + margins, one column fills the width.
    min-width: 0 stops a long file name from stretching the card past the screen. */
-.dl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 12px; }
+.dl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 12px; align-items: start; }
 .dl-card { background: var(--bg-card); border-radius: 6px; padding: 14px; min-width: 0; cursor: pointer; }
 .dl-card-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 .dl-card-full { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; margin-top: 10px; }
@@ -359,7 +359,7 @@ html:not(.tv) .row-lazy { content-visibility: auto; contain-intrinsic-size: auto
 .done .dl-bar-fill { background: var(--green); }
 .dl-card { transition: box-shadow 0.3s; }
 .dl-card.highlight { box-shadow: 0 0 0 2px var(--accent); }
-.dl-state { color: var(--text-dim); }
+.dl-state { color: var(--text-dim); flex-basis: 100%; }
 .done .dl-state { color: var(--green); }
 
 /* Download progress on a title's page */
@@ -597,8 +597,10 @@ html.tv .header {
   background: var(--bg); border-bottom: 1px solid var(--border);
 }
 html.tv .header.scrolled { background: var(--bg); backdrop-filter: none; }
-html.tv .nav-links { display: flex; gap: 6px; }
-html.tv .nav-link { font-size: 16px; padding: 6px 12px; border-radius: 6px; }
+html.tv .nav-links { display: flex; gap: 2px; margin-left: 4px; }
+html.tv .nav-link { font-size: 16px; padding: 6px 8px; border-radius: 6px; }
+html.tv .nav-link, html.tv .status-text { white-space: nowrap; }
+html.tv .search-box.open ~ :not(.search-toggle) { display: none; }
 html.tv .nav-link:focus-visible { outline: none; background: var(--focus); color: var(--on-focus); }
 
 html.tv .hero {
