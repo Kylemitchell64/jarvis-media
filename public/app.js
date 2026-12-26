@@ -581,7 +581,7 @@ createApp({
       const total = Number(t.num_complete) || 0;
       const peers = Number(t.num_leechs) || 0;
       if (!connected) return total ? `No seeds connected yet (${total} exist)` : 'No seeds found';
-      return `${connected} seeds${total > connected ? ` (of ${total})` : ''} · ${peers} peers`;
+      return `${connected} seed${connected === 1 ? '' : 's'}${total > connected ? ` (of ${total})` : ''} · ${peers} peer${peers === 1 ? '' : 's'}`;
     }
     // A site's seed count says how many seeds exist, not how many this PC can
     // reach (behind a VPN without port forwarding, only some). Once a download

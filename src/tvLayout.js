@@ -38,7 +38,7 @@ const safeFolderName = (name) => String(name)
  * @returns {number | null}
  */
 function seasonOf(releaseName) {
-  const name = String(releaseName || '');
+  const name = String(releaseName || '').replace(/_/g, ' '); // "_" is a letter to \b
   if (manySeasons(name)) return null;
   const m = /\bS(\d{1,2})(?:E\d{1,3}|\b|[^a-z0-9])/i.exec(name) || /\bSeason[ ._-]?(\d{1,2})\b/i.exec(name);
   return m ? Number(m[1]) : null;

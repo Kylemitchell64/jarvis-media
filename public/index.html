@@ -61,7 +61,7 @@
         </button>
         <div class="status-pill" v-if="can.download">
           <span class="dot" :class="qbt.connected ? 'on' : 'off'"></span>
-          <span class="status-text">{{ qbt.connected ? 'qBt ' + qbt.version : 'Offline' }}</span>
+          <span class="status-text">{{ qbt.connected ? isTvApp ? 'qBt' : 'qBt ' + qbt.version : 'Offline' }}</span>
         </div>
         <div class="status-pill" v-if="can.download && vpn.state !== 'unconfigured'" :title="vpn.state === 'on' ? 'Torrents and searches go through Cloudflare WARP' : 'WARP tunnel is down: downloads and searches are paused until it is back'">
           <span class="dot" :class="vpn.state === 'on' ? 'on' : vpn.state === 'off' ? 'off' : ''"></span>

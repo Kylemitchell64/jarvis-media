@@ -46,7 +46,7 @@ const { createUpdate } = require('./update');
 const { updateRoutes } = require('./routes/update');
 const { createComputers, NO_DOWNLOADS } = require('./computers');
 const { createTailnet } = require('./tailnet');
-const { createShare } = require('./share');
+const { createShare, MOUNTS } = require('./share');
 const { createDeviceMedia } = require('./deviceMedia');
 const { createDeviceFiles } = require('./deviceFiles');
 const { shareRoutes } = require('./routes/share');
@@ -348,6 +348,18 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   });
   /** @type {import('./tvLayout').ShowFiles[]} */
   let knownShows = [];
+  /**
+   * The first folder of a Plex library that is on this computer. Another computer's folder is
+   * mounted read-only and can come first: a download saved there never leaves the incomplete folder.
+   * @param {'movie' | 'show'} type
+   * @returns {Promise<string | null>}
+   */
+  const ownPlexFolder = async (type) => {
+    const sections = (await plex.json('/library/sections')).Directory || [];
+    return sections.filter((/** @type {any} */ s) => s.type === type)
+      .flatMap((/** @type {any} */ s) => (s.Location || []).map((/** @type {any} */ l) => String(l.path)))
+      .find((/** @type {string} */ p) => !MOUNTS.test(`${p}/`)) || null;
+  };
   const downloads = downloadRoutes({
     qbt, torrents, notifier, now, logger, pinGuard, sleep, recycleBin, trial: config.trial, computers,
     jackett: requestFor('Jackett'),
@@ -365,13 +377,11 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
       }
       return knownShows;
     },
-    // downloads.tvFolder in the config, the media folders there, or else the Plex TV library's first folder.
+    // downloads.tvFolder in the config, the media folders there, or else the Plex TV library's first folder on this computer.
     tvFolder: async () => {
       if (config.tvDownloadFolder) return config.tvDownloadFolder;
       if (config.mediaFolders.length) return config.mediaFolders.find((m) => m.type === 'show')?.paths[0] || null;
-      const sections = (await plex.json('/library/sections')).Directory || [];
-      const show = sections.find((/** @type {any} */ s) => s.type === 'show' && s.Location?.length);
-      return show ? String(show.Location[0].path) : null;
+      return ownPlexFolder('show');
     },
     seenFile: path.join(config.dataDir, 'seen-links.json'),
     foldersFile: path.join(config.dataDir, 'show-folders.json'),
@@ -401,9 +411,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   const importFolder = createImportFolder({
     moviesFolder: async () => {
       if (config.mediaFolders.length) return config.mediaFolders.find((m) => m.type === 'movie')?.paths[0] || null;
-      const sections = (await plex.json('/library/sections')).Directory || [];
-      const movies = sections.find((/** @type {any} */ s) => s.type === 'movie' && s.Location?.length);
-      return movies ? String(movies.Location[0].path) : null;
+      return ownPlexFolder('movie');
     },
     scan: (folder, reason) => plexScanner.scanFolder(folder, reason),
     logger,

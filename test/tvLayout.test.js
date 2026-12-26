@@ -10,6 +10,8 @@ test('seasonOf: one season or episode gives its number, several seasons give nul
   assert.equal(seasonOf('VisionQuest (2026) S01 (1080p DSNP WEB-DL x265 10bit EAC3 Atmos 5.1 Silence)'), 1);
   assert.equal(seasonOf('South.Park.S05E03.1080p.WEB'), 5);
   assert.equal(seasonOf('The Office Season 4 1080p'), 4);
+  assert.equal(seasonOf('Some_Show_S04_1080p'), 4);
+  assert.equal(seasonOf('Some_Show_S01-S05_1080p'), null);
   assert.equal(seasonOf('The.Office.S01.Complete.1080p'), 1);
   assert.equal(seasonOf('Workaholics S01-S07 1080p'), null);
   assert.equal(seasonOf('Workaholics S01-07 1080p'), null);
