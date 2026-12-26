@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { startApp, json, text } = require('./helpers');
+const { createDeviceFiles } = require('../src/deviceFiles');
 
 const IPS = { main: '100.64.0.1', spare: '100.64.0.2', other: '100.64.0.3' };
 const TAILNET = { ACCESS_MODE: 'tailscale', ACCESS_OWNERS: 'owner@example.com', ACCESS_MEMBERS: '*' };
@@ -135,6 +136,49 @@ test('delete: a contributor takes it from its main server only, and only files i
   assert.equal(there('outside.mkv'), true);
   assert.equal(there('Movies/Alien (1979)/notes.txt'), true);
   assert.equal((await ask(IPS.main, 'x')).status, 400);
+});
+
+test('deleted files: Plex drops the entry once the mount shows it, and a new file at the same place counts again', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-gone-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const M = '/mnt/jarvis/spare/movies';
+  const film = { file: `${M}/Heat.mkv`, key: '10' };
+  const other = { file: `${M}/Alien.mkv`, key: '11' };
+  const disk = new Set([M, film.file, other.file]);
+  /** @type {string[]} */
+  const deletes = [];
+  /** @type {Record<string, any[]>} */
+  const plexHas = { 10: [{ id: 1, Part: [{ file: film.file }] }, { id: 2, Part: [{ file: '/srv/Heat.mkv' }] }], 11: [{ id: 3, Part: [{ file: other.file }] }] };
+  let clock = 0;
+  const make = () => createDeviceFiles({
+    dataFile: path.join(dir, 'deleted.json'), now: () => clock, exists: async (f) => disk.has(f),
+    computers: /** @type {any} */ ({ enabled: true, assertOn: async () => undefined, deleteFiles: async () => undefined }),
+    plex: /** @type {any} */ ({
+      raw: async (/** @type {string} */ p) => { const Media = plexHas[p.split('/').pop() || '']; return Media ? json({ MediaContainer: { Metadata: [{ Media }] } }) : json({}, 404); },
+      deleteItem: async (/** @type {string} */ k) => { deletes.push(k); return text(''); },
+    }),
+  });
+  await make().remove([film, other], 'Two films');
+  const after = make(); // a restart
+  assert.equal(after.isGone(film.file), true);
+  await after.tidy();
+  assert.deepEqual(deletes, [], 'the mount still lists them');
+
+  disk.delete(film.file);
+  disk.delete(M);
+  await after.tidy();
+  assert.deepEqual(deletes, [], 'the mount is away');
+  disk.add(M);
+  await after.tidy();
+  await after.tidy();
+  assert.deepEqual(deletes, ['10/media/1'], 'only the version that was deleted, once');
+  assert.equal(after.isGone(film.file), true, 'hidden while Plex still lists it');
+  plexHas[10].shift();
+  clock = 61 * 60 * 1000;
+  await after.tidy();
+  assert.equal(after.isGone(film.file), false);
+  assert.equal(after.isGone(other.file), false, 'it was there all along: a new file');
+  assert.deepEqual(deletes, ['10/media/1']);
 });
 
 test('delete: a computer without a main server refuses', async (t) => {

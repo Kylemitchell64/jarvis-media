@@ -355,7 +355,8 @@ function plexRoutes({ plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileE
     // Read again rather than taken from the library, which leaves out what is on a computer that is off.
     const leaves = deviceFiles?.enabled
       ? (await plex.json(`/library/metadata/${key}${item.type === 'show' || item.type === 'season' ? '/allLeaves' : ''}`)).Metadata || [] : [];
-    const elsewhere = leaves.flatMap(filesOf).filter((/** @type {string} */ f) => deviceFiles?.isOnDevice(f) && !deviceFiles.isGone(f));
+    const elsewhere = leaves.flatMap((/** @type {any} */ l) => filesOf(l).map((file) => ({ file, key: String(l.ratingKey) })))
+      .filter((/** @type {{ file: string }} */ { file }) => deviceFiles?.isOnDevice(file) && !deviceFiles.isGone(file));
     if (deviceFiles && leaves.some((/** @type {any} */ l) => filesOf(l).some(deviceFiles.isOnDevice))) {
       try {
         if (elsewhere.length) await deviceFiles.remove(elsewhere, item.title);

@@ -52,7 +52,7 @@ Delete a title in Jarvis on the main server, with the PIN, wherever it is stored
 - The mounts stay read-only, so Plex's own app cannot delete these files. Jarvis asks the contributor's Jarvis (`POST /api/computers/delete-files`), which deletes the files, their subtitles and the folders left empty.
 - The contributor accepts this only from the machine named in its `computers.mainServer`, proved by its tailnet address, never from a browser, and only for video and subtitle files in its own library folders. It needs no PIN of its own: the main server has checked it.
 - Every computer involved has to be on. If one is off, nothing is deleted anywhere.
-- The title leaves Jarvis's library at once. Plex and Jellyfin follow when the mount has been read again, in about five minutes.
+- The title leaves Jarvis's library at once. Plex and Jellyfin follow when the mount has been read again, in about five minutes. The main server's Plex keeps entries whose files are missing, so Jarvis writes down what it deleted (`data/deleted-files.json`) and asks Plex to drop exactly those.
 
 ## Sharing media
 

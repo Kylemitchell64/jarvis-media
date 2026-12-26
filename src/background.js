@@ -35,6 +35,7 @@ function startBackgroundJobs({ config, services, crashFile, logger }) {
   if (!config.mainServer) {
     services.jellyfinMatcher.start(); // Jellyfin names titles as Plex does
     services.plexEvents.start(); // Plex says when its library or Continue Watching changes
+    services.deviceFiles.start(); // what was deleted on another computer leaves Plex too
     services.deviceMedia.start(); // titles of a computer that is off leave the libraries, and come back with it
     services.liveTv.start(); // stops converting for screens that went away
     services.warmup.start(); // home rows and their posters are ready before anyone opens the page

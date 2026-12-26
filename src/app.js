@@ -214,7 +214,11 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
       cfg.computers = { ...cfg.computers, others };
     }, logger),
   });
-  const deviceFiles = createDeviceFiles({ computers, now });
+  const deviceFiles = createDeviceFiles({
+    computers, plex, now, logger, exists: fileExists,
+    dataFile: path.join(config.dataDir, 'deleted-files.json'),
+    onChange: () => plexApi.invalidate(),
+  });
   // Their media in this computer's libraries. The callbacks only run later.
   const deviceMedia = createDeviceMedia({
     computers, plex, jellyfin, now, logger,
@@ -555,7 +559,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   const ffmpeg = findFfmpeg();
   const ads = createAds({ dir: path.join(config.dataDir, 'ads'), ffprobe: ffmpeg && ffmpeg.replace(/ffmpeg(?=(\.exe)?$)/, 'ffprobe'), now });
   const breaks = createAdBreakScanner({ ffmpeg, storeFile: path.join(config.dataDir, 'ad-breaks.json'), now, logger });
-  const liveTv = createLiveTv({ plex, isHidden: deviceMedia.hidden, ads, breaks, now });
+  const liveTv = createLiveTv({ plex, isHidden, ads, breaks, now });
   api.use(liveTvRoutes({ liveTv, ads, now }));
   api.use(system.router);
   api.get('/stack', async (_req, res, next) => {
@@ -581,7 +585,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     notifier, logger, now,
     file: path.join(config.dataDir, 'alerts.json'),
   });
-  return { app, services: { tmdb, qbt, plex, notifier, access, audit, diskWatch, driveHealth, audioProbe, alerts, history, keptCopies, warmup, plexEvents, pinGuard, stack, plexScanner, deviceMedia, liveTv, jellyfinMatcher, seedCleanup, seeding, sourceHealth, update, diskUsage: system.diskUsage, flushDownloads: downloads.flush } };
+  return { app, services: { tmdb, qbt, plex, notifier, access, audit, diskWatch, driveHealth, audioProbe, alerts, history, keptCopies, warmup, plexEvents, pinGuard, stack, plexScanner, deviceMedia, deviceFiles, liveTv, jellyfinMatcher, seedCleanup, seeding, sourceHealth, update, diskUsage: system.diskUsage, flushDownloads: downloads.flush } };
 }
 
 module.exports = { createApp };
