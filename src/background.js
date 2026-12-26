@@ -31,17 +31,21 @@ function startBackgroundJobs({ config, services, crashFile, logger }) {
     services.seedCleanup.start(); // and leave qBittorrent SEED_REMOVE_MINUTES later (files kept)
     services.seeding.start(); // keep qBittorrent's share limit in line with stopSeedingWhenDone
   }
-  services.jellyfinMatcher.start(); // and Jellyfin names them as Plex does
+  // What follows needs this computer's own Plex, which a contributor does not have.
+  if (!config.mainServer) {
+    services.jellyfinMatcher.start(); // Jellyfin names titles as Plex does
+    services.plexEvents.start(); // Plex says when its library or Continue Watching changes
+    services.deviceFiles.start(); // what was deleted on another computer leaves Plex too
+    services.deviceMedia.start(); // titles of a computer that is off leave the libraries, and come back with it
+    services.liveTv.start(); // stops converting for screens that went away
+    services.warmup.start(); // home rows and their posters are ready before anyone opens the page
+  }
   services.diskWatch.start(); // records free space, for the forecast
   services.history.start(); // a week of load, memory and free space
   services.driveHealth.start(); // asks Windows about each drive
   services.keptCopies.start(); // a daily copy of the other computers' data
   services.alerts.start(); // tells the owner what is wrong, and when it is fixed
   reportCrashes(crashFile, services.notifier).catch((e) => logger.warn('could not report the last crash', { error: describe(e) }));
-  services.plexEvents.start(); // Plex says when its library or Continue Watching changes
-  services.deviceMedia.start(); // titles of a computer that is off leave the libraries, and come back with it
-  services.liveTv.start(); // stops converting for screens that went away
-  services.warmup.start(); // home rows and their posters are ready before anyone opens the page
   services.sourceHealth.start(); // daily: update official plugins, test every source, switch dead ones off
   services.update.scheduleChecks(); // every few hours: is a newer green commit on main? (the owner's Update button)
 }

@@ -313,4 +313,4 @@ function progressOf(item) {
   return Math.max(0, Math.min(1, item.viewOffset / item.duration));
 }
 
-module.exports = { buildLibrary, buildOwned, airedEpisodeCount, toHomeCards, tmdbIdOf, deleteTitle };
+module.exports = { buildLibrary, buildOwned, airedEpisodeCount, toHomeCards, tmdbIdOf, deleteTitle, filesOf };

@@ -7,10 +7,12 @@ const { AppError } = require('./errors');
 /**
  * This computer's library folders, read-only, for the owner's other computers
  * (docs/DEVICES.md). Which folders exist comes from Plex, never from a request,
- * and only video and subtitle files in them can be seen.
+ * and only video and subtitle files in them can be seen. The main server may also
+ * have such files deleted (computers.js checks who asks).
  */
 
 const SHARED_FILE = /\.(mkv|mp4|m4v|avi|mov|wmv|mpg|mpeg|ts|m2ts|webm|srt|ass|ssa|sub|idx|vtt)$/i;
+const SUBTITLE = /\.(srt|ass|ssa|sub|idx|vtt)$/i;
 const FOLDERS_MS = 60 * 1000;
 /** Where other computers' folders are mounted. Sharing them again would go round in circles. */
 const MOUNTS = /^\/(mnt|media)\/jarvis\//;
@@ -107,6 +109,37 @@ function createShare({ sections, now = Date.now }) {
       const { root, inside, stat } = await locate(parts);
       if (stat.isDirectory()) throw notShared();
       return { root, inside };
+    },
+
+    /**
+     * Delete files, their subtitles, and the folders that are empty after that.
+     * All are looked up first, so one wrong path means nothing is deleted.
+     * @param {string[][]} list @returns {Promise<number>} how many were there
+     */
+    async remove(list) {
+      const found = [];
+      for (const parts of list) {
+        if (parts.length < 2 || !parts.slice(1).every(safeName) || !SHARED_FILE.test(parts[parts.length - 1])) throw new AppError(400, 'That is not a file in a library here');
+        const at = await locate(parts).catch((err) => {
+          if (err.status === 404 && known?.folders.has(parts[0])) return null; // deleted already
+          throw err;
+        });
+        if (at?.stat.isDirectory()) throw new AppError(400, 'That is not a file in a library here');
+        if (at) found.push(at);
+      }
+      for (const { root, full } of found) {
+        const dir = path.dirname(full);
+        const stem = `${path.parse(full).name}.`;
+        try {
+          await fs.rm(full, { force: true });
+          for (const name of await fs.readdir(dir)) if (name.startsWith(stem) && SUBTITLE.test(name)) await fs.rm(path.join(dir, name), { force: true });
+        } catch {
+          throw new AppError(409, `"${path.basename(full)}" could not be deleted. It may be open in a player or still downloading.`);
+        }
+        // rmdir refuses a folder that still holds something.
+        for (let up = dir; up !== root && up.startsWith(root); up = path.dirname(up)) if (!(await fs.rmdir(up).then(() => true, () => false))) break;
+      }
+      return found.length;
     },
   };
 }

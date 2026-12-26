@@ -5,6 +5,8 @@ const { route } = require('../security');
 const { AppError } = require('../errors');
 const { THIS } = require('../computers');
 
+const MAX_FILES = 200;
+
 /** @param {any} body */
 function hashOf(body) {
   const hash = String(body?.hash ?? '').toLowerCase();
@@ -18,9 +20,11 @@ function hashOf(body) {
  *
  * @param {object} deps
  * @param {ReturnType<typeof import('../computers').createComputers>} deps.computers
+ * @param {ReturnType<typeof import('../share').createShare>} deps.share
+ * @param {import('../logger').Logger} [deps.logger]
  * @param {() => Promise<{ freeGB: string, low: boolean, downloads?: boolean }>} deps.diskUsage
  */
-function computerRoutes({ computers, diskUsage }) {
+function computerRoutes({ computers, share, diskUsage, logger }) {
   const router = express.Router();
 
   router.get('/computers', route(async (_req, res) => {
@@ -47,7 +51,7 @@ function computerRoutes({ computers, diskUsage }) {
 
   // Adding and removing devices, from Settings (owner).
   router.get('/computers/found', route(async (_req, res) => {
-    res.json({ found: await computers.candidates() });
+    res.json(await computers.candidates());
   }));
   router.post('/computers/add', route(async (req, res) => {
     res.json(await computers.add(req.body?.host));
@@ -61,6 +65,16 @@ function computerRoutes({ computers, diskUsage }) {
   }));
   router.post('/computers/unpair', route(async (req, res) => {
     res.json(await computers.unpairFrom(req, res.locals.user));
+  }));
+
+  // On a contributor: its main server deletes a title. The owner gave the PIN there.
+  router.post('/computers/delete-files', route(async (req, res) => {
+    if (!(await computers.isFromMainServer(req, res.locals.user))) throw new AppError(403, 'Only the main server set on this computer can delete its files.');
+    const files = req.body?.files;
+    if (!Array.isArray(files) || !files.length || files.length > MAX_FILES || !files.every((f) => typeof f === 'string')) throw new AppError(400, 'Missing files');
+    const deleted = await share.remove(files.map((f) => f.split('/')));
+    logger?.info('deleted files for the main server', { title: String(req.body?.title ?? '').slice(0, 200), files: deleted });
+    res.json({ success: true, deleted });
   }));
 
   return router;

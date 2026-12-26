@@ -76,6 +76,7 @@ function parseOthers(raw) {
  * @param {object} deps
  * @param {string} deps.name what this computer is called on the page
  * @param {Computer[]} deps.others the list to start with
+ * @param {string} [deps.mainServer] on a contributor, the address of the server that may delete its files
  * @param {(others: { name: string, url: string }[]) => boolean} [deps.save] keep the list; false when there is no config file
  * @param {{ status: () => Promise<{ self: string, computers: import('./tailnet').TailnetComputer[] }> }} [deps.tailnet]
  * @param {string} [deps.shareOnlyFile] keeps which computers only share files, over a restart
@@ -85,7 +86,7 @@ function parseOthers(raw) {
  * @param {import('./logger').Logger} [deps.logger]
  */
 function createComputers({
-  name, others: initial, save = () => false, shareOnlyFile, tailnet, request, now = Date.now, logger,
+  name, others: initial, mainServer = '', save = () => false, shareOnlyFile, tailnet, request, now = Date.now, logger,
   lookup = async (host) => (await dns.lookup(host, { all: true })).map((a) => a.address),
 }) {
   let others = [...initial];
@@ -215,9 +216,9 @@ function createComputers({
     /** @param {string} id */
     has: (id) => others.some((o) => o.id === id),
 
-    /** Computers that could be added: the owner's, switched on, and answering as Jarvis. */
+    /** Computers that could be added: the owner's, switched on, and answering as Jarvis. `self` is this one, for the setup command. */
     async candidates() {
-      const { computers } = await onTailnet();
+      const { self, computers } = await onTailnet();
       const known = new Set(others.map((o) => new URL(o.url).hostname));
       const found = await Promise.all(computers
         .filter((c) => c.online && SERVER_SYSTEMS.has(c.os.toLowerCase()) && !known.has(c.host))
@@ -226,7 +227,7 @@ function createComputers({
             .then((res) => res.json()).catch(() => null);
           return { host: c.host, name: c.name, jarvis: typeof health?.version === 'string' && typeof health?.features === 'object' };
         }));
-      return found;
+      return { self, found };
     },
 
     /** Join a computer on the tailnet: it saves this one, then this one saves it. @param {unknown} host */
@@ -309,6 +310,23 @@ function createComputers({
       if (!res.ok || !res.body) throw new AppError(502, `${computer.name} did not send its data.`);
       return res.body;
     },
+
+    /** @param {string} id */
+    async assertOn(id) {
+      const computer = find(id);
+      states.delete(id); // not what it was half a minute ago
+      if (!(await state(computer)).online) throw new AppError(504, `${computer.name} is off or not reachable, so nothing was deleted. Turn it on and try again.`);
+    },
+    /** Files of its library. The PIN was checked here. @param {string} id @param {{ title: string, files: string[] }} body */
+    async deleteFiles(id, body) {
+      const computer = find(id);
+      return call(computer, '/computers/delete-files', { body, timeoutMs: CHANGE_TIMEOUT_MS }).catch((/** @type {any} */ err) => {
+        if (err.status === 404 && /: Not found$/i.test(err.message)) throw new AppError(409, `${computer.name} runs an older Jarvis. Update it, then delete again.`);
+        throw err;
+      });
+    },
+    /** Did the main server itself ask? @param {import('express').Request} req @param {import('./access').User} user */
+    isFromMainServer: async (req, user) => Boolean(mainServer) && isCaller(req, user, new URL(mainServer).hostname),
 
     /** Refuse before any work starts: nothing goes to another computer instead. @param {unknown} id */
     async assertOnline(id) {

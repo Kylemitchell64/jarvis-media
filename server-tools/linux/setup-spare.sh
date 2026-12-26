@@ -165,9 +165,9 @@ NEW=/var/lib/jarvis/app.new; OLD=/var/lib/jarvis/app.old
 rm -rf "$OLD" "$NEW"; mv "$WORK/app" "$NEW"
 install -d -m 700 /var/lib/jarvis/config-backup
 if [ ! -f "$APP/jarvis-config.json" ]; then
-  python3 -I - "$NEW/jarvis-config.json" "$HOST" "$LOGIN" "$STORAGE" <<'P'
+  python3 -I - "$NEW/jarvis-config.json" "$HOST" "$LOGIN" "$STORAGE" "$FROM" <<'P'
 import json, os, socket, sys
-file, host, login, storage = sys.argv[1:]
+file, host, login, storage, main = sys.argv[1:]
 cfg = {
  'port': 8090, 'backupFolder': '/var/lib/jarvis/config-backup',
  'downloads': {'folder': '/srv/media/Movies', 'incompleteFolder': '/srv/media/incomplete', 'tvFolder': '/srv/media/TV Shows', 'seedRemoveMinutes': 30, 'stopSeedingWhenDone': True},
@@ -176,7 +176,7 @@ cfg = {
  'disk': {'mediaDrive': '/srv/media', 'lowDiskGB': 10},
  'media': {'movies': ['/srv/media/Movies'], 'tv': ['/srv/media/TV Shows']},
  'access': {'mode': 'tailscale', 'owners': [login], 'members': '*', 'publicUrl': 'https://' + host},
- 'computers': {'name': socket.gethostname()[:30], 'others': []},
+ 'computers': {'name': socket.gethostname()[:30], 'others': [], 'mainServer': main},
  'stack': {'services': [{'preset': 'qbittorrent'}, {'preset': 'warp'}]}}
 if storage == 'yes':
     cfg['downloads'] = {'enabled': False}
@@ -308,5 +308,17 @@ done
 [ "$TUNNEL" = yes ] || say 'WARNING: the tunnel is not up yet. Downloads wait until it is; nothing goes around it.'
 SERVE=$(timeout 60 tailscale serve --bg --https=443 http://127.0.0.1:8090 2>&1) || stop "Tailscale would not publish the site: ${SERVE:-no answer}. If it mentions HTTPS, turn on HTTPS certificates at https://login.tailscale.com/admin/dns and run this again."
 
+# This computer's own Jarvis does the pairing: the other one lets a computer add
+# itself and nothing else. Needs the site above, so it comes last.
+join() {
+  local answer
+  for _ in 1 2 3; do
+    answer=$(curl -s --max-time 60 -H 'Content-Type: application/json' -d "{\"host\":\"${FROM#https://}\"}" http://127.0.0.1:8090/api/computers/add || true)
+    case $answer in *'"saved":true'*) echo "  It is added to $FROM."; return 0 ;; esac
+    sleep 3
+  done
+  echo "  Last step: open $FROM, then Settings, Devices, and add $HOST"
+}
+
 say '' 'DONE. This computer runs Jarvis.' "  Its site: https://$HOST" '  Its media: /srv/media/Movies and /srv/media/TV Shows' \
-  "Last step: open $FROM, then Settings, Devices, and add $HOST"
+  "$(join)"

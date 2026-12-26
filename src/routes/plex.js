@@ -3,7 +3,7 @@
 const express = require('express');
 const fsp = require('node:fs/promises');
 const { TtlCache } = require('../cache');
-const { buildLibrary, buildOwned, airedEpisodeCount, toHomeCards } = require('../library');
+const { buildLibrary, buildOwned, filesOf, airedEpisodeCount, toHomeCards } = require('../library');
 const { route } = require('../security');
 const { AppError, UpstreamError } = require('../errors');
 
@@ -47,9 +47,10 @@ const defaultFileExists = (file) => fsp.access(file).then(() => true, () => fals
  * @param {(file: string) => Promise<boolean>} [deps.fileExists]
  * @param {{ purge: (paths: string[], options?: { since?: number }) => Promise<unknown> }} [deps.recycleBin]
  * @param {(files: string[]) => boolean} [deps.isHidden] files on a computer that is off
+ * @param {ReturnType<typeof import('../deviceFiles').createDeviceFiles>} [deps.deviceFiles]
  * @param {() => boolean} [deps.live] whether Plex's event stream is connected
  */
-function plexRoutes({ plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileExists = defaultFileExists, recycleBin, isHidden, live = () => false }) {
+function plexRoutes({ plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileExists = defaultFileExists, recycleBin, deviceFiles, isHidden, live = () => false }) {
   const router = express.Router();
   const wait = sleep ?? ((/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   /** @type {TtlCache<any>} */
@@ -289,6 +290,38 @@ function plexRoutes({ plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileE
     res.json({ key: String(next.ratingKey), type: 'episode', title: next.title });
   }));
 
+  /** @param {Response} answer Plex's, to a delete */
+  async function accepted(answer) {
+    await answer.arrayBuffer().catch(() => undefined);
+    if (answer.ok) return;
+    throw new AppError(
+      502,
+      answer.status === 400
+        ? `Plex couldn't delete the file (HTTP 400). It's usually still open: stop it on any TV or phone playing it, wait a few seconds and try again. If it keeps failing, check Settings > Library > "Allow media deletion" in Plex.`
+        : `Plex refused the delete (HTTP ${answer.status}). Check Settings > Library > "Allow media deletion" in Plex.`
+    );
+  }
+
+  /**
+   * This computer's copies of a title that another computer also holds files of.
+   * Asked for one by one: Plex cannot delete the others, and would fail as a whole.
+   * @param {any[]} leaves films or episodes
+   */
+  async function deleteOwnCopies(leaves) {
+    /** Two episodes can be one file. @type {Set<string>} */
+    const done = new Set();
+    for (const leaf of leaves) {
+      const own = (leaf.Media || []).filter((/** @type {any} */ m) => {
+        const files = filesOf({ Media: [m] });
+        return files.length && files.every((f) => !deviceFiles?.isOnDevice(f) && !done.has(f));
+      });
+      if (!own.length || !/^\d+$/.test(String(leaf.ratingKey))) continue;
+      if (own.length === leaf.Media.length) await accepted(await plex.deleteItem(leaf.ratingKey));
+      else for (const m of own) await accepted(await plex.deleteItem(`${leaf.ratingKey}/media/${Number(m.id)}`));
+      for (const f of filesOf({ Media: own })) done.add(f);
+    }
+  }
+
   router.post('/plex/delete', route(async (req, res) => {
     const verdict = pinGuard.check(req.body?.pin, res.locals.user?.clientKey || req.ip);
     if (!verdict.ok) throw new AppError(verdict.status, verdict.error);
@@ -319,20 +352,26 @@ function plexRoutes({ plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileE
     }
 
     const startedAt = now();
-    const answer = await plex.deleteItem(key);
-    await answer.arrayBuffer().catch(() => undefined);
-    if (!answer.ok) {
-      throw new AppError(
-        502,
-        answer.status === 400
-          ? `Plex couldn't delete the file (HTTP 400). It's usually still open: stop it on any TV or phone playing it, wait a few seconds and try again. If it keeps failing, check Settings > Library > "Allow media deletion" in Plex.`
-          : `Plex refused the delete (HTTP ${answer.status}). Check Settings > Library > "Allow media deletion" in Plex.`
-      );
+    // Read again rather than taken from the library, which leaves out what is on a computer that is off.
+    const leaves = deviceFiles?.enabled
+      ? (await plex.json(`/library/metadata/${key}${item.type === 'show' || item.type === 'season' ? '/allLeaves' : ''}`)).Metadata || [] : [];
+    const elsewhere = leaves.flatMap((/** @type {any} */ l) => filesOf(l).map((file) => ({ file, key: String(l.ratingKey) })))
+      .filter((/** @type {{ file: string }} */ { file }) => deviceFiles?.isOnDevice(file) && !deviceFiles.isGone(file));
+    if (deviceFiles && leaves.some((/** @type {any} */ l) => filesOf(l).some(deviceFiles.isOnDevice))) {
+      try {
+        if (elsewhere.length) await deviceFiles.remove(elsewhere, item.title);
+        await deleteOwnCopies(leaves);
+      } finally {
+        invalidate();
+      }
+    } else {
+      await accepted(await plex.deleteItem(key));
+      invalidate();
     }
-    invalidate();
 
     // Plex removes the files itself; confirm they are really gone.
-    let left = item.files;
+    const own = item.files.filter((f) => !deviceFiles?.isOnDevice(f));
+    let left = own;
     for (let attempt = 0; attempt < FILE_CHECK_ATTEMPTS && left.length; attempt++) {
       const stillThere = await Promise.all(left.map((file) => fileExists(file)));
       left = left.filter((_file, i) => stillThere[i]);
@@ -340,7 +379,7 @@ function plexRoutes({ plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileE
     }
     // Plex on Windows only moves the files to the Recycle Bin; empty them out
     // of it so the space is really freed.
-    recycleBin?.purge(item.files, { since: startedAt }).catch(() => undefined);
+    recycleBin?.purge(own, { since: startedAt }).catch(() => undefined);
     logger.info('deleted from library', {
       type: item.type,
       title: item.title,

@@ -43,9 +43,10 @@ const normPath = (p) => String(p || '').replace(/\//g, '\\').replace(/\\+$/, '')
  * @param {(folder: string) => unknown} [deps.onFolder] called after Plex is asked to scan a folder (Jellyfin is told too)
  * @param {() => unknown} [deps.onAll] called after Plex is asked to scan everything
  * @param {(fn: () => void, ms: number) => unknown} [deps.later]
+ * @param {boolean} [deps.noPlex] a contributor: the main server scans its folders, so nothing is asked of a Plex here
  * @param {() => Promise<any[]>} [deps.listCompleted] finished torrents (the synced list); asks qBittorrent directly otherwise
  */
-function createPlexScanner({ plex, qbt, logger, now = Date.now, onScanned, handledFile, onDownloadScanned, onFolder, onAll, listCompleted, later = (fn, ms) => setTimeout(fn, ms).unref() }) {
+function createPlexScanner({ plex, qbt, logger, now = Date.now, onScanned, handledFile, onDownloadScanned, onFolder, onAll, listCompleted, noPlex = false, later = (fn, ms) => setTimeout(fn, ms).unref() }) {
   const afterScan = () => {
     if (!onScanned) return;
     for (const ms of AFTER_SCAN_REFRESH_MS) setTimeout(onScanned, ms).unref();
@@ -90,6 +91,7 @@ function createPlexScanner({ plex, qbt, logger, now = Date.now, onScanned, handl
   let lookedOnce = false;
 
   async function sections({ fresh = false } = {}) {
+    if (noPlex) return []; // every download is outside a Plex library, and so done with once it finished
     if (!fresh && sectionsCache && now() - sectionsCache.at < SECTIONS_TTL_MS) return sectionsCache.list;
     const mc = await plex.json('/library/sections');
     const list = (mc.Directory || []).map((/** @type {any} */ d) => ({

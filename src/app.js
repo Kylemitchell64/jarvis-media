@@ -48,6 +48,7 @@ const { createComputers, NO_DOWNLOADS } = require('./computers');
 const { createTailnet } = require('./tailnet');
 const { createShare } = require('./share');
 const { createDeviceMedia } = require('./deviceMedia');
+const { createDeviceFiles } = require('./deviceFiles');
 const { shareRoutes } = require('./routes/share');
 const { setupRoutes } = require('./routes/setup');
 const { createLiveTv } = require('./livetv');
@@ -132,7 +133,8 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     baseUrl: config.plexBaseUrl,
     request: requestFor('Plex'),
     token: config.plexToken,
-    readToken: readPlexToken,
+    // A contributor may still have a signed-in Plex installed; it is not used.
+    readToken: config.mainServer ? async () => '' : readPlexToken,
   });
   const jellyfin = createJellyfin({
     baseUrl: config.jellyfinBaseUrl,
@@ -169,6 +171,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   const jellyfinMatcher = createJellyfinMatcher({ jellyfin, getLibrary: () => plexApi.getLibrary(), logger });
   const plexScanner = createPlexScanner({
     plex, qbt, logger, now,
+    noPlex: Boolean(config.mainServer),
     listCompleted: torrents.completed,
     onScanned: () => plexApi.invalidate(),
     onDownloadScanned: (torrent) => plexMatcher.afterScan(torrent),
@@ -204,12 +207,17 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   });
 
   // Other computers running Jarvis that a download can be sent to.
-  const computers = createComputers({ name: config.computerName, others: config.otherComputers, request: requestFor('The other computer'), lookup, now, logger,
+  const computers = createComputers({ name: config.computerName, others: config.otherComputers, mainServer: config.mainServer, request: requestFor('The other computer'), lookup, now, logger,
     tailnet,
     shareOnlyFile: path.join(config.dataDir, 'share-only.json'),
     save: (others) => updateConfigFile(path.join(config.rootDir, 'jarvis-config.json'), (cfg) => {
       cfg.computers = { ...cfg.computers, others };
     }, logger),
+  });
+  const deviceFiles = createDeviceFiles({
+    computers, plex, now, logger, exists: fileExists,
+    dataFile: path.join(config.dataDir, 'deleted-files.json'),
+    onChange: () => plexApi.invalidate(),
   });
   // Their media in this computer's libraries. The callbacks only run later.
   const deviceMedia = createDeviceMedia({
@@ -232,8 +240,13 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     onLibraryChange: () => plexApi.invalidate({ keepBuild: true }),
     onHomeChange: () => plexApi.invalidateHome(),
   });
-  const plexApi = plexRoutes({ plex, tmdb, pinGuard, logger, now, sleep, fileExists, recycleBin, isHidden: deviceMedia.hidden, live: plexEvents.connected });
-  const jellyfinApi = jellyfinRoutes({ jellyfin, isHidden: deviceMedia.hidden, now });
+  /** On a computer that is off, or just deleted there. @param {string[]} files */
+  const isHidden = (files) => {
+    const left = files.filter((f) => !deviceFiles.isGone(f));
+    return left.length ? deviceMedia.hidden(left) : files.length > 0;
+  };
+  const plexApi = plexRoutes({ plex, tmdb, pinGuard, logger, now, sleep, fileExists, recycleBin, deviceFiles, isHidden, live: plexEvents.connected });
+  const jellyfinApi = jellyfinRoutes({ jellyfin, isHidden, now });
   const system = systemRoutes({
     config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier, watchlists, pinGuard, now, statfs,
     getMachineId: plexApi.getMachineId,
@@ -375,20 +388,19 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     api.use(['/qbt', '/library', '/computers/receive'], (_req, _res, next) => next(new AppError(409, `This computer ${NO_DOWNLOADS}`)));
   }
   api.use(downloads);
-  api.use(computerRoutes({ computers, diskUsage: system.diskUsage }));
-  api.use(shareRoutes({
-    computers,
-    share: createShare({
-      now,
-      sections: async () => (config.mediaFolders.length ? config.mediaFolders : (await plex.json('/library/sections')).Directory || [])
-        .map((/** @type {any} */ s) => ({ type: String(s.type), paths: s.paths || (s.Location || []).map((/** @type {any} */ l) => String(l.path)) })),
-    }),
-  }));
+  const share = createShare({
+    now,
+    sections: async () => (config.mediaFolders.length ? config.mediaFolders : (await plex.json('/library/sections')).Directory || [])
+      .map((/** @type {any} */ s) => ({ type: String(s.type), paths: s.paths || (s.Location || []).map((/** @type {any} */ l) => String(l.path)) })),
+  });
+  api.use(computerRoutes({ computers, share, diskUsage: system.diskUsage, logger }));
+  api.use(shareRoutes({ computers, share }));
   api.use(copyRoutes({ snapshot, keptCopies, computers }));
   api.use(setupRoutes({ rootDir: config.rootDir }));
   // The import folder for the owner's own rips, next to the Movies library.
   const importFolder = createImportFolder({
     moviesFolder: async () => {
+      if (config.mediaFolders.length) return config.mediaFolders.find((m) => m.type === 'movie')?.paths[0] || null;
       const sections = (await plex.json('/library/sections')).Directory || [];
       const movies = sections.find((/** @type {any} */ s) => s.type === 'movie' && s.Location?.length);
       return movies ? String(movies.Location[0].path) : null;
@@ -547,7 +559,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   const ffmpeg = findFfmpeg();
   const ads = createAds({ dir: path.join(config.dataDir, 'ads'), ffprobe: ffmpeg && ffmpeg.replace(/ffmpeg(?=(\.exe)?$)/, 'ffprobe'), now });
   const breaks = createAdBreakScanner({ ffmpeg, storeFile: path.join(config.dataDir, 'ad-breaks.json'), now, logger });
-  const liveTv = createLiveTv({ plex, isHidden: deviceMedia.hidden, ads, breaks, now });
+  const liveTv = createLiveTv({ plex, isHidden, ads, breaks, now });
   api.use(liveTvRoutes({ liveTv, ads, now }));
   api.use(system.router);
   api.get('/stack', async (_req, res, next) => {
@@ -573,7 +585,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     notifier, logger, now,
     file: path.join(config.dataDir, 'alerts.json'),
   });
-  return { app, services: { tmdb, qbt, plex, notifier, access, audit, diskWatch, driveHealth, audioProbe, alerts, history, keptCopies, warmup, plexEvents, pinGuard, stack, plexScanner, deviceMedia, liveTv, jellyfinMatcher, seedCleanup, seeding, sourceHealth, update, diskUsage: system.diskUsage, flushDownloads: downloads.flush } };
+  return { app, services: { tmdb, qbt, plex, notifier, access, audit, diskWatch, driveHealth, audioProbe, alerts, history, keptCopies, warmup, plexEvents, pinGuard, stack, plexScanner, deviceMedia, deviceFiles, liveTv, jellyfinMatcher, seedCleanup, seeding, sourceHealth, update, diskUsage: system.diskUsage, flushDownloads: downloads.flush } };
 }
 
 module.exports = { createApp };

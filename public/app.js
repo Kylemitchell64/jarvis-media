@@ -173,8 +173,10 @@ createApp({
       loadServices();
     }
 
+    /** How often the page looks for a computer that is being set up. */
+    const NEW_COMPUTER_MS = 5000;
     // Devices (owner): the other computers downloads can go to, and ones that could be added.
-    const devices = reactive({ found: [], looking: false, busy: '', removing: '', message: '' });
+    const devices = reactive({ found: [], self: '', setup: false, looking: false, busy: '', removing: '', message: '' });
     async function deviceCall(path, body) {
       const res = await fetch(`/api/computers/${path}`, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const data = await res.json();
@@ -184,8 +186,8 @@ createApp({
     async function findDevices() {
       Object.assign(devices, { looking: true, removing: '', message: '' });
       try {
-        devices.found = (await deviceCall('found')).found;
-        if (!devices.found.length) devices.message = 'No other computers found. A new one needs Tailscale, signed in to your account, and Jarvis.';
+        Object.assign(devices, await deviceCall('found'));
+        if (!devices.found.length) devices.message = 'No other computers found. To set up a new one, tap Add a computer.';
       } catch (err) { devices.message = err.message; }
       devices.looking = false;
     }
@@ -197,6 +199,29 @@ createApp({
         devices.message = done(data);
       } catch (err) { devices.message = err.message; }
       devices.busy = '';
+    }
+    // What to run on a new Linux computer. The script ends by adding itself here,
+    // so the page only has to notice.
+    const setupSteps = computed(() => [
+      { id: 'setup-tailscale', text: 'On the new computer, open a terminal and run this. It installs Tailscale and shows a link: sign in there with your own account.', address: 'sudo apt install -y curl && curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up' },
+      { id: 'setup-jarvis', text: `Then run this. To copy it there, open https://${devices.self} on the new computer.`, address: `curl -fsSo jarvis.sh https://${devices.self}/api/setup/linux.sh && sudo bash jarvis.sh https://${devices.self}` },
+    ]);
+    let setupTimer = 0;
+    function toggleSetup() {
+      devices.setup = !devices.setup;
+      copied.value = '';
+      clearTimeout(setupTimer);
+      if (devices.setup) setupTimer = setTimeout(watchForNew, NEW_COMPUTER_MS);
+    }
+    async function watchForNew() {
+      const before = new Set(computers.value.map(c => c.id));
+      await loadComputers();
+      if (!devices.setup || !settingsPanel.open) { devices.setup = false; return; }
+      const added = computers.value.find(c => c.id !== 'this' && !before.has(c.id));
+      if (!added) { setupTimer = setTimeout(watchForNew, NEW_COMPUTER_MS); return; }
+      devices.setup = false;
+      await findDevices();
+      devices.message = `${added.name} was added. You can send downloads to it now.`;
     }
     const addDevice = (f) => changeDevice(f.host, 'add', { host: f.host }, d => `${d.name} was added${d.saved ? '' : ' until the next restart: there is no config file to save to'}.`);
     function removeDevice(c) {
@@ -319,7 +344,7 @@ createApp({
         box.remove();
       }
       copied.value = service.id;
-      showToast(service.addressLabel ? 'Account copied' : `${service.name} address copied`);
+      showToast(service.addressLabel ? 'Account copied' : service.id.startsWith('setup-') ? 'Command copied' : `${service.name} address copied`);
     }
     function openLink(url) {
       if (/^https?:\/\//.test(url)) window.open(url, '_blank', 'noopener');
@@ -2568,7 +2593,7 @@ createApp({
       liveOn, watchLive, computers, takers, downloadTo, computerName, canAdd, computersOff,
       busy, torrentsState, openTorrent, askDeleteTorrent, refreshLibrary, removeTorrent, autoRemoveText, resultTorrent,
       rm, confirmRemove, togglePause, torrentPaused, seedsText, slowText,
-      upcoming, airLabel, recommended, collection, nowPlaying, playingNote, settingsPanel, devices, findDevices, addDevice, removeDevice, openSettings, saveSettings, toggleStopSharing, activity, showActivity, libraryMatches, imports, pickImport, searchImport, importMovie, serverStatus, SERVICE_NAMES, loadServices, week, showWeek, copyNote, toggleWarningsOnly,
+      upcoming, airLabel, recommended, collection, nowPlaying, playingNote, settingsPanel, devices, setupSteps, toggleSetup, findDevices, addDevice, removeDevice, openSettings, saveSettings, toggleStopSharing, activity, showActivity, libraryMatches, imports, pickImport, searchImport, importMovie, serverStatus, SERVICE_NAMES, loadServices, week, showWeek, copyNote, toggleWarningsOnly,
       requests, requestRow, requestLabel, requestButton, titleRequest, askers, toggleRequest, decideRequest, clearRequest,
       me, can, notif, openNotifications, sendTestNotification, timeAgo,
       look, openAppearance, setLook, resetLook,
