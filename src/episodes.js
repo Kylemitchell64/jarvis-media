@@ -194,7 +194,9 @@ function createEpisodeSkips({ qbt, file, logger, now = Date.now }) {
 
   /** Older versions call it resume. @param {string} hash */
   async function start(hash) {
-    if (await post('/api/v2/torrents/start', `hashes=${hash}`) === 'Not Found') await post('/api/v2/torrents/resume', `hashes=${hash}`);
+    let answer = await post('/api/v2/torrents/start', `hashes=${hash}`);
+    if (answer === 'Not Found') answer = await post('/api/v2/torrents/resume', `hashes=${hash}`);
+    if (typeof answer === 'string' && /forbidden|not found|fail/i.test(answer)) throw new Error(`qBittorrent did not start it: ${answer.slice(0, 100)}`);
   }
 
   async function round() {
