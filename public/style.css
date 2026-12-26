@@ -892,6 +892,8 @@ html.theme-light .switch.on { background: var(--accent); }
 .connect-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .connect-steps { margin: 8px 0 0 18px; padding: 0; color: var(--text); font-size: 13px; line-height: 1.5; }
 .connect-steps li + li { margin-top: 3px; }
+.setup-steps li + li { margin-top: 14px; }
+.setup-steps .btn { margin-top: 8px; }
 /* The SVG carries its own white background and quiet zone, so it scans on a dark page. */
 .connect-qr { display: block; width: 200px; max-width: 100%; height: auto; margin-top: 10px; border-radius: 6px; image-rendering: pixelated; }
 .connect-label { margin-top: 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }

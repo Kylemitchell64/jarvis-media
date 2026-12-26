@@ -46,8 +46,9 @@ Naming trap: `/api/library/*` is the qBittorrent search/add API. The Plex librar
 | `snapshot.js` | This computer's own data for a paired computer to keep (`/api/copy`): a named list of files from `data/`, go links and Plex's databases, copied safely while in use. A new file is left out until it is added there. Never the config, tokens or keys |
 | `keptCopies.js` | A daily copy of each other computer's snapshot in `data/kept/<computer>/<time>`, the newest seven. One counts only after every hash, list and database row has been read; kept ones are read again weekly |
 | `copyCheck.js` | That reading, in a thread of its own so a large database does not hold up the server |
-| `share.js` | This computer's library folders for paired computers, read-only (`/api/share`, a small part of WebDAV). Folders come from Plex; only video and subtitle files; mounted folders are never shared again |
+| `share.js` | This computer's library folders for paired computers, read-only (`/api/share`, a small part of WebDAV). Folders come from Plex, or from `media` in the config; only video and subtitle files; mounted folders are never shared again |
 | `deviceMedia.js` | Other computers' media in this computer's Plex and Jellyfin: hidden, taken out and put back as they go off and on ([DEVICES.md](DEVICES.md)) |
+| `deviceFiles.js` | Deletes titles stored on a contributor by asking its Jarvis, which takes that only from its main server (`computers.mainServer`, [DEVICES.md](DEVICES.md)) |
 | `routes/setup.js` | Committed code and the Linux setup script, for setting up another computer from this one. Owner only |
 | `tailnet.js` | Reads `tailscale status` for the owner's own computers; the only place a new device's address comes from |
 | `requests.js` | Requests: one entry per title in `data/requests.json` with everyone who asked; the owner approves or declines. Deciding only records it and tells the askers (per-person notices, audience `user:<id>`); nothing is added by itself |

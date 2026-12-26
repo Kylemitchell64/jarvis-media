@@ -74,6 +74,7 @@ function readConfigFile(rootDir) {
     ACCESS_MEMBERS: Array.isArray(c.access?.members) ? c.access.members.join(',') : str(c.access?.members),
     PUBLIC_URL: str(c.access?.publicUrl),
     COMPUTER_NAME: str(c.computers?.name),
+    MAIN_SERVER: str(c.computers?.mainServer),
     OTHER_COMPUTERS: c.computers?.others ? JSON.stringify(c.computers.others) : undefined,
   };
   /** @type {Record<string, string>} */

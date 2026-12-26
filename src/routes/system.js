@@ -148,6 +148,8 @@ function systemRoutes({ config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier
       services: states,
       features: { delete: pinGuard.enabled, notifications: notifier.enabled, tvApp: tv.available, plexEvents: plexEvents() },
       plexMachineId: machineId,
+      // On a contributor: where the library is, for the line at the top of its page.
+      mainServer: config.mainServer,
       // Addresses for the Connect panel: tailnet-only, so nothing secret.
       connect: {
         jarvis: config.publicUrl || '',

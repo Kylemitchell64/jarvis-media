@@ -70,7 +70,7 @@ test('import: a move to another drive that fails leaves the file, and no empty f
 
 test('import: no Movies library is a clear error', async () => {
   const importer = createImportFolder({ moviesFolder: async () => null });
-  await assert.rejects(importer.list(), /No Movies library/);
+  await assert.rejects(importer.list(), /No Movies folder/);
 });
 
 test('import: two at once for the same title: the second is told so, and nothing is overwritten', async (t) => {

@@ -41,6 +41,13 @@ function manySeasons(text) {
 }
 
 /**
+ * "Show_S04E05_Title" as "Show S04E05 Title": to a regular expression "_" is a
+ * letter, so \b finds no word start after it.
+ * @param {string} name
+ */
+const spaced = (name) => String(name || '').replace(/_/g, ' ');
+
+/**
  * The season and episodes a name holds: "S18E03" -> { season: 18, episodes: [3] },
  * "S01E01-E02" / "S01E01-02" / "S01E01E02" -> [1, 2], "1x03" -> [3], a pack "S18" or "Season 18"
  * -> { season: 18, episodes: [] }, several seasons ("S01-S05") -> null.
@@ -48,7 +55,7 @@ function manySeasons(text) {
  * @returns {{ season: number, episodes: number[] } | null}
  */
 function parseEpisodes(name) {
-  const m = /\bS(\d{1,2})[ ._-]?E(\d{1,3})((?:[ ._-]?-?[ ._-]?E\d{1,3})*)/i.exec(String(name || ''));
+  const m = /\bS(\d{1,2})[ ._-]?E(\d{1,3})((?:[ ._-]?-?[ ._-]?E\d{1,3})*)/i.exec(spaced(name));
   if (m) {
     const first = Number(m[2]);
     const more = [...(m[3] || '').matchAll(/E(\d{1,3})/gi)].map((x) => Number(x[1]));
@@ -60,7 +67,7 @@ function parseEpisodes(name) {
     const episodes = ranged ? Array.from({ length: last - first + 1 }, (_, i) => first + i) : [first, ...more];
     return { season: Number(m[1]), episodes: [...new Set(episodes)] };
   }
-  const text = String(name || '');
+  const text = spaced(name);
   const cross = /(?:^|[ ._-])(\d{1,2})x(\d{2})(?![0-9])/i.exec(text); // "1x03" (not "5.1x264")
   if (cross) return { season: Number(cross[1]), episodes: [Number(cross[2])] };
   const dashed = dashedEpisode(text);
@@ -79,7 +86,7 @@ function parseEpisodes(name) {
  * @returns {{ kind: 'episode' | 'season' | 'seasons' | 'complete' | 'unknown', label: string, from?: number, to?: number }}
  */
 function releaseScope(name, seasonCount = 0) {
-  const text = String(name || '');
+  const text = spaced(name);
   const range = dashedEpisode(text) ? null : /\bS(\d{1,2})\s*(?:[-–]\s*S|-|[ ._]to[ ._]S?)\s*(\d{1,2})\b/i.exec(text)
     || /\bSeasons?[ ._-]?(\d{1,2})\s*(?:[-–]|[ ._]to[ ._])\s*(\d{1,2})\b/i.exec(text);
   if (range) {
