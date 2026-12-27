@@ -45,6 +45,12 @@ const KINDS = [
   { plex: 'show', jellyfin: 'tvshows', folder: 'tv', leaf: 4 },
 ];
 
+/** How soon Plex is asked again whether it is done with a folder that left. */
+const TRASH_MS = 2000;
+/** So often it is asked that soon, and after that with every check until it is given up. */
+const TRASH_QUICK = 15;
+const TRASH_TRIES = 100;
+
 /** @typedef {{ online: boolean, misses: number, offSince: number }} Seen */
 /** @typedef {{ at: number, added: number, watched: boolean, offset: number, rating: number }} Marks */
 
@@ -238,6 +244,7 @@ function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, da
     for (const item of items) {
       const place = filesOf(item).filter((f) => f.startsWith('/mnt/')).map(placeOf).find((p) => Object.hasOwn(marks, p));
       const key = String(item.ratingKey);
+      if (item.deletedAt) continue; // still listed, not back
       if (!place || !/^\d+$/.test(key)) continue;
       const old = marks[place];
       const query = `key=${key}&identifier=com.plexapp.plugins.library`;
@@ -264,6 +271,34 @@ function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, da
   /** Libraries whose folders changed (or may have) without a scan that was accepted. @type {Set<string>} */
   const owed = new Set();
 
+  /** Libraries that may still list titles of a folder that left, and how often that was looked at. @type {Map<string, number>} */
+  const leaving = new Map();
+  /** What happened before the start is not known, so every library is looked at once. */
+  let lookedOnce = false;
+  /** @type {NodeJS.Timeout | null} */
+  let soon = null;
+
+  /**
+   * With "Empty trash automatically" off, Plex goes on listing titles whose folder
+   * was taken out. Its trash is emptied only when all of it is outside the
+   * library's folders: what is in a folder that just cannot be read may come back.
+   * @param {any} section @param {number} leaf @param {string[]} folders
+   * @returns {Promise<boolean>} whether nothing is left to do
+   */
+  async function clearLeft(section, leaf, folders) {
+    if (section.refreshing) return false;
+    const items = (await plex.json(`/library/sections/${section.key}/all?type=${leaf}`)).Metadata || [];
+    const missing = items.flatMap((/** @type {any} */ item) => (item.Media || []).filter((/** @type {any} */ m) => item.deletedAt || m.deletedAt).flatMap((/** @type {any} */ m) => filesOf({ Media: [m] })));
+    if (missing.length && missing.every((/** @type {string} */ f) => !isUnder(f, folders))) {
+      await change(`/library/sections/${section.key}/emptyTrash`, 'PUT');
+      logger?.info('took titles of a folder that left out of Plex', { library: section.title, files: missing.length });
+      onChange();
+      return true;
+    }
+    // Still listed as if they were there: the scan has not got to them.
+    return !items.some((/** @type {any} */ item) => !item.deletedAt && filesOf(item).some((f) => !isUnder(f, folders)));
+  }
+
   /** @param {string[]} ready */
   async function syncPlex(ready) {
     const sections = (await plex.json('/library/sections')).Directory || [];
@@ -288,13 +323,23 @@ function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, da
         await change(`/library/sections/${section.key}/refresh`, 'GET');
         owed.delete(section.key);
         restores.delete(section.key);
+        if (gone.length) leaving.set(section.key, 0);
         onChange();
+      } else if (!lookedOnce || leaving.has(section.key)) {
+        const tries = (leaving.get(section.key) ?? 0) + 1;
+        if (await clearLeft(section, kind.leaf, current) || tries > TRASH_TRIES) leaving.delete(section.key);
+        else leaving.set(section.key, tries);
       } else if (Object.keys(marks).length && current.some((f) => MOUNTED.test(f) || drive?.holds(f))) {
         const next = restores.get(section.key);
         if (next && now() < next.at) continue;
         const wait = await restore(section.key, kind.leaf) ? RESTORE_FIRST_MS : Math.min((next?.wait ?? RESTORE_FIRST_MS / 2) * 2, RESTORE_MAX_MS);
         restores.set(section.key, { at: now() + wait, wait });
       }
+    }
+    lookedOnce = true;
+    if (timer && !soon && [...leaving.values()].some((tries) => tries < TRASH_QUICK)) {
+      soon = setTimeout(() => { soon = null; check(); }, TRASH_MS);
+      soon.unref();
     }
   }
 
@@ -375,7 +420,8 @@ function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, da
     },
     stop() {
       if (timer) clearInterval(timer);
-      timer = null;
+      if (soon) clearTimeout(soon);
+      timer = soon = null;
     },
   };
 }

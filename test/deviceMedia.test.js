@@ -29,11 +29,13 @@ const TREE = {
  */
 function fakePlex(/** @type {() => number} */ now, locations = [OWN]) {
   const files = { [`${OWN}/Mine.mkv`]: 'plex://movie/mine', [`${DESK}/Heat (1995)/Heat.mkv`]: 'plex://movie/heat', [`${DESK}/Tape/tape.mkv`]: 'local://1' };
-  const state = { locations, /** @type {any[]} */ items: [], /** @type {string[]} */ calls: [], /** @type {Record<string, string> | undefined} */ renames: undefined, up: true, refuseMarks: false, next: 1, reads: 0 };
+  const state = { locations, /** @type {any[]} */ items: [], /** @type {string[]} */ calls: [], /** @type {Record<string, string> | undefined} */ renames: undefined, keepTrash: false, unreadable: '', emptied: 0, up: true, refuseMarks: false, next: 1, reads: 0 };
   /** @type {Record<string, any>} */
   const account = {};
   const scan = () => {
-    state.items = state.items.filter((m) => state.locations.some((l) => m.Media[0].Part[0].file.startsWith(`${l}/`)));
+    const there = (/** @type {any} */ m) => state.locations.some((l) => m.Media[0].Part[0].file.startsWith(`${l}/`));
+    if (state.keepTrash) for (const m of state.items) { if (there(m) && !state.unreadable) delete m.deletedAt; else if (!there(m) || m.Media[0].Part[0].file.startsWith(String(state.unreadable))) m.deletedAt = 1; }
+    else state.items = state.items.filter(there);
     for (const [file, guid] of Object.entries(files)) {
       if (state.renames?.[path.posix.basename(file)]) continue;
       if (!state.locations.some((l) => file.startsWith(`${l}/`)) || state.items.some((m) => m.Media[0].Part[0].file === file)) continue;
@@ -65,6 +67,7 @@ function fakePlex(/** @type {() => number} */ now, locations = [OWN]) {
         state.locations = url.searchParams.getAll('location');
       }
       if (url.pathname.endsWith('/refresh')) scan();
+      if (url.pathname.endsWith('/emptyTrash')) { state.emptied += 1; state.items = state.items.filter((m) => !m.deletedAt); }
       if (url.searchParams.has('addedAt.value')) item.addedAt = Number(url.searchParams.get('addedAt.value'));
       if (url.pathname === '/:/scrobble') item.viewCount = 1;
       if (url.pathname === '/:/rate') item.userRating = Number(url.searchParams.get('rating'));
@@ -291,4 +294,26 @@ test('device media: an extra drive leaves the libraries the moment it is pulled 
   assert.deepEqual(jelly.paths, [OWN, SSD]);
   await pass(2 * MIN);
   assert.equal(media.hidden([`${SSD}/x.mkv`]), false);
+});
+
+test('device media: with Plex\'s trash kept, titles of a folder that left still go, and nothing else does', async (t) => {
+  const { media, state, desk, mark, pass } = setup(t);
+  state.keepTrash = true;
+  await media.check();
+  mark('tape.mkv', { viewCount: 1 });
+  desk.online = false;
+  await pass(12 * MIN);
+  assert.deepEqual(state.items.map((m) => m.title), ['Mine.mkv']);
+  assert.equal(state.emptied, 1);
+  assert.equal(state.calls.some((c) => c.includes('scrobble')), false, 'marks wait until the title is back');
+  desk.online = true;
+  await pass(3 * MIN);
+  assert.equal(state.items.find((m) => m.title === 'tape.mkv').viewCount, 1);
+
+  // A folder of this computer cannot be read just now: its titles are in the trash too.
+  state.unreadable = OWN;
+  desk.online = false;
+  await pass(12 * MIN);
+  assert.equal(state.emptied, 1);
+  assert.ok(state.items.some((m) => m.title === 'Mine.mkv'));
 });
