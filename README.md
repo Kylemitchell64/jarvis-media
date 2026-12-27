@@ -103,6 +103,7 @@ Edit the file, then run `scripts\restart.ps1`, or just run Setup again.
 | `port` | `8090` | Port this site uses |
 | `downloads.folder` / `incompleteFolder` | `Videos\Movies\Downloads` / `Videos\incomplete` | Where qBittorrent saves; keep it inside a Plex library folder |
 | `downloads.tvFolder` | the Plex TV library's folder | Where TV downloads go, as `<Show>\Season NN\` (an existing show folder is reused) |
+| `downloads.firstDrive` | none | An extra drive that downloads go to first: `{ "folder": "/mnt/extra/media", "keepFreeGB": 5 }`. Make `movies` and `tv` folders in it yourself and add them to the libraries. What does not fit, or comes while the drive is away, goes to this computer's own folders. Unplugged, its titles leave Plex and Jellyfin until it is back |
 | `downloads.stopSeedingWhenDone` | `true` | Stop sharing a download the moment it finishes (qBittorrent's share limit). `false` = share until it leaves qBittorrent. Also on the Downloads tab |
 | `downloads.seedRemoveMinutes` | `30` | Minutes after finishing before a torrent leaves qBittorrent (file kept). `0` = never |
 | `downloads.searchSourcesFolder` | `search-sources` in the Jarvis folder | Your own search sources ([docs/SOURCES.md](docs/SOURCES.md)) |

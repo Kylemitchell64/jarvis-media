@@ -481,13 +481,14 @@ function createSeenUrls({ file, now, logger, sizes }) {
  * @param {string} [deps.mediaDrive] the folder or drive that free space is about
  * @param {number | (() => number)} [deps.lowDiskGB] keep at least this much free after an add
  * @param {() => Promise<string | null>} [deps.tvFolder] where TV downloads are saved
+ * @param {ReturnType<typeof import('../firstDrive').createFirstDrive>} [deps.firstDrive] an extra drive that downloads go to while it has room
  * @param {() => Promise<import('../tvLayout').ShowFiles[]>} [deps.shows] the shows in the library, to find the folder one is in
  * @param {(url: string, options?: import('../http').RequestOptions) => Promise<Response>} [deps.jackett] fetches Jackett's download links
  * @param {ReturnType<typeof import('../audioProbe').createAudioProbe>} [deps.audioProbe] reads a result's audio tracks from the file
  * @param {ReturnType<typeof import('../computers').createComputers>} [deps.computers] other computers a download can go to
  */
 function downloadRoutes({
-  qbt, torrents, notifier, now = Date.now, seenFile, foldersFile, skipsFile, logger, pinGuard, afterDelete, recycleBin, onAdded, tvFolder, shows, jackett,
+  qbt, torrents, notifier, now = Date.now, seenFile, foldersFile, skipsFile, logger, pinGuard, afterDelete, recycleBin, onAdded, tvFolder, firstDrive, shows, jackett,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   resolvePage = resolveWithPlugin, diskUsage, mediaDrive, lowDiskGB = 10, audioProbe, trial = false, computers,
 }) {
@@ -809,7 +810,11 @@ function downloadRoutes({
     let sum = 0;
     for (const t of list) {
       if (Number(t?.progress) >= 1 || TAKES_NO_SPACE.test(String(t?.state || '')) || tagsOf(t).includes(PROBE_TAG)) continue;
-      const other = await driveOf(t?.save_path);
+      // Where it is put together, which can be another drive than where it goes.
+      const where = String(t?.download_path || t?.save_path || '');
+      // Not asked of the extra drive, which may hang.
+      if (firstDrive?.holds(where)) continue;
+      const other = await driveOf(where);
       if (drive !== null && other !== null && other !== drive) continue;
       // A magnet without its file list has no size yet.
       const left = Number(t?.size) > 0 ? Number(t.amount_left) : announced.get(t?.hash);
@@ -1108,7 +1113,9 @@ function downloadRoutes({
     const before = new Set(list.map((t) => t?.hash).filter(Boolean));
     if (known && before.has(known)) {
       const readFiles = () => qbt.call(`/api/v2/torrents/files?hash=${known}`);
-      if (await lostItsFiles(list.find((t) => t.hash === known), readFiles, await tvFolder?.().catch(() => null) ?? null)) {
+      const there = list.find((t) => t.hash === known);
+      const tvRoot = firstDrive?.holds(String(there?.content_path || '')) ? firstDrive.tv : await tvFolder?.().catch(() => null) ?? null;
+      if (await lostItsFiles(there, readFiles, tvRoot)) {
         // Deleted in Plex or by hand while it was still listed: only the entry is left.
         assertAccepted(await qbt.call('/api/v2/torrents/delete', { method: 'POST', headers: FORM, body: `hashes=${known}&deleteFiles=false` }), 'add it again');
         for (let i = 0; i < ADD_CHECKS && (await listHashes()).has(known); i++) await sleep(ADD_CHECK_MS);
@@ -1121,7 +1128,8 @@ function downloadRoutes({
         return { success: true, duplicate: true, hash: known };
       }
     }
-    await assertRoom(list, sizeBytes);
+    const toFirst = Boolean(firstDrive?.enabled) && await firstDrive?.takes(sizeBytes, list);
+    if (!toFirst) await assertRoom(list, sizeBytes);
 
     // TV goes in the TV library's folder: Plex's Movies library skips episodes,
     // so a season saved with the movies never shows up anywhere.
@@ -1130,9 +1138,13 @@ function downloadRoutes({
     // Without a hash to look for, a tag of its own tells this one from others still on their way.
     const ownTag = known ? JARVIS_TAG : `${JARVIS_TAG}-add-${crypto.randomBytes(6).toString('hex')}`;
     if (!known) fields.tags = `${JARVIS_TAG},${ownTag}`;
+    if (toFirst && firstDrive) {
+      Object.assign(fields, { autoTMM: 'false', downloadPath: firstDrive.incomplete, useDownloadPath: 'true', sequentialDownload: 'true' });
+      if (input?.mediaType !== 'tv') fields.savepath = firstDrive.movies;
+    }
     // Laid out like the rest of the library: <TV>\<Show>\Season NN\<episodes>.
     if (input?.mediaType === 'tv' && tvFolder) {
-      const tvRoot = await tvFolder().catch(() => null);
+      const tvRoot = toFirst && firstDrive ? firstDrive.tv : await tvFolder().catch(() => null);
       if (tvRoot) {
         const releaseName = textParam(input?.releaseName, 'release name', { max: 500, required: false }) || '';
         const id = Number.isInteger(tmdbId) && tmdbId > 0 ? tmdbId : null;

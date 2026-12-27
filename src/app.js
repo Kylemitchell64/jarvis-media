@@ -22,7 +22,7 @@ const { AppError } = require('./errors');
 const { hostGuard, originGuard, securityHeaders, rateLimit, errorHandler, hostnameOf } = require('./security');
 const { catalogRoutes } = require('./routes/catalog');
 const { downloadRoutes, JARVIS_TAG } = require('./routes/downloads');
-const { createAudioProbe, findFfprobe } = require('./audioProbe');
+const { createAudioProbe, findFfprobe, PROBE_TAG } = require('./audioProbe');
 const { plexRoutes } = require('./routes/plex');
 const { systemRoutes } = require('./routes/system');
 const { accessRoutes } = require('./routes/access');
@@ -48,6 +48,7 @@ const { createComputers, NO_DOWNLOADS } = require('./computers');
 const { createTailnet } = require('./tailnet');
 const { createShare, MOUNTS } = require('./share');
 const { createDeviceMedia } = require('./deviceMedia');
+const { createFirstDrive } = require('./firstDrive');
 const { createDeviceFiles } = require('./deviceFiles');
 const { shareRoutes } = require('./routes/share');
 const { setupRoutes } = require('./routes/setup');
@@ -219,9 +220,33 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     dataFile: path.join(config.dataDir, 'deleted-files.json'),
     onChange: () => plexApi.invalidate(),
   });
+  /**
+   * The first folder of a Plex library that is on this computer. Another computer's folder is
+   * mounted read-only and can come first: a download saved there never leaves the incomplete folder.
+   * @param {'movie' | 'show'} type
+   * @returns {Promise<string | null>}
+   */
+  const ownPlexFolder = async (type) => {
+    const sections = (await plex.json('/library/sections')).Directory || [];
+    return sections.filter((/** @type {any} */ s) => s.type === type)
+      .flatMap((/** @type {any} */ s) => (s.Location || []).map((/** @type {any} */ l) => String(l.path)))
+      .find((/** @type {string} */ p) => !MOUNTS.test(`${p}/`) && !firstDrive.holds(p)) || null;
+  };
+  // downloads.tvFolder in the config, the media folders there, or else the Plex TV library's first folder on this computer.
+  const tvFolder = async () => {
+    if (config.tvDownloadFolder) return config.tvDownloadFolder;
+    if (config.mediaFolders.length) return config.mediaFolders.find((m) => m.type === 'show')?.paths[0] || null;
+    return ownPlexFolder('show');
+  };
+  const firstDrive = createFirstDrive({
+    folder: config.firstDriveFolder, keepFreeGB: config.firstDriveKeepGB,
+    qbt, tvFolder, tag: JARVIS_TAG, notTag: PROBE_TAG, logger, now, statfs,
+    onRescued: (hash) => plexScanner.forget(hash),
+    onChange: () => { if (!config.trial && !config.mainServer) deviceMedia.check(); },
+  });
   // Their media in this computer's libraries. The callbacks only run later.
   const deviceMedia = createDeviceMedia({
-    computers, plex, jellyfin, now, logger,
+    computers, plex, jellyfin, now, logger, drive: firstDrive,
     scanFolder: (folder, reason) => plexScanner.scanFolder(folder, reason),
     onChange: () => {
       plexApi.invalidate();
@@ -252,6 +277,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     getMachineId: plexApi.getMachineId,
     plexEvents: plexEvents.connected,
     getSeeding: () => seeding.stopWhenDone,
+    extraSpace: firstDrive.space,
     lowDiskGB: settings.lowDiskGB,
     seedRemoveMinutes: settings.seedRemoveMinutes,
   });
@@ -348,18 +374,6 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   });
   /** @type {import('./tvLayout').ShowFiles[]} */
   let knownShows = [];
-  /**
-   * The first folder of a Plex library that is on this computer. Another computer's folder is
-   * mounted read-only and can come first: a download saved there never leaves the incomplete folder.
-   * @param {'movie' | 'show'} type
-   * @returns {Promise<string | null>}
-   */
-  const ownPlexFolder = async (type) => {
-    const sections = (await plex.json('/library/sections')).Directory || [];
-    return sections.filter((/** @type {any} */ s) => s.type === type)
-      .flatMap((/** @type {any} */ s) => (s.Location || []).map((/** @type {any} */ l) => String(l.path)))
-      .find((/** @type {string} */ p) => !MOUNTS.test(`${p}/`)) || null;
-  };
   const downloads = downloadRoutes({
     qbt, torrents, notifier, now, logger, pinGuard, sleep, recycleBin, trial: config.trial, computers,
     jackett: requestFor('Jackett'),
@@ -377,12 +391,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
       }
       return knownShows;
     },
-    // downloads.tvFolder in the config, the media folders there, or else the Plex TV library's first folder on this computer.
-    tvFolder: async () => {
-      if (config.tvDownloadFolder) return config.tvDownloadFolder;
-      if (config.mediaFolders.length) return config.mediaFolders.find((m) => m.type === 'show')?.paths[0] || null;
-      return ownPlexFolder('show');
-    },
+    tvFolder, firstDrive,
     seenFile: path.join(config.dataDir, 'seen-links.json'),
     foldersFile: path.join(config.dataDir, 'show-folders.json'),
     skipsFile: path.join(config.dataDir, 'episode-skips.json'),
@@ -593,7 +602,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     notifier, logger, now,
     file: path.join(config.dataDir, 'alerts.json'),
   });
-  return { app, services: { tmdb, qbt, plex, notifier, access, audit, diskWatch, driveHealth, audioProbe, alerts, history, keptCopies, warmup, plexEvents, pinGuard, stack, plexScanner, deviceMedia, deviceFiles, liveTv, jellyfinMatcher, seedCleanup, seeding, sourceHealth, update, diskUsage: system.diskUsage, flushDownloads: downloads.flush } };
+  return { app, services: { tmdb, qbt, plex, notifier, access, audit, diskWatch, driveHealth, audioProbe, alerts, history, keptCopies, warmup, plexEvents, pinGuard, stack, plexScanner, deviceMedia, deviceFiles, liveTv, jellyfinMatcher, seedCleanup, seeding, firstDrive, sourceHealth, update, diskUsage: system.diskUsage, flushDownloads: downloads.flush } };
 }
 
 module.exports = { createApp };
