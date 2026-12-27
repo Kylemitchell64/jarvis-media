@@ -22,7 +22,7 @@ const { AppError } = require('./errors');
 const { hostGuard, originGuard, securityHeaders, rateLimit, errorHandler, hostnameOf } = require('./security');
 const { catalogRoutes } = require('./routes/catalog');
 const { downloadRoutes, JARVIS_TAG } = require('./routes/downloads');
-const { createAudioProbe, findFfprobe } = require('./audioProbe');
+const { createAudioProbe, findFfprobe, PROBE_TAG } = require('./audioProbe');
 const { plexRoutes } = require('./routes/plex');
 const { systemRoutes } = require('./routes/system');
 const { accessRoutes } = require('./routes/access');
@@ -48,6 +48,7 @@ const { createComputers, NO_DOWNLOADS } = require('./computers');
 const { createTailnet } = require('./tailnet');
 const { createShare, MOUNTS } = require('./share');
 const { createDeviceMedia } = require('./deviceMedia');
+const { createFirstDrive } = require('./firstDrive');
 const { createDeviceFiles } = require('./deviceFiles');
 const { shareRoutes } = require('./routes/share');
 const { setupRoutes } = require('./routes/setup');
@@ -358,8 +359,20 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     const sections = (await plex.json('/library/sections')).Directory || [];
     return sections.filter((/** @type {any} */ s) => s.type === type)
       .flatMap((/** @type {any} */ s) => (s.Location || []).map((/** @type {any} */ l) => String(l.path)))
-      .find((/** @type {string} */ p) => !MOUNTS.test(`${p}/`)) || null;
+      .find((/** @type {string} */ p) => !MOUNTS.test(`${p}/`) && !firstDrive.holds(p)) || null;
   };
+  // downloads.tvFolder in the config, the media folders there, or else the Plex TV library's first folder on this computer.
+  const tvFolder = async () => {
+    if (config.tvDownloadFolder) return config.tvDownloadFolder;
+    if (config.mediaFolders.length) return config.mediaFolders.find((m) => m.type === 'show')?.paths[0] || null;
+    return ownPlexFolder('show');
+  };
+  const firstDrive = createFirstDrive({
+    folder: config.firstDriveFolder, keepFreeGB: config.firstDriveKeepGB,
+    qbt, tvFolder, tag: JARVIS_TAG, notTag: PROBE_TAG, logger, now,
+    // Plex was asked about the folder it was stuck in, which is not a library.
+    onRescued: (hash) => plexScanner.forget(hash),
+  });
   const downloads = downloadRoutes({
     qbt, torrents, notifier, now, logger, pinGuard, sleep, recycleBin, trial: config.trial, computers,
     jackett: requestFor('Jackett'),
@@ -377,12 +390,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
       }
       return knownShows;
     },
-    // downloads.tvFolder in the config, the media folders there, or else the Plex TV library's first folder on this computer.
-    tvFolder: async () => {
-      if (config.tvDownloadFolder) return config.tvDownloadFolder;
-      if (config.mediaFolders.length) return config.mediaFolders.find((m) => m.type === 'show')?.paths[0] || null;
-      return ownPlexFolder('show');
-    },
+    tvFolder, firstDrive,
     seenFile: path.join(config.dataDir, 'seen-links.json'),
     foldersFile: path.join(config.dataDir, 'show-folders.json'),
     skipsFile: path.join(config.dataDir, 'episode-skips.json'),
@@ -403,7 +411,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     sections: async () => (config.mediaFolders.length ? config.mediaFolders : (await plex.json('/library/sections')).Directory || [])
       .map((/** @type {any} */ s) => ({ type: String(s.type), paths: s.paths || (s.Location || []).map((/** @type {any} */ l) => String(l.path)) })),
   });
-  api.use(computerRoutes({ computers, share, diskUsage: system.diskUsage, logger }));
+  api.use(computerRoutes({ computers, share, diskUsage: system.diskUsage, firstDrive, logger }));
   api.use(shareRoutes({ computers, share }));
   api.use(copyRoutes({ snapshot, keptCopies, computers }));
   api.use(setupRoutes({ rootDir: config.rootDir }));
@@ -593,7 +601,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     notifier, logger, now,
     file: path.join(config.dataDir, 'alerts.json'),
   });
-  return { app, services: { tmdb, qbt, plex, notifier, access, audit, diskWatch, driveHealth, audioProbe, alerts, history, keptCopies, warmup, plexEvents, pinGuard, stack, plexScanner, deviceMedia, deviceFiles, liveTv, jellyfinMatcher, seedCleanup, seeding, sourceHealth, update, diskUsage: system.diskUsage, flushDownloads: downloads.flush } };
+  return { app, services: { tmdb, qbt, plex, notifier, access, audit, diskWatch, driveHealth, audioProbe, alerts, history, keptCopies, warmup, plexEvents, pinGuard, stack, plexScanner, deviceMedia, deviceFiles, liveTv, jellyfinMatcher, seedCleanup, seeding, firstDrive, sourceHealth, update, diskUsage: system.diskUsage, flushDownloads: downloads.flush } };
 }
 
 module.exports = { createApp };

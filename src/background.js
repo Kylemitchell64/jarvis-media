@@ -29,6 +29,7 @@ function startBackgroundJobs({ config, services, crashFile, logger }) {
     services.audioProbe.start(); // audio checks a restart cut off
     services.plexScanner.start(); // finished downloads appear in Plex without a manual scan
     services.seedCleanup.start(); // and leave qBittorrent SEED_REMOVE_MINUTES later (files kept)
+    services.firstDrive.start(); // downloads go to the extra drive while it is there and has room
     services.seeding.start(); // keep qBittorrent's share limit in line with stopSeedingWhenDone
   }
   // What follows needs this computer's own Plex, which a contributor does not have.

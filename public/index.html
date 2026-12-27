@@ -788,7 +788,7 @@
             <span class="seed-choice-label">Download to:</span>
             <template v-for="c in takers" :key="c.id">
               <button class="btn btn-sm" role="radio" :aria-checked="downloadTo === c.id ? 'true' : 'false'" :class="downloadTo === c.id ? 'btn-white' : 'btn-ghost'"
-                :disabled="!c.online" @click="downloadTo = c.id">{{ c.name }} · {{ !c.online ? 'off' : c.freeGB === null ? 'on' : Math.floor(c.freeGB) + ' GB free' }}</button>
+                :disabled="!c.online" @click="downloadTo = c.id">{{ c.name }} · {{ !c.online ? 'off' : c.freeGB === null ? 'on' : Math.floor(c.freeGB) + ' GB free' + (c.extraGB ? ' + ' + Math.floor(c.extraGB) + ' GB on its extra drive' : '') }}</button>
             </template>
             <span class="seed-choice-hint" v-if="!canAdd" role="status">{{ computerName(downloadTo) }} is off. Turn it on, or pick another computer.</span>
           </div>

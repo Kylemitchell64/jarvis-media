@@ -41,6 +41,8 @@ const MIN_PIN_LENGTH = 4;
  * @property {number} seedRemoveMinutes Remove finished torrents from qBittorrent (files kept) this long after they finish; 0 = never
  * @property {{ type: 'movie' | 'show', paths: string[] }[]} mediaFolders This computer's library folders, for one without Plex; empty means "ask Plex"
  * @property {string} mainServer On a contributor, the main server's address: no Plex or Jellyfin is used here. Empty on the main server
+ * @property {string} firstDriveFolder A folder on an extra drive (with "movies" and "tv" in it) that downloads go to first; empty means none
+ * @property {number} firstDriveKeepGB
  * @property {string} tvDownloadFolder Where TV downloads are saved; empty means "the Plex TV library's folder"
  * @property {string[]} allowedHosts Extra Host header names to accept
  * @property {string} computerName What this computer is called when there is more than one
@@ -188,6 +190,11 @@ function loadConfig(env = process.env, options = {}) {
     if (!HOSTNAME_PATTERN.test(host)) problems.push(`ALLOWED_HOSTS contains an invalid name: "${host}"`);
   }
 
+  const firstDriveFolder = text('FIRST_DRIVE_FOLDER');
+  if (firstDriveFolder && !path.isAbsolute(firstDriveFolder)) problems.push(`downloads.firstDrive.folder must be a full path (got "${firstDriveFolder}")`);
+  const firstDriveKeepGB = Number(text('FIRST_DRIVE_KEEP_GB') || 5);
+  if (!Number.isFinite(firstDriveKeepGB) || firstDriveKeepGB < 0) problems.push('downloads.firstDrive.keepFreeGB must be a number of GB');
+
   if (problems.length) {
     const error = new Error(`Invalid configuration in .env:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
     error.name = 'ConfigError';
@@ -226,6 +233,8 @@ function loadConfig(env = process.env, options = {}) {
     mediaFolders,
     mainServer,
     tvDownloadFolder: text('TV_DOWNLOAD_FOLDER'),
+    firstDriveFolder,
+    firstDriveKeepGB,
     allowedHosts,
     searchSourcesDir,
     computerName: text('COMPUTER_NAME').slice(0, 30) || os.hostname(),
