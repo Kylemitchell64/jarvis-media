@@ -1125,7 +1125,8 @@ function downloadRoutes({
         return { success: true, duplicate: true, hash: known };
       }
     }
-    await assertRoom(list, sizeBytes);
+    const toFirst = Boolean(firstDrive?.enabled) && await firstDrive?.takes(sizeBytes, list);
+    if (!toFirst) await assertRoom(list, sizeBytes);
 
     // TV goes in the TV library's folder: Plex's Movies library skips episodes,
     // so a season saved with the movies never shows up anywhere.
@@ -1134,8 +1135,10 @@ function downloadRoutes({
     // Without a hash to look for, a tag of its own tells this one from others still on their way.
     const ownTag = known ? JARVIS_TAG : `${JARVIS_TAG}-add-${crypto.randomBytes(6).toString('hex')}`;
     if (!known) fields.tags = `${JARVIS_TAG},${ownTag}`;
-    const toFirst = Boolean(firstDrive?.enabled) && await firstDrive?.takes(sizeBytes, list);
-    if (toFirst && firstDrive && input?.mediaType !== 'tv') Object.assign(fields, { savepath: firstDrive.movies, autoTMM: 'false' });
+    if (toFirst && firstDrive) {
+      Object.assign(fields, { autoTMM: 'false', downloadPath: firstDrive.incomplete, useDownloadPath: 'true', sequentialDownload: 'true' });
+      if (input?.mediaType !== 'tv') fields.savepath = firstDrive.movies;
+    }
     // Laid out like the rest of the library: <TV>\<Show>\Season NN\<episodes>.
     if (input?.mediaType === 'tv' && tvFolder) {
       const tvRoot = toFirst && firstDrive ? firstDrive.tv : await tvFolder().catch(() => null);

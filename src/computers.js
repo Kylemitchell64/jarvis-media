@@ -280,7 +280,7 @@ function createComputers({
     list() {
       return Promise.all(others.map(async (computer) => {
         const { online, disk } = await state(computer);
-        return { id: computer.id, name: computer.name, online, freeGB: online ? String(disk.freeGB) : null, low: Boolean(disk?.low), downloads: !shareOnly.has(computer.url) };
+        return { id: computer.id, name: computer.name, online, freeGB: online ? String(disk.freeGB) : null, low: Boolean(disk?.low), downloads: !shareOnly.has(computer.url), ...(online && Number(disk.extraGB) >= 0 ? { extraGB: String(disk.extraGB) } : {}) };
       }));
     },
 

@@ -31,6 +31,7 @@ const TV_VERSION_FILE = 'jarvis-tv.version';
  * @param {ReturnType<typeof import('../watchlist').createWatchlists>} deps.watchlists
  * @param {import('../pinGuard').PinGuard} deps.pinGuard
  * @param {() => Promise<string>} deps.getMachineId
+ * @param {() => Promise<{ free: number } | null>} [deps.extraSpace] room on the extra drive
  * @param {() => boolean} [deps.getSeeding] the current stopSeedingWhenDone choice
  * @param {() => boolean} [deps.plexEvents] whether Plex's event stream is connected
  * @param {() => number} [deps.now]
@@ -38,7 +39,7 @@ const TV_VERSION_FILE = 'jarvis-tv.version';
  * @param {() => number} [deps.lowDiskGB] the current low-disk threshold
  * @param {() => number} [deps.seedRemoveMinutes] the current minutes until finished downloads leave qBittorrent
  */
-function systemRoutes({ config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier, watchlists, pinGuard, getMachineId, getSeeding, plexEvents = () => false, now = Date.now, statfs = fsp.statfs, lowDiskGB = () => config.lowDiskGB, seedRemoveMinutes = () => config.seedRemoveMinutes }) {
+function systemRoutes({ config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier, watchlists, pinGuard, getMachineId, getSeeding, extraSpace, plexEvents = () => false, now = Date.now, statfs = fsp.statfs, lowDiskGB = () => config.lowDiskGB, seedRemoveMinutes = () => config.seedRemoveMinutes }) {
   const router = express.Router();
   const startedAt = now();
   const tvApkPath = path.join(config.rootDir, 'tv', TV_APK_NAME);
@@ -78,7 +79,7 @@ function systemRoutes({ config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier
   }
 
   async function diskUsage() {
-    const stat = await statfs(config.mediaDrive);
+    const [stat, extra] = await Promise.all([statfs(config.mediaDrive), extraSpace?.()]);
     const total = stat.blocks * stat.bsize;
     const free = stat.bavail * stat.bsize;
     const used = total - free;
@@ -89,6 +90,7 @@ function systemRoutes({ config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier
       totalGB: (total / BYTES_PER_GB).toFixed(1),
       percentUsed: total > 0 ? ((used / total) * 100).toFixed(0) : '0',
       low: free / BYTES_PER_GB < lowDiskGB(),
+      ...(extra ? { extraGB: (extra.free / BYTES_PER_GB).toFixed(1) } : {}),
       // Read by the other computers, so they do not offer this one for downloads.
       ...(config.takesDownloads ? {} : { downloads: false }),
     };
