@@ -811,7 +811,10 @@ function downloadRoutes({
     for (const t of list) {
       if (Number(t?.progress) >= 1 || TAKES_NO_SPACE.test(String(t?.state || '')) || tagsOf(t).includes(PROBE_TAG)) continue;
       // Where it is put together, which can be another drive than where it goes.
-      const other = await driveOf(t?.download_path || t?.save_path);
+      const where = String(t?.download_path || t?.save_path || '');
+      // Not asked of the extra drive, which may hang.
+      if (firstDrive?.holds(where)) continue;
+      const other = await driveOf(where);
       if (drive !== null && other !== null && other !== drive) continue;
       // A magnet without its file list has no size yet.
       const left = Number(t?.size) > 0 ? Number(t.amount_left) : announced.get(t?.hash);

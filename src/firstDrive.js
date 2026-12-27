@@ -48,9 +48,10 @@ function below(root, folder) {
  * @param {() => void} [deps.onChange] the drive came or went
  * @param {import('./logger').Logger} [deps.logger]
  * @param {() => number} [deps.now]
+ * @param {number} [deps.timeoutMs] how long the drive may take to answer
  * @param {(folder: string) => Promise<{ bavail: number, blocks: number, bsize: number }>} [deps.statfs]
  */
-function createFirstDrive({ folder, keepFreeGB = 5, qbt, tvFolder, tag, notTag, onRescued, onChange, logger, now = Date.now, statfs = fs.statfs }) {
+function createFirstDrive({ folder, keepFreeGB = 5, qbt, tvFolder, tag, notTag, onRescued, onChange, logger, now = Date.now, statfs = fs.statfs, timeoutMs = DRIVE_TIMEOUT_MS }) {
   const movies = folder ? path.join(folder, 'movies') : '';
   const tv = folder ? path.join(folder, 'tv') : '';
   const incomplete = folder ? path.join(folder, 'incomplete') : '';
@@ -63,20 +64,28 @@ function createFirstDrive({ folder, keepFreeGB = 5, qbt, tvFolder, tag, notTag, 
   /** Hash and place that qBittorrent refused, and when. @type {Map<string, number>} */
   const refused = new Map();
 
-  /** Space on the drive, null while it is not there, undefined when it is too busy to say. @returns {Promise<{ free: number, total: number } | null | undefined>} */
-  async function look() {
-    if (!folder) return null;
+  const ask = async () => {
+    for (const dir of [movies, tv]) if (!(await fs.stat(dir)).isDirectory()) return null;
+    const s = await statfs(folder);
+    return { free: s.bavail * s.bsize, total: s.blocks * s.bsize };
+  };
+  /** The look under way, for everyone who wants to know meanwhile. @type {Promise<{ free: number, total: number } | null | undefined> | null} */
+  let looking = null;
+  /** The drive has not answered yet, however long ago that was asked. */
+  let unanswered = false;
+
+  /** @returns {Promise<{ free: number, total: number } | null | undefined>} */
+  async function lookOnce() {
     /** @type {NodeJS.Timeout | undefined} */
     let late;
-    const ask = async () => {
-      for (const dir of [movies, tv]) if (!(await fs.stat(dir)).isDirectory()) return null;
-      const s = await statfs(folder);
-      return { free: s.bavail * s.bsize, total: s.blocks * s.bsize };
-    };
+    unanswered = true;
+    // One failed look at a busy drive is not a drive that was pulled out.
+    const answer = ask()
+      .catch(() => new Promise((resolve) => { setTimeout(resolve, wasThere ? RETRY_MS : 0); }).then(ask).catch(() => null))
+      .finally(() => { unanswered = false; });
     const found = await Promise.race([
-      // One failed look at a busy drive is not a drive that was pulled out.
-      ask().catch(() => new Promise((resolve) => { setTimeout(resolve, wasThere ? RETRY_MS : 0); }).then(ask).catch(() => null)),
-      new Promise((resolve) => { late = setTimeout(() => resolve(undefined), DRIVE_TIMEOUT_MS); }),
+      answer,
+      new Promise((resolve) => { late = setTimeout(() => resolve(undefined), timeoutMs); }),
     ]);
     clearTimeout(late);
     if (found !== undefined && wasThere !== Boolean(found)) {
@@ -86,6 +95,20 @@ function createFirstDrive({ folder, keepFreeGB = 5, qbt, tvFolder, tag, notTag, 
       if (!first) onChange?.();
     }
     return /** @type {any} */ (found);
+  }
+
+  /**
+   * Space on the drive, null while it is not there, undefined when it does not say.
+   * The time limit cannot end a call to a drive that hangs, and each one holds a
+   * thread that all file work shares. So nothing more is asked until it answers.
+   * @returns {Promise<{ free: number, total: number } | null | undefined>}
+   */
+  async function look() {
+    if (!folder) return null;
+    if (looking) return looking;
+    if (unanswered) return undefined;
+    looking = lookOnce().finally(() => { looking = null; });
+    return looking;
   }
   /** Space on the drive, or null. */
   const space = async () => await look() ?? null;

@@ -60,6 +60,31 @@ test('extra drive: takes what fits, and nothing when it is full or away', async 
   assert.equal(await drive.space(), null);
 });
 
+test('extra drive: one that hangs is asked once, however often somebody wants to know', async (t) => {
+  const { drive: there } = setUp(t);
+  let calls = 0;
+  /** @type {(value: any) => void} */
+  let answer = () => undefined;
+  const drive = createFirstDrive({
+    folder: path.dirname(there.movies), qbt: { call: async () => [] }, tvFolder: async () => null, tag: 'jarvis', timeoutMs: 20,
+    statfs: () => { calls += 1; return new Promise((resolve) => { answer = resolve; }); },
+  });
+  assert.deepEqual(await Promise.all([drive.look(), drive.look(), drive.space()]), [undefined, undefined, null]);
+  for (let i = 0; i < 3; i++) await drive.check();
+  assert.equal(await drive.space(), null);
+  assert.equal(await drive.takes(1, []), false);
+  assert.equal(calls, 1);
+  assert.equal(drive.away(), false, 'too busy is not gone');
+
+  const size = { bavail: 10, blocks: 20, bsize: GB };
+  answer(size); // the late answer is old: the drive is asked again
+  await new Promise((resolve) => { setTimeout(resolve, 5); });
+  const next = drive.space();
+  while (calls < 2) await new Promise((resolve) => { setImmediate(resolve); });
+  answer(size);
+  assert.deepEqual(await next, { free: 10 * GB, total: 20 * GB });
+});
+
 test('extra drive: off without a folder', async () => {
   const drive = createFirstDrive({ folder: '', qbt: { call: async () => assert.fail('not asked') }, tvFolder: async () => null, tag: 'jarvis' });
   assert.equal(drive.enabled, false);
@@ -74,7 +99,7 @@ test('extra drive: one that turns out too big goes home, one without data yet th
   add('begun', home.movie, 2, { completed: GB });
   await drive.check();
   assert.deepEqual(state.moves, [['big', home.movie], ['show', path.join(drive.tv, 'Show', 'Season 01')]]);
-  assert.deepEqual(state.other, ['setDownloadPath big own/incomplete', 'setDownloadPath show ssd/media/incomplete', 'toggleSequentialDownload show']);
+  assert.deepEqual(state.other, [`setDownloadPath big ${path.join('own', 'incomplete')}`, `setDownloadPath show ${path.join('ssd', 'media', 'incomplete')}`, 'toggleSequentialDownload show']);
   await drive.check();
   assert.equal(state.moves.length, 2, 'nothing more to change');
 });
