@@ -286,12 +286,14 @@
       off(pick, busy);
       pick.dataset.autofocus = '';
       row.append(words, pick);
-      const out = [row, toggle('auto', `Back up media to ${main ? main.name : 'the backup drive'} after you've finished watching`,
-        main ? 'From when you turn it on, in Plex or Jellyfin. Copied while nobody is watching.' : 'Choose a backup drive first.',
+      const out = [row, toggle('auto', 'Automatically back up media after you\'ve finished watching',
+        main ? `To ${main.name}, from when you turn this on. Copied while nobody is watching.` : 'Choose a backup drive first.',
         data.auto, busy || !main, () => run(() => call('/options', { auto: !data.auto })))];
       if (data.canFreeUp) {
-        out.push(toggle('free', 'Free up the internal drive after that', 'Removes what you watched from it once the copy on the external drive is checked. That copy may then be the only one.',
-          data.freeUp, busy, () => run(() => call('/options', { freeUp: !data.freeUp }))));
+        // Only what goes to the external drive by itself is ever removed here.
+        const can = data.auto && data.backupDrive === 'drive';
+        out.push(toggle('free', 'Free up the internal drive after automatic backups', data.auto && !can ? 'Only when the external drive is the backup drive.' : 'Removes it there once the copy on the external drive is checked. That copy may then be the only one.',
+          data.freeUp && can, busy || !can, () => run(() => call('/options', { freeUp: !data.freeUp }))));
       }
       if (data.copying || data.left) {
         out.push(el('div', 'st-note', [data.copying ? `Copying "${data.copying}" now.` : '', data.left ? `${data.left} left to back up (${size(data.leftBytes)})${!data.copying && data.waiting ? ', waiting until nobody is watching' : ''}.` : ''].filter(Boolean).join(' ')));

@@ -189,7 +189,7 @@ describe('the remote keeps its place', () => {
     await page.waitForSelector('[aria-label="Change backup drive"]');
     await settled(page);
     assert.equal(await here(page), 'pick');
-    for (const id of ['auto', 'free', 'auto', 'test-drive']) {
+    for (const id of ['auto', 'free', 'test-drive']) {
       await page.locator(`[data-id="${id}"]`).focus();
       await page.keyboard.press('Enter');
       await page.waitForTimeout(60);
@@ -197,7 +197,7 @@ describe('the remote keeps its place', () => {
       await page.waitForTimeout(400);
       assert.equal(await here(page), id, 'after that');
     }
-    assert.deepEqual([data.auto, data.freeUp], [false, true]);
+    assert.deepEqual([data.auto, data.freeUp], [true, true]);
     await page.waitForTimeout(2300); // it asks again during a test
     assert.equal(await here(page), 'test-drive');
     // The TV's browser puts it on the logo, under the sheet.

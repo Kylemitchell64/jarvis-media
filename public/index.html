@@ -1105,7 +1105,7 @@
             <div class="appearance-section" v-show="settingsPanel.page === 'storage'">
               <div v-if="!health?.mainServer" :ref="el => { storage.box = el; }"></div>
               <label class="setting-row">
-                <span>Keep free on the media drive<small>A download that would leave less than this is refused.</small></span>
+                <span>Keep free on {{ computers.find(c => c.id === 'this')?.name || 'this computer' }} (internal)<small>Downloads and copies that would leave less than this are refused.</small></span>
                 <span class="setting-input"><input type="number" min="1" max="100000" step="1" v-model.number="settingsPanel.lowDiskGB" aria-label="Gigabytes kept free"> GB</span>
               </label>
             </div>
