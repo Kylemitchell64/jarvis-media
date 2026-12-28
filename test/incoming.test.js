@@ -84,6 +84,7 @@ test('incoming: two computers: one offers what was watched, and the other fetche
     const tv = path.join(base, me, 'tv');
     for (const d of [movies, tv]) fs.mkdirSync(d, { recursive: true });
     apps[me] = await startApp({
+      driveHealthRun: async () => JSON.stringify({ disks: [{ name: 'Disk', health: me === 'desk' ? 'Warning' : 'Healthy', status: me === 'desk' ? 'Predictive Failure' : 'OK' }] }),
       env: { ACCESS_MODE: 'tailscale', ACCESS_OWNERS: 'owner@example.com', ACCESS_MEMBERS: '*', COMPUTER_NAME: me, OTHER_COMPUTERS: JSON.stringify([{ name: other, url: `https://${other}.example.ts.net` }]) },
       lookup: async (host) => [IPS[/** @type {keyof typeof IPS} */ (host.split('.')[0])]],
       statfs: async () => ({ bsize: 4096, blocks: 250000000, bavail: 25000000 }),
@@ -97,6 +98,7 @@ test('incoming: two computers: one offers what was watched, and the other fetche
         return json({ MediaContainer: { size: 0 } });
       },
     });
+    await apps[me].services.driveHealth.check();
     t.after(apps[me].close);
     return movies;
   };
@@ -107,6 +109,7 @@ test('incoming: two computers: one offers what was watched, and the other fetche
   fs.writeFileSync(path.join(from, title, 'film.en.srt'), 'hello');
 
   const { data } = await apps.laptop.api('/api/storage/5');
+  assert.deepEqual(data.drives.map((/** @type {any} */ d) => d.failing), [false, true], 'the desk says so itself');
   assert.deepEqual(data.drives.map((/** @type {any} */ d) => [d.id, d.how, d.problem]), [['this', 'direct', 'here'], ['desk', 'network', '']]);
   assert.equal((await apps.laptop.api('/api/storage/5', { method: 'POST', body: { to: 'desk', on: true } })).status, 200);
   const there = () => (fs.existsSync(path.join(to, title)) ? fs.readdirSync(path.join(to, title)).sort() : []);

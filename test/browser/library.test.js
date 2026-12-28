@@ -323,7 +323,7 @@ describe('late and missing answers', () => {
     /** @type {any} */
     const data = {
       backupDrive: '', auto: false, freeUp: false, canFreeUp: true, left: 0, leftBytes: 0, waiting: false, copying: '',
-      drives: [drive({ id: 'this', name: 'Den (internal)' }), drive({ id: 'drive', name: 'Den (external)' }), drive({ id: 'desk', name: 'Desk', how: 'network', totalBytes: null })],
+      drives: [drive({ id: 'this', name: 'Den (internal)' }), drive({ id: 'drive', name: 'Den (external)' }), drive({ id: 'desk', name: 'Desk', how: 'network', totalBytes: null, failing: true })],
     };
     /** @type {any[]} */
     const sent = [];
@@ -348,6 +348,14 @@ describe('late and missing answers', () => {
     assert.match(await page.locator('.st-card').nth(1).innerText(), /Reports no health itself/);
     assert.equal(await page.getByText('Stick').isVisible(), false, 'it is the external drive above');
     await page.click('[aria-label="Choose backup drive"]');
+    // One that may fail soon can be chosen, but not without being told.
+    assert.deepEqual(await page.locator('.st-pop .st-drive:has-text("May fail soon") .st-name').allInnerTexts(), ['Desk\nMay fail soon']);
+    if (process.env.STORAGE_SHOT) await page.screenshot({ path: `${process.env.STORAGE_SHOT}5.png` });
+    await page.click('.st-pop .st-drive:has-text("Desk")');
+    const warned = page.locator('[role="alert"]:has-text("A drive in Desk reports that it may fail soon")');
+    await warned.waitFor();
+    if (process.env.STORAGE_SHOT) await page.screenshot({ path: `${process.env.STORAGE_SHOT}6.png` });
+    await page.click('[aria-label="Change backup drive"]');
     await page.click('.st-pop .st-drive:has-text("Den (external)")');
     await page.waitForSelector('text=To Den (external), from when you turn this on.');
     const free = page.locator('.toggle-row:has-text("Free up the internal drive after automatic backups")');
@@ -359,7 +367,8 @@ describe('late and missing answers', () => {
     await page.waitForSelector('text=Test: writing…');
     Object.assign(data.drives[1], { testing: '', test: { at: '2026-01-02T12:00:00Z', ok: true, writeMBs: 12.5, readMBs: 30 } });
     await page.waitForSelector('text=Test passed Jan 2 · writes 12.5 MB/s · reads 30 MB/s');
-    assert.deepEqual(sent, [{ to: 'drive' }, { auto: true }, { id: 'drive' }]);
+    assert.equal(await warned.count(), 0);
+    assert.deepEqual(sent, [{ to: 'desk' }, { to: 'drive' }, { auto: true }, { id: 'drive' }]);
     if (process.env.STORAGE_SHOT) await page.screenshot({ path: `${process.env.STORAGE_SHOT}4.png` });
   }));
 });

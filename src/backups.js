@@ -42,7 +42,7 @@ const DRIVE = 'drive';
 
 /**
  * A drive that titles can be on. The folders are there for the ones on this computer.
- * @typedef {{ id: string, name: string, how: 'direct' | 'network', online: boolean, receives: boolean, busy?: boolean, free: number, total?: number, keep: number, movies?: string, tv?: string, incomplete?: string }} Place
+ * @typedef {{ id: string, name: string, how: 'direct' | 'network', online: boolean, receives: boolean, failing?: boolean, busy?: boolean, free: number, total?: number, keep: number, movies?: string, tv?: string, incomplete?: string }} Place
  */
 /** @typedef {{ from: string, to: string, rest: string }} Copy */
 /** @typedef {{ kind: 'movie' | 'tv', roots: string[], items: any[] }} Library */
@@ -384,7 +384,7 @@ function createBackups({
           const away = next.length && next.every((item) => versions(item).every((m) => filesOf(m).some((f) => !drives.find((d) => d.id === placeOf(f))?.online)))
             ? drives.find((d) => d.id === placeOf(filesOf(versions(next[0])[0])[0] || ''))?.name || '' : '';
           return {
-            id: p.id, name: p.name, how: p.how, problem, on: to.includes(p.id),
+            id: p.id, name: p.name, how: p.how, failing: Boolean(p.failing), problem, on: to.includes(p.id),
             here: there.length,
             hereBytes: there.reduce((sum, item) => sum + Math.max(0, ...versions(item).filter((m) => isOn(m, p.id)).map(bytesOf)), 0),
             freeBytes: p.online ? p.free : null, totalBytes: p.total || null, needBytes: need, keepBytes: p.keep, promisedBytes: others,
@@ -449,7 +449,7 @@ function createBackups({
       drives: got.drives.map((p) => {
         const others = promisedOn(p, got);
         return {
-          id: p.id, name: p.name, how: p.how, busy: Boolean(p.busy),
+          id: p.id, name: p.name, how: p.how, failing: Boolean(p.failing), busy: Boolean(p.busy),
           problem: !p.online ? 'off' : p.how === 'network' && !p.receives ? 'old' : p.free - others <= p.keep ? 'room' : '',
           freeBytes: p.online ? p.free : null, totalBytes: p.total || null, keepBytes: p.keep, promisedBytes: others, full: p.online && p.free <= p.keep,
           test: tests[p.id] || null, testing: testing?.id === p.id ? testing.step : '',

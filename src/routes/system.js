@@ -32,6 +32,7 @@ const TV_VERSION_FILE = 'jarvis-tv.version';
  * @param {import('../pinGuard').PinGuard} deps.pinGuard
  * @param {() => Promise<string>} deps.getMachineId
  * @param {() => Promise<{ free: number } | null>} [deps.extraSpace] room on the extra drive
+ * @param {() => boolean} [deps.driveFailing] whether a drive in this computer may fail soon
  * @param {() => boolean} [deps.getSeeding] the current stopSeedingWhenDone choice
  * @param {() => boolean} [deps.plexEvents] whether Plex's event stream is connected
  * @param {() => number} [deps.now]
@@ -39,7 +40,7 @@ const TV_VERSION_FILE = 'jarvis-tv.version';
  * @param {() => number} [deps.lowDiskGB] the current low-disk threshold
  * @param {() => number} [deps.seedRemoveMinutes] the current minutes until finished downloads leave qBittorrent
  */
-function systemRoutes({ config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier, watchlists, pinGuard, getMachineId, getSeeding, extraSpace, plexEvents = () => false, now = Date.now, statfs = fsp.statfs, lowDiskGB = () => config.lowDiskGB, seedRemoveMinutes = () => config.seedRemoveMinutes }) {
+function systemRoutes({ config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier, watchlists, pinGuard, getMachineId, getSeeding, extraSpace, driveFailing = () => false, plexEvents = () => false, now = Date.now, statfs = fsp.statfs, lowDiskGB = () => config.lowDiskGB, seedRemoveMinutes = () => config.seedRemoveMinutes }) {
   const router = express.Router();
   const startedAt = now();
   const tvApkPath = path.join(config.rootDir, 'tv', TV_APK_NAME);
@@ -93,6 +94,8 @@ function systemRoutes({ config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier
       ...(extra ? { extraGB: (extra.free / BYTES_PER_GB).toFixed(1) } : {}),
       // Read by the other computers: this one can be sent titles to keep (incoming.js).
       receives: true,
+      // Read by the other computers, which then warn before backing up to this one.
+      ...(driveFailing() ? { failing: true } : {}),
       // Read by the other computers, so they do not offer this one for downloads.
       ...(config.takesDownloads ? {} : { downloads: false }),
     };

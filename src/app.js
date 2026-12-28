@@ -273,12 +273,12 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
       const list = [];
       if (movies && tv) {
         const room = await roomAt(tv).catch(() => null);
-        list.push({ id: OWN, name: `${computers.name} (internal)`, how: 'direct', online: Boolean(room), receives: true, free: room?.free ?? 0, total: room?.total, keep: settings.lowDiskGB() * BYTES_PER_GB, movies, tv, incomplete: path.join(tv, '.jarvis-moving') });
+        list.push({ id: OWN, name: `${computers.name} (internal)`, how: 'direct', failing: driveHealth.failing(false), online: Boolean(room), receives: true, free: room?.free ?? 0, total: room?.total, keep: settings.lowDiskGB() * BYTES_PER_GB, movies, tv, incomplete: path.join(tv, '.jarvis-moving') });
       }
       // One that does not answer for a moment is still connected, and has about the room it had.
       if (extra) extraRoom = extra;
-      if (firstDrive.enabled) list.push({ id: DRIVE, name: `${computers.name} (external)`, how: 'direct', online: extra !== null && !firstDrive.away(), receives: true, busy: extra === undefined, ...extraRoom, keep: firstDrive.keepFreeGB * BYTES_PER_GB, movies: firstDrive.movies, tv: firstDrive.tv, incomplete: firstDrive.incomplete });
-      for (const c of others) list.push({ id: c.id, name: c.name, how: 'network', online: c.online, receives: Boolean(c.receives), free: Number(c.freeGB || 0) * BYTES_PER_GB, total: Number(c.totalGB || 0) * BYTES_PER_GB, keep: settings.lowDiskGB() * BYTES_PER_GB });
+      if (firstDrive.enabled) list.push({ id: DRIVE, name: `${computers.name} (external)`, how: 'direct', failing: driveHealth.failing(true), online: extra !== null && !firstDrive.away(), receives: true, busy: extra === undefined, ...extraRoom, keep: firstDrive.keepFreeGB * BYTES_PER_GB, movies: firstDrive.movies, tv: firstDrive.tv, incomplete: firstDrive.incomplete });
+      for (const c of others) list.push({ id: c.id, name: c.name, how: 'network', failing: Boolean(c.failing), online: c.online, receives: Boolean(c.receives), free: Number(c.freeGB || 0) * BYTES_PER_GB, total: Number(c.totalGB || 0) * BYTES_PER_GB, keep: settings.lowDiskGB() * BYTES_PER_GB });
       return list;
     },
     placeOf: (file) => (firstDrive.holds(file) ? DRIVE : /^\/mnt\/jarvis\/([a-z0-9-]+)\//.exec(file)?.[1] || OWN),
@@ -347,7 +347,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     getMachineId: plexApi.getMachineId,
     plexEvents: plexEvents.connected,
     getSeeding: () => seeding.stopWhenDone,
-    extraSpace: firstDrive.space,
+    driveFailing: () => driveHealth.failing(), extraSpace: firstDrive.space,
     lowDiskGB: settings.lowDiskGB,
     seedRemoveMinutes: settings.seedRemoveMinutes,
   });
