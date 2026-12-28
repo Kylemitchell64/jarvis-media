@@ -8,6 +8,8 @@ Your own movies and shows, on your own server, with a streaming-style home scree
 
 No media is included. Jarvis can also manage downloads through qBittorrent; it comes with no search plugins or site lists of its own ([docs/DOWNLOADS.md](docs/DOWNLOADS.md)). Use it only for media you have the right to copy or download.
 
+What is being worked on next: [docs/ROADMAP.md](docs/ROADMAP.md).
+
 ## Add your own movies
 
 1. Make a video file from a disc you own, with the tool you prefer and where your law allows it. Jarvis does not rip or decrypt discs.
