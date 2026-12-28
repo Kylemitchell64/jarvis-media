@@ -232,4 +232,23 @@ describe('late and missing answers', () => {
     await page.waitForSelector('text=Fill in both numbers.');
     assert.equal(saves, 0);
   }));
+
+  it('offers to back a show up after watching, and says how far it is', () => onHome(async (page) => {
+    let on = false;
+    await play(page, '/api/import', () => ({ files: [] }));
+    await play(page, '/api/plex/library', () => ({ movies: [], shows: [{ key: '7', title: 'Show 7', year: 2000, size: GB, episodeCount: 3, seasons: [], addedAt: 1 }], canDelete: true }));
+    await page.route((url) => url.pathname === '/api/drive/backup/7', async (r) => {
+      if (r.request().method() === 'POST') on = r.request().postDataJSON().on;
+      await r.fulfill({ json: { enabled: true, on, note: on ? '2 of 3 on the external drive' : '' } });
+    });
+    await openHome(page, preview.url);
+    await openLibrary(page);
+    await page.click('.seg-btn:has-text("TV Shows")');
+    await page.locator('[role="button"]:has-text("Show 7")').first().click();
+    await page.click('button:text-is("Back up after watching")');
+    await page.waitForSelector('text=2 of 3 on the external drive');
+    await page.click('button[aria-pressed="true"]:has-text("Backing up after watching")');
+    await page.waitForSelector('button:text-is("Back up after watching")');
+    assert.equal(on, false);
+  }));
 });

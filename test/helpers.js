@@ -58,9 +58,10 @@ function fakeUpstream(handler) {
  * @param {(host: string) => Promise<string[]>} [options.lookup] fake name lookup
  * @param {ReturnType<typeof import('../src/tailnet').createTailnet>} [options.tailnet] fake Tailscale status
  * @param {string} [options.plexDir] a folder with Plex's databases
+ * @param {(dir: string) => Promise<{ bsize: number, blocks: number, bavail: number }>} [options.statfs] fake room on the disks
  * @param {Record<string, any>} [options.stackOptions] fakes for the stack (launch, listProcesses)
  */
-async function startApp({ upstream = () => undefined, env = {}, now, fileExists, rootDir: reuseRoot, updateOptions, stackOptions, lookup, tailnet, plexDir } = {}) {
+async function startApp({ upstream = () => undefined, env = {}, now, fileExists, rootDir: reuseRoot, updateOptions, stackOptions, lookup, tailnet, plexDir, statfs } = {}) {
   // Pass the rootDir of an earlier app to simulate a restart of the same install.
   const rootDir = reuseRoot ?? fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-'));
   fs.mkdirSync(path.join(rootDir, 'public'), { recursive: true });
@@ -83,7 +84,7 @@ async function startApp({ upstream = () => undefined, env = {}, now, fileExists,
     now,
     fileExists: fileExists ?? (async () => false),
     stackOptions,
-    statfs: async () => ({ bsize: 4096, blocks: 250000000, bavail: 6000000 }),
+    statfs: statfs ?? (async () => ({ bsize: 4096, blocks: 250000000, bavail: 6000000 })),
     machineName: 'TEST-PC',
   });
   const server = await new Promise((resolve) => {

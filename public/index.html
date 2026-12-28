@@ -597,7 +597,9 @@
             <button v-else-if="libItem.jellyfinUrl" class="btn btn-white btn-sm" data-autofocus @click="openInJellyfin(libItem.jellyfinUrl)">&#9654; Play in Jellyfin</button>
             <button v-if="libItem.canDelete && can.delete && libItem.kind === 'movie'" class="btn btn-danger btn-sm" @click="delMovie(libItem)">Delete movie</button>
             <button v-if="libItem.kind === 'show' && libItem.source === 'plex'" class="btn btn-accent btn-sm" @click="openMissingFor(libItem)">Missing episodes</button>
+            <button v-if="backup && libItem.source === 'plex'" class="btn btn-accent btn-sm" :aria-pressed="backup.on ? 'true' : 'false'" :disabled="backupBusy" @click="toggleBackup">{{ backup.on ? '✓ Backing up after watching' : 'Back up after watching' }}</button>
             <button v-if="libItem.canDelete && can.delete && libItem.kind === 'show'" class="btn btn-danger btn-sm" @click="delShow(libItem)">Delete whole show</button>
+            <div v-if="backup?.note && libItem.source === 'plex'" class="lib-facts dim" role="status">{{ backup.note }}</div>
           </div>
         </div>
 

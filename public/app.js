@@ -1600,6 +1600,38 @@ createApp({
       libItem.value = { ...item, kind };
       document.body.style.overflow = 'hidden';
       if (item.source === 'jellyfin') findLibraryInJellyfin(item.key);
+      else loadBackup(item.key);
+    }
+
+    // "Back up after watching": what was watched of this title goes to this computer's extra drive.
+    const backup = ref(null);
+    const backupBusy = ref(false);
+    async function loadBackup(key) {
+      backup.value = null;
+      if (!can.value.manage) return;
+      try {
+        const res = await fetch(`/api/drive/backup/${encodeURIComponent(key)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.enabled && libItem.value?.key === key) backup.value = data;
+      } catch { /* no button */ }
+    }
+    async function toggleBackup() {
+      const key = libItem.value?.key;
+      if (!key || !backup.value || backupBusy.value) return;
+      backupBusy.value = true;
+      try {
+        const res = await fetch(`/api/drive/backup/${encodeURIComponent(key)}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on: !backup.value.on }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Could not change it');
+        if (libItem.value?.key === key) backup.value = data;
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        backupBusy.value = false;
+      }
     }
 
     // "Play in Jellyfin" for a title from the Library tab: the item's page in Jellyfin.
@@ -2584,7 +2616,7 @@ createApp({
       sortedLibrary, libraryTotals, canFree, showCanFree, STALE_DAYS, formatRes, formatDate,
       setTab, loadLibrary, openLibItem, manageOwned,
       confirmDelete,
-      delMovie, delShow, delSeason, delEpisode,
+      delMovie, delShow, delSeason, delEpisode, backup, backupBusy, toggleBackup,
       health, notice, plexHome, myList, trailer, trailerKey, providers, freeProviders,
       heroPool, heroIndex, heroGo, heroLoading, heroHold, homeFailed, offline, loadHome, detailLoading,
       goBack, inMyList, toggleMyList, openInPlex, openHomeCard, openTrailer, detailJellyfin, openInJellyfin,

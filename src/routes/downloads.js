@@ -481,7 +481,7 @@ function createSeenUrls({ file, now, logger, sizes }) {
  * @param {string} [deps.mediaDrive] the folder or drive that free space is about
  * @param {number | (() => number)} [deps.lowDiskGB] keep at least this much free after an add
  * @param {() => Promise<string | null>} [deps.tvFolder] where TV downloads are saved
- * @param {ReturnType<typeof import('../firstDrive').createFirstDrive>} [deps.firstDrive] an extra drive that downloads go to while it has room
+ * @param {ReturnType<typeof import('../firstDrive').createFirstDrive>} [deps.firstDrive] an extra drive, for what this computer has no room for
  * @param {() => Promise<import('../tvLayout').ShowFiles[]>} [deps.shows] the shows in the library, to find the folder one is in
  * @param {(url: string, options?: import('../http').RequestOptions) => Promise<Response>} [deps.jackett] fetches Jackett's download links
  * @param {ReturnType<typeof import('../audioProbe').createAudioProbe>} [deps.audioProbe] reads a result's audio tracks from the file
@@ -1128,8 +1128,14 @@ function downloadRoutes({
         return { success: true, duplicate: true, hash: known };
       }
     }
-    const toFirst = Boolean(firstDrive?.enabled) && await firstDrive?.takes(sizeBytes, list);
-    if (!toFirst) await assertRoom(list, sizeBytes);
+    // Made on this computer's own disk and moved to the extra drive after; straight to it only without room here.
+    let toFirst = false;
+    try {
+      await assertRoom(list, sizeBytes);
+    } catch (err) {
+      toFirst = Boolean(firstDrive?.enabled) && Boolean(await firstDrive?.takes(sizeBytes, list));
+      if (!toFirst) throw err;
+    }
 
     // TV goes in the TV library's folder: Plex's Movies library skips episodes,
     // so a season saved with the movies never shows up anywhere.

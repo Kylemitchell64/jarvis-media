@@ -49,6 +49,7 @@ const { createTailnet } = require('./tailnet');
 const { createShare, MOUNTS } = require('./share');
 const { createDeviceMedia } = require('./deviceMedia');
 const { createFirstDrive } = require('./firstDrive');
+const { createDriveMover } = require('./driveMover');
 const { createDeviceFiles } = require('./deviceFiles');
 const { shareRoutes } = require('./routes/share');
 const { setupRoutes } = require('./routes/setup');
@@ -244,6 +245,30 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     onRescued: (hash) => plexScanner.forget(hash),
     onChange: () => { if (!config.trial && !config.mainServer) deviceMedia.check(); },
   });
+  const driveMover = createDriveMover({
+    drive: firstDrive, logger, now,
+    downloads: async () => {
+      const list = await qbt.call('/api/v2/torrents/info');
+      if (!Array.isArray(list)) throw new Error('qBittorrent did not say what it has');
+      return list;
+    },
+    // Not known counts as watching.
+    idle: () => Promise.all([plex.json('/status/sessions').then((mc) => (mc.Metadata || []).length > 0), jellyfin.playing()])
+      .then((watching) => !watching.some(Boolean), () => false),
+    libraries: async () => {
+      const sections = ((await plex.json('/library/sections')).Directory || []).filter((/** @type {any} */ s) => /^(movie|show)$/.test(s.type) && /^\d+$/.test(String(s.key)));
+      return Promise.all(sections.map(async (/** @type {any} */ s) => ({
+        kind: /** @type {'movie' | 'tv'} */ (s.type === 'show' ? 'tv' : 'movie'),
+        roots: (s.Location || []).map((/** @type {any} */ l) => String(l.path)),
+        items: (await plex.json(`/library/sections/${s.key}/all?type=${s.type === 'show' ? 4 : 1}`)).Metadata || [],
+      })));
+    },
+    watchedElsewhere: () => jellyfin.watchedFiles().catch(() => new Set()),
+    isElsewhere: (file) => MOUNTS.test(file),
+    deleteItem: plex.deleteItem,
+    scanFolder: (folder, reason) => plexScanner.scanFolder(folder, reason),
+    dataFile: path.join(config.dataDir, 'drive-backups.json'),
+  });
   // Their media in this computer's libraries. The callbacks only run later.
   const deviceMedia = createDeviceMedia({
     computers, plex, jellyfin, now, logger, drive: firstDrive,
@@ -414,6 +439,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   });
   api.use(computerRoutes({ computers, share, diskUsage: system.diskUsage, logger }));
   api.use(shareRoutes({ computers, share }));
+  api.use(driveMover.router);
   api.use(copyRoutes({ snapshot, keptCopies, computers }));
   api.use(setupRoutes({ rootDir: config.rootDir }));
   // The import folder for the owner's own rips, next to the Movies library.
@@ -602,7 +628,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     notifier, logger, now,
     file: path.join(config.dataDir, 'alerts.json'),
   });
-  return { app, services: { tmdb, qbt, plex, notifier, access, audit, diskWatch, driveHealth, audioProbe, alerts, history, keptCopies, warmup, plexEvents, pinGuard, stack, plexScanner, deviceMedia, deviceFiles, liveTv, jellyfinMatcher, seedCleanup, seeding, firstDrive, sourceHealth, update, diskUsage: system.diskUsage, flushDownloads: downloads.flush } };
+  return { app, services: { tmdb, qbt, plex, notifier, access, audit, diskWatch, driveHealth, audioProbe, alerts, history, keptCopies, warmup, plexEvents, pinGuard, stack, plexScanner, deviceMedia, deviceFiles, liveTv, jellyfinMatcher, seedCleanup, seeding, firstDrive, driveMover, sourceHealth, update, diskUsage: system.diskUsage, flushDownloads: downloads.flush } };
 }
 
 module.exports = { createApp };

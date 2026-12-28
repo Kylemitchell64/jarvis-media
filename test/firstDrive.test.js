@@ -66,7 +66,7 @@ test('extra drive: one that hangs is asked once, however often somebody wants to
   /** @type {(value: any) => void} */
   let answer = () => undefined;
   const drive = createFirstDrive({
-    folder: path.dirname(there.movies), qbt: { call: async () => [] }, tvFolder: async () => null, tag: 'jarvis', timeoutMs: 20,
+    folder: path.dirname(there.movies), qbt: { call: async () => [] }, tvFolder: async () => null, tag: 'jarvis', timeoutMs: 250,
     statfs: () => { calls += 1; return new Promise((resolve) => { answer = resolve; }); },
   });
   assert.deepEqual(await Promise.all([drive.look(), drive.look(), drive.space()]), [undefined, undefined, null]);
@@ -92,24 +92,24 @@ test('extra drive: off without a folder', async () => {
   await drive.check();
 });
 
-test('extra drive: one that turns out too big goes home, one without data yet that fits goes to the drive', async (t) => {
+test('extra drive: one that turns out too big goes home, and what is made at home stays there until it is done', async (t) => {
   const { drive, state, add, home } = setUp(t);
   add('big', drive.movies, 48);
   add('show', path.join(home.tv, 'Show', 'Season 01'), 10);
   add('begun', home.movie, 2, { completed: GB });
   await drive.check();
-  assert.deepEqual(state.moves, [['big', home.movie], ['show', path.join(drive.tv, 'Show', 'Season 01')]]);
-  assert.deepEqual(state.other, [`setDownloadPath big ${path.join('own', 'incomplete')}`, `setDownloadPath show ${path.join('ssd', 'media', 'incomplete')}`, 'toggleSequentialDownload show']);
+  assert.deepEqual(state.moves, [['big', home.movie]]);
+  assert.deepEqual(state.other, [`setDownloadPath big ${path.join('own', 'incomplete')}`]);
   await drive.check();
-  assert.equal(state.moves.length, 2, 'nothing more to change');
+  assert.equal(state.moves.length, 1, 'nothing more to change');
 });
 
 test('extra drive: downloads together never take more than there is', async (t) => {
   const { drive, state, add, home } = setUp(t);
-  add('one', home.movie, 25);
-  add('two', home.movie, 25);
+  add('one', drive.movies, 30);
+  add('two', drive.movies, 30);
   await drive.check();
-  assert.deepEqual(state.moves, [['one', drive.movies]]);
+  assert.deepEqual(state.moves, [['two', home.movie]]);
 });
 
 test('extra drive: one that has begun may use the reserve, and goes on at home when the drive is full', async (t) => {
@@ -169,9 +169,9 @@ test('extra drive: finished files on the drive, moving ones and other people\'s 
 });
 
 test('extra drive: a folder qBittorrent refuses is not asked for every time', async (t) => {
-  const { drive, state, add, home } = setUp(t);
+  const { drive, state, add } = setUp(t);
   state.refuse = true;
-  add('film', home.movie, 4);
+  add('film', drive.movies, 48);
   await drive.check();
   await drive.check();
   assert.equal(state.moves.length, 1);
@@ -180,7 +180,7 @@ test('extra drive: a folder qBittorrent refuses is not asked for every time', as
   assert.equal(state.moves.length, 2);
 });
 
-test('add: films and shows are written straight to the extra drive, in order, and to this computer when it is away', async (t) => {
+test('add: downloads are made on this computer, and straight on the extra drive, in order, only without room here', async (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-first-'));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
   const media = path.join(base, 'media');
@@ -189,19 +189,21 @@ test('add: films and shows are written straight to the extra drive, in order, an
   /** @type {URLSearchParams[]} */
   const added = [];
   const link = (/** @type {number} */ n) => `magnet:?xt=urn:btih:${String(n).repeat(40)}`;
+  let freeGB = 500;
   const app = await startApp({
+    statfs: async (/** @type {any} */ dir) => ({ bavail: (String(dir).startsWith(media) ? 50 : freeGB) * 1024, blocks: 1000 * 1024, bsize: 1024 ** 2 }),
     env: { FIRST_DRIVE_FOLDER: media, TV_DOWNLOAD_FOLDER: own },
     upstream: (call) => {
       if (!isQbt(call)) return undefined;
       if (call.url.pathname === '/api/v2/auth/login') return text('Ok.', 200, { 'set-cookie': 'SID=abc; HttpOnly' });
       if (call.url.pathname === '/api/v2/search/results') {
-        return json({ results: [1, 2, 3].map((n) => ({ fileName: `Show ${n} S01 1080p`, fileSize: 1e9, nbSeeders: 100, fileUrl: link(n) })) });
+        return json({ results: [1, 2, 3, 4].map((n) => ({ fileName: `Show ${n} S01 1080p`, fileSize: 1e9, nbSeeders: 100, fileUrl: link(n) })) });
       }
       if (call.url.pathname === '/api/v2/torrents/add') {
         added.push(new URLSearchParams(call.body));
         return json({ success_count: 1, failure_count: 0, pending_count: 0 });
       }
-      if (call.url.pathname === '/api/v2/torrents/info') return json(added.map((_, i) => ({ hash: String(i + 1).repeat(40), tags: 'jarvis' })));
+      if (call.url.pathname === '/api/v2/torrents/info') return json(added.map((form) => ({ hash: String(form.get('urls')).slice(-40), tags: 'jarvis' })));
       return undefined;
     },
   });
@@ -210,8 +212,12 @@ test('add: films and shows are written straight to the extra drive, in order, an
   const add = async (/** @type {number} */ n, /** @type {string} */ mediaType) => {
     const res = await app.api('/api/library/add', { method: 'POST', body: { url: link(n), title: `Show ${n}`, mediaType, releaseName: `Show ${n} S01 1080p` } });
     assert.equal(res.data.success, true, JSON.stringify(res.data));
-    return Object.fromEntries(added[n - 1]);
+    return Object.fromEntries(added[added.length - 1]);
   };
+  const here = await add(4, 'tv');
+  assert.equal(here.savepath, path.join(own, 'Show 4', 'Season 01'));
+  assert.equal(here.downloadPath, undefined);
+  freeGB = 1;
   const film = await add(1, 'movie');
   assert.equal(film.savepath, path.join(media, 'movies'));
   assert.equal(film.downloadPath, path.join(media, 'incomplete'));
@@ -219,6 +225,7 @@ test('add: films and shows are written straight to the extra drive, in order, an
   assert.equal((await add(2, 'tv')).savepath, path.join(media, 'tv', 'Show 2', 'Season 01'));
   assert.match((await app.api('/api/disk')).data.extraGB, /^\d+\.\d$/);
   fs.rmSync(media, { recursive: true });
+  freeGB = 500;
   const home = await add(3, 'tv');
   assert.equal(home.savepath, path.join(own, 'Show 3', 'Season 01'));
   assert.equal(home.downloadPath, undefined);
