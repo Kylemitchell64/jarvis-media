@@ -327,7 +327,7 @@ describe('late and missing answers', () => {
     };
     /** @type {any[]} */
     const sent = [];
-    await page.route(/\/api\/drives$/, (r) => r.fulfill({ json: { ok: true, disks: [{ name: 'Disk', health: 'Healthy', status: '', tempC: 29, hoursOn: 1059, badSectors: 0 }] } }));
+    await page.route(/\/api\/drives$/, (r) => r.fulfill({ json: { ok: true, disks: [{ name: 'Disk', health: 'Healthy', status: '', tempC: 29, hoursOn: 1059, badSectors: 0 }, { name: 'Stick', external: true, health: 'Unknown', status: '' }] } }));
     await page.route(/\/api\/storage(\/|$)/, async (r) => {
       if (r.request().method() === 'POST') {
         const body = r.request().postDataJSON();
@@ -345,6 +345,8 @@ describe('late and missing answers', () => {
     await auto.waitFor();
     assert.equal(await auto.isDisabled(), true, 'there is no drive yet');
     assert.match(await page.locator('.st-card').first().innerText(), /50 GB free of 100 GB[^]*Healthy · 29°C · 1,059 hours on · 0 bad sectors/);
+    assert.match(await page.locator('.st-card').nth(1).innerText(), /Reports no health itself/);
+    assert.equal(await page.getByText('Stick').isVisible(), false, 'it is the external drive above');
     await page.click('[aria-label="Choose backup drive"]');
     await page.click('.st-pop .st-drive:has-text("Den (external)")');
     await page.waitForSelector('text=To Den (external), from when you turn this on.');

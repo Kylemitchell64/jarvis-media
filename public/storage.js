@@ -258,7 +258,8 @@
     }
     const bottom = el('div', 'st-foot');
     const words = el('div', 'st-stats');
-    if (health) words.append(el('div', health.health === 'Healthy' ? '' : 'st-bad', healthText(health)));
+    // Many USB drives do not tell their health.
+    if (health && !(health.external && health.health === 'Unknown')) words.append(el('div', health.health === 'Healthy' ? '' : 'st-bad', healthText(health)));
     if (testText(d)) words.append(el('div', d.test && !d.test.ok && !d.testing ? 'st-bad' : '', testText(d)));
     if (d.busy) words.append(el('div', '', 'Catching up with earlier copies'));
     if (d.how === 'network') words.append(el('div', '', d.problem === 'old' ? 'Needs the newest Jarvis to take backups' : 'Its health is in Jarvis on that computer'));
@@ -299,10 +300,15 @@
         out.push(el('div', 'st-note', [data.copying ? `Copying "${data.copying}" now.` : '', data.left ? `${data.left} left to back up (${size(data.leftBytes)})${!data.copying && data.waiting ? ', waiting until nobody is watching' : ''}.` : ''].filter(Boolean).join(' ')));
       }
       out.push(el('div', 'st-sub', 'Drives'));
-      const alone = data.disks.length === 1 ? data.disks[0] : null;
-      for (const d of data.drives) out.push(driveCard(d, d.id === 'this' ? alone : null, run, busy));
-      // With several disks nothing says which one holds the library.
-      if (!alone) for (const disk of data.disks) out.push(el('div', disk.health === 'Healthy' ? 'st-note' : 'st-note st-bad', `${disk.name}: ${healthText(disk)}`));
+      // With several disks of a kind nothing says which one holds the library.
+      const only = (external) => {
+        const some = data.disks.filter((disk) => Boolean(disk.external) === external);
+        return some.length === 1 ? some[0] : null;
+      };
+      const health = { this: only(false), drive: only(true) };
+      for (const d of data.drives) out.push(driveCard(d, health[d.id], run, busy));
+      const shown = data.drives.map((d) => health[d.id]);
+      for (const disk of data.disks.filter((x) => !shown.includes(x))) out.push(el('div', disk.health === 'Healthy' ? 'st-note' : 'st-note st-bad', `${disk.name}: ${healthText(disk)}`));
       return out;
     };
   }
