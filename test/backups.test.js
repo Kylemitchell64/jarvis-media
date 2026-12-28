@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { startApp, json } = require('./helpers');
 const { createBackups } = require('../src/backups');
-const { copyChecked, writeChecked } = require('../src/fileCopy');
+const { copyChecked, writeChecked, mountOf } = require('../src/fileCopy');
 
 const GB = 1024 ** 3;
 const SHOW = '900';
@@ -183,6 +183,12 @@ test('back up: a copy that reads back differently is an error', async (t) => {
   await assert.rejects(writeChecked(to, async (write) => { await write(Buffer.from('abc')); fs.writeFileSync(to, 'abX'); }), /something else/);
 });
 
+test('back up: finds the file system a file is on', () => {
+  const mounts = ['22 1 8:2 / / rw shared:1 - ext4 /dev/sda2 rw', '65 34 8:17 / /mnt/my\\040drive rw - fuseblk /dev/sdb1 rw', '66 34 0:50 / /mnt rw shared:2 - autofs systemd-1 rw', ''].join('\n');
+  assert.deepEqual(['/home/a.mkv', '/mnt/my drive/tv/a.mkv', '/mnt/my drive2/a.mkv'].map((f) => mountOf(mounts, f)?.device), ['/dev/sda2', '/dev/sdb1', 'systemd-1']);
+  assert.equal(mountOf('', '/a'), null);
+});
+
 test('storage: says where a title is, and which drives cannot take it', async (t) => {
   const { s, make } = setUp(t);
   s.inPlex = ['e1.mkv'];
@@ -327,7 +333,7 @@ test('storage: the drives, and testing one', async (t) => {
   assert.notEqual((await mover.overview()).drives[1].testing, '');
   await done;
   const { test: result, testing } = (await make().overview()).drives[1];
-  assert.deepEqual([result?.ok, Number(result?.writeMBs) > 0, Number(result?.readMBs) > 0, testing, parts()], [true, true, true, '', []]);
+  assert.deepEqual([result?.ok, Number(result?.writeMBs) > 0, Number(result?.readMBs) > 0 || result?.fromMemory, testing, parts()], [true, true, true, '', []]);
   await assert.rejects(mover.testDrive('desk'), /on its own computer/);
   await assert.rejects(mover.testDrive('nowhere'), /no such drive/);
   s.free = GB;

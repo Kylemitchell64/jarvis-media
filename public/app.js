@@ -1614,15 +1614,13 @@ createApp({
       if (libItem.value?.key === key) storage.where = data.where;
     }
     async function storagePart(show, key) {
-      const part = window.JarvisStorage || await loadPart('storage', 'JarvisStorage');
       await nextTick();
-      if (storage.box) await part[show](storage.box, { push: pushLayer, back: goBack }, key);
+      await (window.JarvisStorage || await loadPart('storage', 'JarvisStorage'))[show](storage.box, { push: pushLayer, back: goBack }, key);
     }
     function openStorage() {
       storage.open = true;
-      storage.error = '';
       pushLayer();
-      storagePart('load', libItem.value.key).catch(err => { storage.error = err.message; });
+      storagePart('load', libItem.value.key).catch(() => showToast('Could not load.'));
     }
 
     // "Play in Jellyfin" for a title from the Library tab: the item's page in Jellyfin.

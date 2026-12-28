@@ -47,7 +47,7 @@ const DRIVE = 'drive';
 /** @typedef {{ from: string, to: string, rest: string }} Copy */
 /** @typedef {{ kind: 'movie' | 'tv', roots: string[], items: any[] }} Library */
 /** All of a title, or without "all" only what was watched. @typedef {{ title: string, to: string[], all?: boolean }} Chosen */
-/** @typedef {{ at: string, ok: boolean, writeMBs?: number, readMBs?: number, error?: string }} TestResult */
+/** @typedef {{ at: string, ok: boolean, writeMBs?: number, readMBs?: number, fromMemory?: boolean, error?: string }} TestResult */
 
 /** @param {any} media @returns {string[]} */
 const filesOf = (media) => (media?.Part || []).map((/** @type {any} */ p) => String(p.file || '')).filter(Boolean);
@@ -494,17 +494,19 @@ function createBackups({
       const piece = crypto.randomBytes(TEST_PIECE);
       const began = performance.now();
       let written = began;
+      let fromMemory = false;
       const size = await writeChecked(file, async (write) => {
         for (let n = 0; n * TEST_PIECE < testBytes && performance.now() - began < TEST_MS; n++) {
           piece.writeUInt32LE(n); // no two pieces are the same
           await write(piece);
         }
-      }, () => {
+      }, (fromDrive) => {
+        fromMemory = !fromDrive;
         written = performance.now();
         testing = { id: place.id, step: 'reading' };
       });
       const speed = (/** @type {number} */ ms) => Math.round(size / 1e5 / Math.max(ms / 1000, 0.001)) / 10;
-      result = { at: new Date(now()).toISOString(), ok: true, writeMBs: speed(written - began), readMBs: speed(performance.now() - written) };
+      result = { at: new Date(now()).toISOString(), ok: true, writeMBs: speed(written - began), ...(fromMemory ? { fromMemory } : { readMBs: speed(performance.now() - written) }) };
     } catch (/** @type {any} */ err) {
       result = { at: new Date(now()).toISOString(), ok: false, error: String(err?.message || err).slice(0, 200) };
     }

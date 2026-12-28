@@ -87,7 +87,10 @@ function createIncoming({ computers, folderFor, space, keepFreeGB, scanFolder, l
     if (job?.state === 'copying') return { state: 'waiting' };
     const root = await folderFor(kind);
     if (!root) throw new AppError(409, 'There is no library folder for it');
-    const to = path.join(root, ...parts);
+    const library = path.resolve(root);
+    const to = path.resolve(library, ...parts);
+    // safeName() refuses ".." already; this holds whatever it lets through.
+    if (!to.startsWith(library.endsWith(path.sep) ? library : library + path.sep)) throw new AppError(400, 'That is not a file for a library');
     const there = await sizeOf(to);
     if (there !== null) {
       if (there === size) return { state: 'done' };

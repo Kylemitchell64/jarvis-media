@@ -47,7 +47,12 @@
    * @param {(data: any, run: (work: () => Promise<any>) => Promise<void>, busy: boolean) => (Node | null)[]} view
    */
   async function live(root, ask, view) {
-    let data = await ask();
+    if (!root) return; // closed again, or a computer without this
+    let data;
+    try { data = await ask(); } catch (err) {
+      root.replaceChildren(alertLine(err.message));
+      return;
+    }
     let busy = false;
     let error = '';
     let timer = 0;
@@ -210,7 +215,7 @@
     if (d.testing) return { waiting: 'Test: waiting for a copy to finish…', writing: 'Test: writing…', reading: 'Test: reading back…' }[d.testing];
     if (!d.test) return '';
     const when = new Date(d.test.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-    return d.test.ok ? `Test passed ${when} · writes ${d.test.writeMBs} MB/s · reads ${d.test.readMBs} MB/s` : `Test FAILED ${when}: ${d.test.error}`;
+    return d.test.ok ? `Test passed ${when} · writes ${d.test.writeMBs} MB/s${d.test.fromMemory ? '. Reading was not checked: the answer may have come from memory' : ` · reads ${d.test.readMBs} MB/s`}` : `Test FAILED ${when}: ${d.test.error}`;
   }
 
   function toggle(id, text, small, on, disabled, onClick) {

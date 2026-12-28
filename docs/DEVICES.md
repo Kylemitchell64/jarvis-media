@@ -76,6 +76,7 @@ Storage on a title in the Library tab says which drives it is on, and has one bu
 How it works:
 
 - Files are copied one after another, while nobody is watching (`src/backups.js`). Every copy is read back and compared before it gets its name.
+- On Linux an NTFS drive answers from memory unless Jarvis may read its device, and then the comparison says little about the drive. A udev rule gives that right: `RUN+="/usr/bin/setfacl -m u:jarvis:r $devnode"`. Without it the test says that reading was not checked. Windows always says so.
 - A drive that fills up later puts its backups on hold. The owner is told once, and they go on when there is room.
 - To another device, this computer only says which file it has (`POST /api/computers/fetch-file`). The device fetches it from the shared folders above, so nothing can be written there from outside. It takes the question only from a paired device, never from a browser, only for video and subtitle files, only into its own library folders, and never over a file that is there (`src/incoming.js`).
 - Both devices need this version. An older one is listed as such and cannot be chosen.
