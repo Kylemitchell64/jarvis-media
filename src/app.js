@@ -52,6 +52,7 @@ const { createDeviceMedia } = require('./deviceMedia');
 const { createFirstDrive } = require('./firstDrive');
 const { createBackups, OWN, DRIVE } = require('./backups');
 const { createIncoming } = require('./incoming');
+const { createRestart } = require('./restart');
 const { createDeviceFiles } = require('./deviceFiles');
 const { shareRoutes } = require('./routes/share');
 const { setupRoutes } = require('./routes/setup');
@@ -109,6 +110,7 @@ const TMDB_CACHE_ENTRIES = 800;
  * @param {(dir: string) => Promise<{ bsize: number, blocks: number, bavail: number }>} [deps.statfs]
  * @param {string} [deps.machineName]
  * @param {Partial<Parameters<typeof createStack>[0]>} [deps.stackOptions] fakes for the stack supervisor
+ * @param {Partial<Parameters<typeof import('./restart').createRestart>[0]>} [deps.restartOptions] fake restarts, for tests
  * @param {() => Promise<string>} [deps.driveHealthRun] fake drive health check, for tests
  * @param {{ status: () => Promise<{ state: string, checkedAt: number }> }} [deps.vpnCheck] fake for the WARP tunnel check
  * @param {{ purge: (paths: string[], options?: { since?: number }) => Promise<unknown> }} [deps.recycleBin] fake Recycle Bin for tests
@@ -117,7 +119,7 @@ const TMDB_CACHE_ENTRIES = 800;
  * @param {ReturnType<typeof createTailnet>} [deps.tailnet] fake Tailscale status for tests
  * @param {Partial<Pick<Parameters<typeof createUpdate>[0], 'rootDir' | 'run' | 'launch' | 'isAlive'>>} [deps.updateOptions] git, gh and the deploy script; faked by tests and the preview
  */
-function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileExists, statfs, machineName, stackOptions, driveHealthRun, vpnCheck, plexDir, lookup, tailnet = createTailnet(), updateOptions = {}, recycleBin = createRecycleBin({ logger, sleep, now }) }) {
+function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileExists, statfs, machineName, stackOptions, driveHealthRun, vpnCheck, plexDir, lookup, tailnet = createTailnet(), updateOptions = {}, restartOptions = {}, recycleBin = createRecycleBin({ logger, sleep, now }) }) {
   /** @param {string} service */
   // A trial copy contacts no upstream service at all (see http.js).
   const requestFor = (service) => createRequest({ service, fetchImpl, sleep, trial: config.trial });
@@ -259,6 +261,9 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   };
   const BYTES_PER_GB = 1024 ** 3;
   let extraRoom = { free: 0, total: 0 };
+  // Whether nobody is watching. Not known counts as watching.
+  const idle = () => Promise.all([plex.json('/status/sessions').then((mc) => (mc.Metadata || []).length > 0), jellyfin.playing()])
+    .then((watching) => !watching.some(Boolean), () => false);
   // Where titles are stored, and copying watched ones to another drive.
   const backups = createBackups({
     logger, now, notify: (text) => { notifier.send(text).catch(() => false); },
@@ -282,9 +287,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
       if (!Array.isArray(list)) throw new Error('qBittorrent did not say what it has');
       return list;
     },
-    // Not known counts as watching.
-    idle: () => Promise.all([plex.json('/status/sessions').then((mc) => (mc.Metadata || []).length > 0), jellyfin.playing()])
-      .then((watching) => !watching.some(Boolean), () => false),
+    idle,
     libraries: async () => {
       const sections = ((await plex.json('/library/sections')).Directory || []).filter((/** @type {any} */ s) => /^(movie|show)$/.test(s.type) && /^\d+$/.test(String(s.key)));
       return Promise.all(sections.map(async (/** @type {any} */ s) => ({
@@ -482,6 +485,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   api.use(computerRoutes({ computers, share, diskUsage: system.diskUsage, logger }));
   api.use(shareRoutes({ computers, share }));
   api.use(incoming.router);
+  api.use(createRestart({ idle, logger, ...restartOptions }).router);
   if (!config.mainServer) api.use(backups.router);
   api.use(copyRoutes({ snapshot, keptCopies, computers }));
   api.use(setupRoutes({ rootDir: config.rootDir }));

@@ -23,4 +23,4 @@
 .st-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .st-stats { font-size: 12px; line-height: 1.5; color: var(--text-muted); }
 .st-bad { color: var(--red, #f87171); }
-.toggle-row:disabled { opacity: 0.55; cursor: not-allowed; }
+.toggle-row[aria-disabled="true"], .btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }

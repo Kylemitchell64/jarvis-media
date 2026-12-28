@@ -24,6 +24,7 @@ it('adds a device from Settings, and removes it on the second tap', async () => 
     const errors = collectErrors(page, { expected: /\/api\/computers\/desktop\/torrents$/ });
     await openHome(page, preview.url);
     await page.click('button[aria-label="Settings"]');
+    await page.click('.nav-row:has-text("Devices")');
 
     const list = page.locator('.device-list');
     await list.getByText('Jarvis is not set up on it').waitFor();
@@ -55,6 +56,7 @@ it('shows what to run on a new computer, and notices when it has joined', async 
     const errors = collectErrors(page);
     await openHome(page, preview.url);
     await page.click('button[aria-label="Settings"]');
+    await page.click('.nav-row:has-text("Devices")');
     await page.getByRole('button', { name: 'Add a computer' }).click();
     const steps = page.locator('.setup-steps');
     await steps.getByText('sudo bash jarvis.sh https://jarvis.example.ts.net').waitFor();

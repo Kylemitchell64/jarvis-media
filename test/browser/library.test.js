@@ -227,6 +227,7 @@ describe('late and missing answers', () => {
     });
     await openHome(page, preview.url);
     await page.click('button[aria-label="Settings"]');
+    await page.click('.nav-row:has-text("Downloads")');
     const minutes = page.locator('input[aria-label="Minutes"]');
     await minutes.fill('');
     await page.click('button:text-is("Save")');
@@ -339,6 +340,7 @@ describe('late and missing answers', () => {
     });
     await openHome(page, preview.url);
     await page.click('[aria-label="Settings"]');
+    await page.click('.nav-row:has-text("Storage")');
     const auto = page.locator('.toggle-row:has-text("after you\'ve finished watching")');
     await auto.waitFor();
     assert.equal(await auto.isDisabled(), true, 'there is no drive yet');

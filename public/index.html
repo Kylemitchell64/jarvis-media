@@ -1066,7 +1066,7 @@
       <section class="notif-panel" role="dialog" aria-modal="true" aria-label="Storage">
         <div class="notif-head">
           <h3 class="notif-title">Storage</h3>
-          <button class="btn btn-ghost btn-sm" @click="goBack" data-autofocus>Done</button>
+          <button class="btn btn-ghost btn-sm" @click="goBack">Done</button>
         </div>
         <div class="notif-list" style="padding: 4px 16px 16px">
           <div :ref="el => { storage.box = el; }"></div>
@@ -1079,25 +1079,39 @@
       <section class="notif-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <div class="notif-head">
           <div>
-            <h3 class="notif-title" id="settings-title">Settings</h3>
-            <div class="panel-sub">For the whole server; applied at once</div>
+            <h3 class="notif-title" id="settings-title">{{ SETTINGS_PAGES[settingsPanel.page]?.[0] || 'Settings' }}</h3>
+            <div class="panel-sub">For the whole server</div>
           </div>
-          <button class="btn btn-ghost btn-sm" @click="goBack" data-autofocus>Done</button>
+          <button class="btn btn-ghost btn-sm" @click="goBack">{{ settingsPanel.page ? 'Back' : 'Done' }}</button>
         </div>
         <div class="notif-list" style="padding: 4px 16px 16px">
           <div v-if="!settingsPanel.loaded && !settingsPanel.error" class="panel-sub">Loading…</div>
+          <div v-show="!settingsPanel.page">
+            <button v-for="(p, id) in SETTINGS_PAGES" :key="id" class="toggle-row nav-row" :data-autofocus="id === 'storage' ? '' : null" @click="openSettingsPage(id)">
+              <span>{{ p[0] }}<small>{{ id === 'status' && serverStatus.alerts?.alerts.length ? serverStatus.alerts.alerts.length + ' to look at' : p[1] }}</small></span>
+              <span aria-hidden="true">&rsaquo;</span>
+            </button>
+            <div class="appearance-section" style="margin-top: 18px" v-if="restart.jarvis || restart.computer">
+              <div class="appearance-label">General</div>
+              <template v-for="what in ['jarvis', 'computer']" :key="what">
+                <div v-if="restart[what]" class="setting-row">
+                  <span>Restart {{ what === 'jarvis' ? 'Jarvis' : 'the whole computer' }}<small>{{ restartNote(what) }}</small></span>
+                  <button class="btn btn-sm" :class="restart.ask === what ? 'btn-danger' : 'btn-ghost'" @click="restartNow(what)">{{ restart.ask === what ? 'Restart now?' : 'Restart' }}</button>
+                </div>
+              </template>
+            </div>
+          </div>
           <template v-if="settingsPanel.loaded">
-            <div class="appearance-section">
-              <div class="appearance-label">Storage</div>
+            <div class="appearance-section" v-show="settingsPanel.page === 'storage'">
               <div v-if="!health?.mainServer" :ref="el => { storage.box = el; }"></div>
               <label class="setting-row">
                 <span>Keep free on the media drive<small>A download that would leave less than this is refused.</small></span>
                 <span class="setting-input"><input type="number" min="1" max="100000" step="1" v-model.number="settingsPanel.lowDiskGB" aria-label="Gigabytes kept free"> GB</span>
               </label>
             </div>
-            <div class="appearance-section">
+            <div class="appearance-section" v-show="settingsPanel.page === 'downloads'">
               <div class="appearance-label">Finished downloads</div>
-              <button class="toggle-row" role="switch" :aria-checked="settingsPanel.stopSeedingWhenDone ? 'true' : 'false'" @click="toggleStopSharing">
+              <button class="toggle-row" data-autofocus role="switch" :aria-checked="settingsPanel.stopSeedingWhenDone ? 'true' : 'false'" @click="toggleStopSharing">
                 <span>Stop sharing when done<small>Off: keep sharing until taken out of qBittorrent.</small></span>
                 <span class="switch" :class="{ on: settingsPanel.stopSeedingWhenDone }"></span>
               </button>
@@ -1106,14 +1120,13 @@
                 <span class="setting-input"><input type="number" min="0" max="525600" step="1" v-model.number="settingsPanel.seedRemoveMinutes" aria-label="Minutes"> min</span>
               </label>
             </div>
-            <div class="appearance-section">
+            <div class="appearance-section" v-show="/storage|downloads/.test(settingsPanel.page)">
               <button class="btn btn-white btn-sm" @click="saveSettings" :disabled="settingsPanel.saving">{{ settingsPanel.saving ? 'Saving…' : 'Save' }}</button>
             </div>
           </template>
           <div v-if="settingsPanel.error" class="panel-sub" role="alert" style="color: var(--red, #f87171); margin-top: 10px">{{ settingsPanel.error }}</div>
 
-          <div class="appearance-section">
-            <div class="appearance-label">Devices</div>
+          <div class="appearance-section" v-show="settingsPanel.page === 'devices'">
             <div class="panel-sub">Computers running Jarvis on your Tailscale. Downloads can go to any that is on.</div>
             <ul class="service-list device-list">
               <template v-for="c in computers" :key="c.id"><li>
@@ -1139,7 +1152,7 @@
             </ol>
           </div>
 
-          <div class="appearance-section" v-if="updateShown || updateRun.message || (updateInfo.state === 'unsupported' && updateInfo.reason === 'local-changes')">
+          <div class="appearance-section" v-show="!settingsPanel.page" v-if="updateShown || updateRun.message || (updateInfo.state === 'unsupported' && updateInfo.reason === 'local-changes')">
             <div class="appearance-label">Updates</div>
             <div v-if="updateShown" class="panel-sub" role="status" aria-live="polite">{{ updateLine }}</div>
             <div v-if="updateShown && updateInfo.state === 'available' && updateInfo.titles.length" class="panel-sub" style="margin-top: 4px">{{ updateInfo.titles.join(' · ') }}</div>
@@ -1148,6 +1161,7 @@
             <div v-if="updateRun.message" class="panel-sub" role="alert" style="color: var(--red, #f87171); margin-top: 8px">{{ updateRun.message }}</div>
           </div>
 
+          <div v-show="settingsPanel.page === 'status'">
           <div v-if="failed.status.length" class="panel-sub" role="alert" style="color: var(--red, #f87171)">Could not read: {{ failed.status.join(', ') }}. What is below may be old.</div>
           <div class="appearance-section alert-section" v-if="serverStatus.alerts">
             <div class="appearance-label">Needs attention</div>
@@ -1200,6 +1214,7 @@
               </span>
             </div>
             <pre class="log-view" tabindex="0" aria-label="Server log, newest first">{{ serverStatus.log.length ? serverStatus.log.join('\n') : (serverStatus.loading ? 'Loading…' : failed.status.includes('server log') ? 'Not known.' : (serverStatus.warningsOnly ? 'No warnings or errors lately.' : 'The log is empty.')) }}</pre>
+          </div>
           </div>
         </div>
       </section>

@@ -81,6 +81,10 @@ How it works:
 - To another device, this computer only says which file it has (`POST /api/computers/fetch-file`). The device fetches it from the shared folders above, so nothing can be written there from outside. It takes the question only from a paired device, never from a browser, only for video and subtitle files, only into its own library folders, and never over a file that is there (`src/incoming.js`).
 - Both devices need this version. An older one is listed as such and cannot be chosen.
 
+## Restarting from the page
+
+Settings offers "Restart Jarvis" where something starts it again: systemd, or `scripts\start.ps1` on Windows. "Restart the whole computer" works on Windows as it is; Jarvis is back there once somebody has signed in. On Linux it needs `server-tools/linux/polkit/50-jarvis-restart.rules` in `/etc/polkit-1/rules.d/`, which lets the user `jarvis` restart the computer and nothing else. Both are for the owner only and take two presses.
+
 ## Hiding what cannot be played
 
 `src/deviceMedia.js` on the main server asks each device every 30 seconds whether it is on.
