@@ -265,7 +265,9 @@ describe('late and missing answers', () => {
     assert.equal(await full.isDisabled(), true);
     assert.match(await full.innerText(), /would leave 2\.0 GB/);
     await page.waitForFunction(() => getComputedStyle(/** @type {Element} */ (document.querySelector('.st-full .st-name'))).textDecorationLine === 'line-through');
-    assert.equal(await page.locator('.st-drive:has-text("already here")').isDisabled(), true);
+    // Desk has it already, so nothing is left over the network.
+    const network = page.locator('.st-sub:text-is("Over your network")');
+    assert.deepEqual([await network.count(), await page.locator('.st-drive').count()], [0, 2]);
     const act = page.locator('.st-act');
     const shot = async (/** @type {number} */ n) => { if (process.env.STORAGE_SHOT) await page.screenshot({ path: `${process.env.STORAGE_SHOT}${n}.png` }); };
     assert.equal(await act.innerText(), 'You\'ve already watched this. Back it up?\nChoose a dedicated backup drive');
@@ -273,6 +275,7 @@ describe('late and missing answers', () => {
     await act.click();
     await page.waitForSelector('.st-head:text-is("Choose a dedicated backup drive")');
     assert.equal(await full.isDisabled(), true, 'a full one cannot be it');
+    assert.equal(await network.count(), 1, 'it can still be the drive for other titles');
     await page.click('.st-drive:has-text("Den (external)")');
     await page.waitForSelector('.st-drive:has-text("Den (external)") .st-tag');
     assert.equal(data.backupDrive, 'drive');

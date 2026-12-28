@@ -116,7 +116,10 @@
       }
       root.append(el('div', 'st-head', choosing ? 'Choose a dedicated backup drive' : 'Back up to'));
       for (const [how, title] of [['direct', 'Connected to this computer'], ['network', 'Over your network']]) {
-        const drives = data.drives.filter((d) => d.how === how);
+        // Another computer that has the title is where it is, not a place to back it up to,
+        // unless it was picked for that. Any can be chosen as the backup drive for all titles.
+        const drives = data.drives.filter((d) => d.how === how
+          && (how === 'direct' || choosing || !d.here || d.on || d === picked));
         if (!drives.length) continue;
         root.append(el('div', 'st-sub', title));
         for (const d of drives) {

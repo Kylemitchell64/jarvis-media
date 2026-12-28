@@ -65,7 +65,7 @@ Each Jarvis serves its own library folders, read-only, to paired devices: `GET /
 
 ## Backing up to another device
 
-Storage on a title in the Library tab lists every drive: the ones connected to this computer, and the other devices over the network, each with its free space. A drive that is full, or would keep too little free (`lowDiskGB`, or `downloads.firstDrive.keepFreeGB` on the extra drive), cannot be chosen.
+Storage on a title in the Library tab lists every drive: the ones connected to this computer, and the other devices over the network, each with its free space. Another device that has the title already is only listed as where it is stored. A drive that is full, or would keep too little free (`lowDiskGB`, or `downloads.firstDrive.keepFreeGB` on the extra drive), cannot be chosen.
 
 - One drive is the dedicated backup drive. It is chosen once, and the button on every title then backs up to it; another drive can be picked for a single title. If it is full, too small for the title or not connected, the button says so instead.
 - Room that other backups and downloads will still take is counted. A drive that fills up later puts its backups on hold, the owner is told once, and they go on when there is room.
