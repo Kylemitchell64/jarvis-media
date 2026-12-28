@@ -1095,8 +1095,8 @@
               <div class="appearance-label">General</div>
               <template v-for="what in ['jarvis', 'computer']" :key="what">
                 <div v-if="restart[what]" class="setting-row">
-                  <span>Restart {{ what === 'jarvis' ? 'Jarvis' : 'the whole computer' }}<small>{{ restartNote(what) }}</small></span>
-                  <button class="btn btn-sm" :class="restart.ask === what ? 'btn-danger' : 'btn-ghost'" @click="restartNow(what)">{{ restart.ask === what ? 'Restart now?' : 'Restart' }}</button>
+                  <span>Restart {{ what === 'jarvis' ? 'Jarvis on ' + restart.name : restart.name + ' (whole computer)' }}<small>{{ restartNote(what) }}</small></span>
+                  <button class="btn btn-sm" :class="restart.ask === what ? 'btn-danger' : 'btn-ghost'" @click="restartNow(what)">{{ restart.ask === what ? (what === 'jarvis' ? 'Restart Jarvis?' : 'Restart ' + restart.name + '?') : 'Restart' }}</button>
                 </div>
               </template>
             </div>

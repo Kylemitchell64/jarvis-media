@@ -233,17 +233,18 @@ describe('the remote keeps its place', () => {
     const asked = [];
     await page.route('**/api/restart', async (r) => {
       if (r.request().method() === 'POST') asked.push(r.request().postDataJSON());
-      await r.fulfill(json({ jarvis: true, computer: true, watching: true, needsSignIn: false }));
+      await r.fulfill(json({ name: 'Den', jarvis: true, computer: true, watching: true, needsSignIn: false }));
     });
     await page.locator('[aria-label="Settings"]').focus();
     await page.keyboard.press('Enter');
-    const row = page.locator('.setting-row:has-text("Restart the whole computer")');
+    const row = page.locator('.setting-row:has-text("Restart Den (whole computer)")');
     await row.waitFor();
+    await page.getByText('Restart Jarvis on Den').waitFor();
     await settled(page);
     await row.locator('button').focus();
     await page.keyboard.press('Enter');
     await row.getByText('Somebody is watching now').waitFor();
-    assert.deepEqual([asked, await here(page)], [[], 'Restart now?']);
+    assert.deepEqual([asked, await here(page)], [[], 'Restart Den?']);
     await page.keyboard.press('Enter');
     await page.getByText('Restarting. This page comes back by itself.').waitFor();
     assert.deepEqual(asked, [{ what: 'computer' }]);
