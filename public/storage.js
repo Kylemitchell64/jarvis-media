@@ -178,7 +178,7 @@
       for (const d of data.drives.filter((x) => x.here)) {
         const row = el('div', 'st-row');
         const count = data.kind === 'tv' ? `${d.here} of ${data.total} episodes` : '';
-        row.append(el('span', '', d.name), el('span', '', [count, d.hereBytes ? size(d.hereBytes) : ''].filter(Boolean).join(' · ')));
+        row.append(el('span', '', d.name), el('span', '', [count, d.hereBytes ? `${size(d.hereBytes)}${d.totalBytes ? ` / ${size(d.totalBytes)}` : ''}` : ''].filter(Boolean).join(' · ')));
         out.push(row);
       }
       const pick = () => choose(

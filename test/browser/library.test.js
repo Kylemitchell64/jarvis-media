@@ -238,7 +238,7 @@ describe('late and missing answers', () => {
     const drive = (/** @type {any} */ d) => ({ how: 'direct', problem: '', on: false, here: 0, hereBytes: 0, freeBytes: 50 * GB, needBytes: 4 * GB, keepBytes: 5 * GB, copying: '', waiting: false, left: 3, ...d });
     const data = {
       title: 'Show 7', kind: 'tv', where: 'Desk', backupDrive: '', total: 3, watched: 3,
-      drives: [drive({ id: 'this', name: 'Den (internal)', problem: 'room', freeBytes: 6 * GB }), drive({ id: 'drive', name: 'Den (external)' }), drive({ id: 'desk', name: 'Desk', how: 'network', problem: 'here', here: 3, hereBytes: 4 * GB })],
+      drives: [drive({ id: 'this', name: 'Den (internal)', problem: 'room', freeBytes: 6 * GB }), drive({ id: 'drive', name: 'Den (external)' }), drive({ id: 'desk', name: 'Desk', how: 'network', problem: 'here', here: 3, hereBytes: 4 * GB, totalBytes: 500 * GB })],
     };
     /** @type {any} */
     let sent = null;
@@ -266,6 +266,7 @@ describe('late and missing answers', () => {
     const shot = async (/** @type {string} */ n) => { if (process.env.STORAGE_SHOT) await page.screenshot({ path: `${process.env.STORAGE_SHOT}${n}.png` }); };
     await act.waitFor();
     assert.equal(await act.innerText(), 'Choose backup drive');
+    assert.match(await page.locator('.st-row').innerText(), /Desk\s+3 of 3 episodes · 4\.0 GB \/ 500 GB/);
     assert.equal(await page.locator('.st-drive').count(), 0, 'the drives to choose from are only in the pop-up');
     await act.click();
     await pop.waitFor();

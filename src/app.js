@@ -273,7 +273,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
       // One that does not answer for a moment is still connected, and has about the room it had.
       if (extra) extraRoom = extra;
       if (firstDrive.enabled) list.push({ id: DRIVE, name: `${computers.name} (external)`, how: 'direct', online: extra !== null && !firstDrive.away(), receives: true, busy: extra === undefined, ...extraRoom, keep: firstDrive.keepFreeGB * BYTES_PER_GB, movies: firstDrive.movies, tv: firstDrive.tv, incomplete: firstDrive.incomplete });
-      for (const c of others) list.push({ id: c.id, name: c.name, how: 'network', online: c.online, receives: Boolean(c.receives), free: Number(c.freeGB || 0) * BYTES_PER_GB, keep: settings.lowDiskGB() * BYTES_PER_GB });
+      for (const c of others) list.push({ id: c.id, name: c.name, how: 'network', online: c.online, receives: Boolean(c.receives), free: Number(c.freeGB || 0) * BYTES_PER_GB, total: Number(c.totalGB || 0) * BYTES_PER_GB, keep: settings.lowDiskGB() * BYTES_PER_GB });
       return list;
     },
     placeOf: (file) => (firstDrive.holds(file) ? DRIVE : /^\/mnt\/jarvis\/([a-z0-9-]+)\//.exec(file)?.[1] || OWN),

@@ -387,7 +387,7 @@ function createBackups({
             id: p.id, name: p.name, how: p.how, problem, on: to.includes(p.id),
             here: there.length,
             hereBytes: there.reduce((sum, item) => sum + Math.max(0, ...versions(item).filter((m) => isOn(m, p.id)).map(bytesOf)), 0),
-            freeBytes: p.online ? p.free : null, needBytes: need, keepBytes: p.keep, promisedBytes: others,
+            freeBytes: p.online ? p.free : null, totalBytes: p.total || null, needBytes: need, keepBytes: p.keep, promisedBytes: others,
             full: p.online && p.free <= p.keep, busy: Boolean(p.busy), failed: failed.get(`${p.id}|${id}`) || '', sourceOff: away,
             // Every other drive lacks some of it.
             onlyCopy: there.length > 0 && there.some((item) => !drives.some((d) => d.id !== p.id && isThere(item, d, library))),
