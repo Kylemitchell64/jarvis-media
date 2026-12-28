@@ -11,7 +11,7 @@ const soon = () => new Promise((resolve) => { setTimeout(resolve, 20); });
 function setUp(options = {}) {
   const s = { ran: /** @type {string[]} */ ([]), ended: 0, reboot: 'yes' };
   const it = createRestart({
-    idle: async () => true, platform: 'linux', supervised: true, waitMs: 1, end: () => { s.ended += 1; },
+    name: 'Den', idle: async () => true, platform: 'linux', supervised: true, waitMs: 1, end: () => { s.ended += 1; },
     run: async (file, args) => { s.ran.push([file, ...args].join(' ')); return args.includes('CanReboot') ? `s "${s.reboot}"\n` : ''; },
     ...options,
   });
@@ -20,7 +20,7 @@ function setUp(options = {}) {
 
 test('restart: Jarvis ends itself, once, when something starts it again', async () => {
   const { s, it } = setUp();
-  assert.deepEqual(await it.status(), { jarvis: true, computer: true, watching: false, needsSignIn: false });
+  assert.deepEqual(await it.status(), { name: 'Den', jarvis: true, computer: true, watching: false, needsSignIn: false });
   await it.restart('jarvis');
   await assert.rejects(it.restart('jarvis'), /already/);
   await soon();
@@ -38,7 +38,7 @@ test('restart: the computer, only where that is allowed, with fixed commands', a
   assert.equal((await not.it.status()).computer, false);
   await assert.rejects(not.it.restart('computer'), /may not/);
   const windows = setUp({ platform: 'win32', idle: async () => false });
-  assert.deepEqual(await windows.it.status(), { jarvis: true, computer: true, watching: true, needsSignIn: true });
+  assert.deepEqual(await windows.it.status(), { name: 'Den', jarvis: true, computer: true, watching: true, needsSignIn: true });
   await windows.it.restart('computer');
   await soon();
   assert.deepEqual(windows.s.ran, ['shutdown.exe /r /t 5']);

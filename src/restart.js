@@ -27,6 +27,7 @@ const runCommand = (file, args) => new Promise((resolve, reject) => {
 
 /**
  * @param {object} deps
+ * @param {string} deps.name what this computer is called
  * @param {() => Promise<boolean>} deps.idle whether nobody is watching anything
  * @param {import('./logger').Logger} [deps.logger]
  * @param {NodeJS.Platform} [deps.platform]
@@ -36,7 +37,7 @@ const runCommand = (file, args) => new Promise((resolve, reject) => {
  * @param {number} [deps.waitMs]
  */
 function createRestart({
-  idle, logger, platform = process.platform, supervised = Boolean(process.env.INVOCATION_ID || process.env.JARVIS_SUPERVISED), run = runCommand,
+  name, idle, logger, platform = process.platform, supervised = Boolean(process.env.INVOCATION_ID || process.env.JARVIS_SUPERVISED), run = runCommand,
   end = () => { process.kill(process.pid, 'SIGTERM'); }, waitMs = ANSWER_FIRST_MS,
 }) {
   let restarting = false;
@@ -47,7 +48,7 @@ function createRestart({
   async function status() {
     const [computer, quiet] = await Promise.all([canRestartComputer(), idle().catch(() => false)]);
     // Windows starts Jarvis when somebody signs in.
-    return { jarvis: supervised, computer, watching: !quiet, needsSignIn: platform === 'win32' };
+    return { name, jarvis: supervised, computer, watching: !quiet, needsSignIn: platform === 'win32' };
   }
 
   /** @param {unknown} what */

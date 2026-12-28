@@ -485,7 +485,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   api.use(computerRoutes({ computers, share, diskUsage: system.diskUsage, logger }));
   api.use(shareRoutes({ computers, share }));
   api.use(incoming.router);
-  api.use(createRestart({ idle, logger, ...restartOptions }).router);
+  api.use(createRestart({ name: computers.name, idle, logger, ...restartOptions }).router);
   if (!config.mainServer) api.use(backups.router);
   api.use(copyRoutes({ snapshot, keptCopies, computers }));
   api.use(setupRoutes({ rootDir: config.rootDir }));

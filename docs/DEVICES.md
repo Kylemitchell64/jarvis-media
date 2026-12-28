@@ -83,7 +83,7 @@ How it works:
 
 ## Restarting from the page
 
-Settings offers "Restart Jarvis" where something starts it again: systemd, or `scripts\start.ps1` on Windows. "Restart the whole computer" works on Windows as it is; Jarvis is back there once somebody has signed in. On Linux it needs `server-tools/linux/polkit/50-jarvis-restart.rules` in `/etc/polkit-1/rules.d/`, which lets the user `jarvis` restart the computer and nothing else. Both are for the owner only and take two presses.
+Settings restarts the computer whose Jarvis is open, and names it. It offers "Restart Jarvis" where something starts it again: systemd, or `scripts\start.ps1` on Windows. Restarting the whole computer works on Windows as it is; Jarvis is back there once somebody has signed in. On Linux it needs `server-tools/linux/polkit/50-jarvis-restart.rules` in `/etc/polkit-1/rules.d/`, which lets the user `jarvis` restart the computer and nothing else. Both are for the owner only and take two presses.
 
 ## Hiding what cannot be played
 
