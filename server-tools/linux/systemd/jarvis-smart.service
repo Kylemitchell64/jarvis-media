@@ -3,6 +3,8 @@ Description=Save disk health for Jarvis
 Before=jarvis-media.service
 [Service]
 Type=oneshot
+# Jarvis waits for this at startup, so a disk that hangs must not hold it up.
+TimeoutStartSec=2min
 ExecStart=/opt/jarvis-tools/save-smart.sh
 [Install]
 WantedBy=multi-user.target

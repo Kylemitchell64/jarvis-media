@@ -1181,7 +1181,7 @@
                 <li v-if="SERVICE_NAMES[key]"><span class="svc-dot" :class="state === 'ok' ? 'ok' : state === 'unconfigured' ? 'off' : 'bad'"></span>{{ SERVICE_NAMES[key] }}<small>{{ state === 'ok' ? 'connected' : state }}</small></li>
               </template>
               <template v-for="d in serverStatus.drives" :key="'drive' + d.name">
-                <li v-if="d"><span class="svc-dot" :class="d.health === 'Healthy' ? 'ok' : 'bad'"></span>{{ d.name }}<small>{{ d.health === 'Healthy' ? 'drive healthy' : d.health + (d.status ? ' \u00b7 ' + d.status : '') }}</small></li>
+                <li v-if="d"><span class="svc-dot" :class="d.health === 'Healthy' ? 'ok' : d.external && d.health === 'Unknown' ? 'off' : 'bad'"></span>{{ d.name }}<small>{{ d.health === 'Healthy' ? 'drive healthy' : d.external && d.health === 'Unknown' ? 'connected, does not report its health' : d.health + (d.status ? ' \u00b7 ' + d.status : '') }}</small></li>
               </template>
               <template v-for="p in serverStatus.programs" :key="'prog' + p.name">
                 <li v-if="p" :title="p.note || null"><span class="svc-dot" :class="p.state === 'running' ? 'ok' : 'bad'"></span>{{ p.name }}<small>{{ p.state }}{{ p.port ? ' \u00b7 port ' + p.port : '' }}</small></li>
