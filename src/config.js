@@ -41,7 +41,7 @@ const MIN_PIN_LENGTH = 4;
  * @property {number} seedRemoveMinutes Remove finished torrents from qBittorrent (files kept) this long after they finish; 0 = never
  * @property {{ type: 'movie' | 'show', paths: string[] }[]} mediaFolders This computer's library folders, for one without Plex; empty means "ask Plex"
  * @property {string} mainServer On a contributor, the main server's address: no Plex or Jellyfin is used here. Empty on the main server
- * @property {string} firstDriveFolder A folder on an extra drive (with "movies" and "tv" in it) that downloads go to first; empty means none
+ * @property {string} firstDriveFolder A folder on an extra drive (with "movies" and "tv" in it) that finished downloads are moved to; empty means none
  * @property {number} firstDriveKeepGB
  * @property {string} tvDownloadFolder Where TV downloads are saved; empty means "the Plex TV library's folder"
  * @property {string[]} allowedHosts Extra Host header names to accept

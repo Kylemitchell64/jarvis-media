@@ -241,6 +241,7 @@ createApp({
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Could not load settings');
         Object.assign(settingsPanel, data, { loaded: true });
+        await storagePart('settings');
       } catch (err) {
         settingsPanel.error = err.message;
       }
@@ -625,7 +626,7 @@ createApp({
     const homeFailed = computed(() => !!catalogError.value && !trendingMovies.value.length && !loading.trendingMovies);
     const heroHold = ref(false);
     const pageHidden = ref(document.hidden);
-    const sheetOpen = computed(() => !!(liveOn.value || detail.value || libItem.value || trailer.value || del.show || rm.show || notif.open || look.open || settingsPanel.open || connectOpen.value || about.open || guide.open));
+    const sheetOpen = computed(() => !!(liveOn.value || detail.value || libItem.value || trailer.value || del.show || rm.show || notif.open || look.open || settingsPanel.open || storage.open || connectOpen.value || about.open || guide.open));
     const heroAuto = computed(() => !isTV && !REDUCED_MOTION && !pageHidden.value && !sheetOpen.value && !heroHold.value && heroPool.value.length > 1);
     function heroGo(i) {
       const n = heroPool.value.length;
@@ -968,11 +969,13 @@ createApp({
 
     // Close whatever is on top. Returns false when there was nothing to close.
     function closeTop() {
-      if (liveOn.value) liveOn.value = false;
+      if (window.JarvisStorage?.close());
+      else if (liveOn.value) liveOn.value = false;
       else if (guide.open) closeGuide();
       else if (about.open) about.open = false;
       else if (connectOpen.value) connectOpen.value = false;
       else if (settingsPanel.open) settingsPanel.open = false;
+      else if (storage.open) storage.open = false;
       else if (look.open) look.open = false;
       else if (notif.open) notif.open = false;
       else if (rm.show) closeRemove();
@@ -1600,6 +1603,24 @@ createApp({
       libItem.value = { ...item, kind };
       document.body.style.overflow = 'hidden';
       if (item.source === 'jellyfin') findLibraryInJellyfin(item.key);
+      else loadStorage(item.key);
+    }
+
+    const storage = reactive({ open: false });
+    async function loadStorage(key) {
+      storage.where = '';
+      if (!can.value.manage) return;
+      const data = await fetch(`/api/storage/${key}`).then(res => res.json()).catch(() => ({}));
+      if (libItem.value?.key === key) storage.where = data.where;
+    }
+    async function storagePart(show, key) {
+      await nextTick();
+      await (window.JarvisStorage || await loadPart('storage', 'JarvisStorage'))[show](storage.box, { push: pushLayer, back: goBack }, key);
+    }
+    function openStorage() {
+      storage.open = true;
+      pushLayer();
+      storagePart('load', libItem.value.key).catch(() => showToast('Could not load.'));
     }
 
     // "Play in Jellyfin" for a title from the Library tab: the item's page in Jellyfin.
@@ -2584,7 +2605,7 @@ createApp({
       sortedLibrary, libraryTotals, canFree, showCanFree, STALE_DAYS, formatRes, formatDate,
       setTab, loadLibrary, openLibItem, manageOwned,
       confirmDelete,
-      delMovie, delShow, delSeason, delEpisode,
+      delMovie, delShow, delSeason, delEpisode, storage, openStorage,
       health, notice, plexHome, myList, trailer, trailerKey, providers, freeProviders,
       heroPool, heroIndex, heroGo, heroLoading, heroHold, homeFailed, offline, loadHome, detailLoading,
       goBack, inMyList, toggleMyList, openInPlex, openHomeCard, openTrailer, detailJellyfin, openInJellyfin,

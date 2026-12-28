@@ -2,6 +2,7 @@
 
 const express = require('express');
 const path = require('node:path');
+const { statfs: statfsNow } = require('node:fs/promises');
 const { TtlCache } = require('./cache');
 const { createRequest, CircuitBreaker } = require('./http');
 const { createTmdb } = require('./tmdb');
@@ -49,6 +50,8 @@ const { createTailnet } = require('./tailnet');
 const { createShare, MOUNTS } = require('./share');
 const { createDeviceMedia } = require('./deviceMedia');
 const { createFirstDrive } = require('./firstDrive');
+const { createBackups, OWN, DRIVE } = require('./backups');
+const { createIncoming } = require('./incoming');
 const { createDeviceFiles } = require('./deviceFiles');
 const { shareRoutes } = require('./routes/share');
 const { setupRoutes } = require('./routes/setup');
@@ -244,6 +247,70 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     onRescued: (hash) => plexScanner.forget(hash),
     onChange: () => { if (!config.trial && !config.mainServer) deviceMedia.check(); },
   });
+  /** This computer's own library folder for films or shows. @param {'movie' | 'tv'} kind */
+  const ownFolder = async (kind) => {
+    if (kind === 'tv') return tvFolder();
+    if (config.mediaFolders.length) return config.mediaFolders.find((m) => m.type === 'movie')?.paths[0] || null;
+    return ownPlexFolder('movie');
+  };
+  const roomAt = async (/** @type {string} */ folder) => {
+    const s = await (statfs || statfsNow)(folder);
+    return { free: s.bavail * s.bsize, total: s.blocks * s.bsize };
+  };
+  const BYTES_PER_GB = 1024 ** 3;
+  let extraRoom = { free: 0, total: 0 };
+  // Where titles are stored, and copying watched ones to another drive.
+  const backups = createBackups({
+    logger, now, notify: (text) => { notifier.send(text).catch(() => false); },
+    places: async () => {
+      const [movies, tv, extra, others] = await Promise.all([ownFolder('movie').catch(() => null), ownFolder('tv').catch(() => null), firstDrive.look(), computers.enabled ? computers.list() : []]);
+      /** @type {import('./backups').Place[]} */
+      const list = [];
+      if (movies && tv) {
+        const room = await roomAt(tv).catch(() => null);
+        list.push({ id: OWN, name: `${computers.name} (internal)`, how: 'direct', online: Boolean(room), receives: true, free: room?.free ?? 0, total: room?.total, keep: settings.lowDiskGB() * BYTES_PER_GB, movies, tv, incomplete: path.join(tv, '.jarvis-moving') });
+      }
+      // One that does not answer for a moment is still connected, and has about the room it had.
+      if (extra) extraRoom = extra;
+      if (firstDrive.enabled) list.push({ id: DRIVE, name: `${computers.name} (external)`, how: 'direct', online: extra !== null && !firstDrive.away(), receives: true, busy: extra === undefined, ...extraRoom, keep: firstDrive.keepFreeGB * BYTES_PER_GB, movies: firstDrive.movies, tv: firstDrive.tv, incomplete: firstDrive.incomplete });
+      for (const c of others) list.push({ id: c.id, name: c.name, how: 'network', online: c.online, receives: Boolean(c.receives), free: Number(c.freeGB || 0) * BYTES_PER_GB, total: Number(c.totalGB || 0) * BYTES_PER_GB, keep: settings.lowDiskGB() * BYTES_PER_GB });
+      return list;
+    },
+    placeOf: (file) => (firstDrive.holds(file) ? DRIVE : /^\/mnt\/jarvis\/([a-z0-9-]+)\//.exec(file)?.[1] || OWN),
+    downloads: async () => {
+      const list = await qbt.call('/api/v2/torrents/info');
+      if (!Array.isArray(list)) throw new Error('qBittorrent did not say what it has');
+      return list;
+    },
+    // Not known counts as watching.
+    idle: () => Promise.all([plex.json('/status/sessions').then((mc) => (mc.Metadata || []).length > 0), jellyfin.playing()])
+      .then((watching) => !watching.some(Boolean), () => false),
+    libraries: async () => {
+      const sections = ((await plex.json('/library/sections')).Directory || []).filter((/** @type {any} */ s) => /^(movie|show)$/.test(s.type) && /^\d+$/.test(String(s.key)));
+      return Promise.all(sections.map(async (/** @type {any} */ s) => ({
+        kind: /** @type {'movie' | 'tv'} */ (s.type === 'show' ? 'tv' : 'movie'),
+        roots: (s.Location || []).map((/** @type {any} */ l) => String(l.path)),
+        items: (await plex.json(`/library/sections/${s.key}/all?type=${s.type === 'show' ? 4 : 1}`)).Metadata || [],
+      })));
+    },
+    watchedElsewhere: () => jellyfin.watchedFiles().catch(() => null),
+    send: async (id, { file, ...what }) => {
+      const from = await share.pathOf(file);
+      if (!from) throw new Error('that file cannot be shared');
+      return computers.offerFile(id, { ...what, share: from });
+    },
+    deleteItem: plex.deleteItem,
+    scanFolder: (folder, reason) => plexScanner.scanFolder(folder, reason),
+    dataFile: path.join(config.dataDir, 'drive-backups.json'),
+  });
+  // Titles that another computer sends here to keep.
+  const incoming = createIncoming({
+    computers, logger,
+    folderFor: ownFolder,
+    space: roomAt,
+    keepFreeGB: () => settings.lowDiskGB(),
+    scanFolder: (folder, reason) => plexScanner.scanFolder(folder, reason),
+  });
   // Their media in this computer's libraries. The callbacks only run later.
   const deviceMedia = createDeviceMedia({
     computers, plex, jellyfin, now, logger, drive: firstDrive,
@@ -414,6 +481,8 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   });
   api.use(computerRoutes({ computers, share, diskUsage: system.diskUsage, logger }));
   api.use(shareRoutes({ computers, share }));
+  api.use(incoming.router);
+  if (!config.mainServer) api.use(backups.router);
   api.use(copyRoutes({ snapshot, keptCopies, computers }));
   api.use(setupRoutes({ rootDir: config.rootDir }));
   // The import folder for the owner's own rips, next to the Movies library.
@@ -602,7 +671,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     notifier, logger, now,
     file: path.join(config.dataDir, 'alerts.json'),
   });
-  return { app, services: { tmdb, qbt, plex, notifier, access, audit, diskWatch, driveHealth, audioProbe, alerts, history, keptCopies, warmup, plexEvents, pinGuard, stack, plexScanner, deviceMedia, deviceFiles, liveTv, jellyfinMatcher, seedCleanup, seeding, firstDrive, sourceHealth, update, diskUsage: system.diskUsage, flushDownloads: downloads.flush } };
+  return { app, services: { tmdb, qbt, plex, notifier, access, audit, diskWatch, driveHealth, audioProbe, alerts, history, keptCopies, warmup, plexEvents, pinGuard, stack, plexScanner, deviceMedia, deviceFiles, liveTv, jellyfinMatcher, seedCleanup, seeding, firstDrive, backups, sourceHealth, update, diskUsage: system.diskUsage, flushDownloads: downloads.flush } };
 }
 
 module.exports = { createApp };

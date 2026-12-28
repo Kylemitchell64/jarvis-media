@@ -1,15 +1,14 @@
 'use strict';
 
 /**
- * An extra drive that downloads go to first (downloads.firstDrive in the
- * config), with this computer's own library folders for what does not fit or
- * comes while the drive is away.
+ * An extra drive for films and shows (downloads.firstDrive in the config).
+ * Downloads are made on this computer's own disk, and go there after somebody
+ * watched them (backups.js): a simple USB drive is many times slower at writing
+ * all over the place, as a download does, than at one file after another.
  *
- * A download is written to the drive from the start, in "incomplete" beside the
- * library folders: it is there the moment it is done, without a copy between
- * disks. Its pieces are asked for in order, because a simple USB drive is many
- * times slower at writing all over the place. When the drive is pulled out,
- * what was not finished starts over on this computer's own disk.
+ * Only what this computer has no room for is written to the drive from the
+ * start, in "incomplete" beside the library folders, with its pieces asked for in
+ * order. When the drive is pulled out, what was not finished starts over here.
  *
  * The drive counts as there when its "movies" and "tv" folders are: they are
  * made once, by hand, and never by Jarvis, so an empty mount point is not it.
@@ -179,19 +178,9 @@ function createFirstDrive({ folder, keepFreeGB = 5, qbt, tvFolder, tag, notTag, 
     for (const t of list) {
       const place = placeOf(String(t.save_path || ''), home);
       if (!place || t.state === 'moving') continue;
+      if (!place.first) continue; // its own disk is the right place
       const root = place.kind === 'tv' ? home.tv : home.movie;
       const own = root && path.join(root, place.rest);
-      if (!place.first) {
-        // Only one that has nothing yet: data is not copied from disk to disk.
-        const size = Number(t.size) || 0;
-        if (drive === null || isDone(t) || !size || Number(t.completed) > 0 || drive.free - promised(list) - taken - leftOf(t) < keepFreeGB * GB) continue;
-        const to = path.join(place.kind === 'tv' ? tv : movies, place.rest);
-        if (!await send(t, to, incomplete)) continue;
-        taken += leftOf(t);
-        if (!t.seq_dl) await post('toggleSequentialDownload', { hashes: t.hash });
-        logger?.info('a download goes to the extra drive', { name: t.name, folder: to });
-        continue;
-      }
       if (drive === null) {
         // What was finished comes back with the drive. The rest is lost and starts over.
         const arrived = below(String(t.save_path), String(t.content_path || '')) !== null;
@@ -232,11 +221,11 @@ function createFirstDrive({ folder, keepFreeGB = 5, qbt, tvFolder, tag, notTag, 
 
   return {
     enabled: Boolean(folder),
-    movies, tv, incomplete, space, check,
+    movies, tv, incomplete, keepFreeGB, space, check,
     /** Whether it is there, as last seen; a drive too busy to answer still is. */
     away: () => wasThere === false,
     look,
-    /** Whether a new download goes there. @param {number} bytes 0 when not known @param {any[]} list what qBittorrent has */
+    /** Whether there is room for a new download. @param {number} bytes 0 when not known @param {any[]} list what qBittorrent has */
     async takes(bytes, list) {
       const drive = await space();
       return drive !== null && drive.free - promised(list) - Math.max(0, bytes || 0) >= keepFreeGB * GB;

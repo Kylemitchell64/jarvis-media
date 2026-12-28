@@ -29,7 +29,7 @@ function startBackgroundJobs({ config, services, crashFile, logger }) {
     services.audioProbe.start(); // audio checks a restart cut off
     services.plexScanner.start(); // finished downloads appear in Plex without a manual scan
     services.seedCleanup.start(); // and leave qBittorrent SEED_REMOVE_MINUTES later (files kept)
-    services.firstDrive.start(); // downloads go to the extra drive while it is there and has room
+    services.firstDrive.start(); // downloads on the extra drive go on here when it is pulled out
     services.seeding.start(); // keep qBittorrent's share limit in line with stopSeedingWhenDone
   }
   // What follows needs this computer's own Plex, which a contributor does not have.
@@ -39,6 +39,7 @@ function startBackgroundJobs({ config, services, crashFile, logger }) {
     services.deviceFiles.start(); // what was deleted on another computer leaves Plex too
     services.deviceMedia.start(); // titles of a computer that is off leave the libraries, and come back with it
     services.liveTv.start(); // stops converting for screens that went away
+    services.backups.start(); // watched titles that were chosen go to another drive
     services.warmup.start(); // home rows and their posters are ready before anyone opens the page
   }
   services.diskWatch.start(); // records free space, for the forecast
