@@ -91,6 +91,8 @@ function systemRoutes({ config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier
       percentUsed: total > 0 ? ((used / total) * 100).toFixed(0) : '0',
       low: free / BYTES_PER_GB < lowDiskGB(),
       ...(extra ? { extraGB: (extra.free / BYTES_PER_GB).toFixed(1) } : {}),
+      // Read by the other computers: this one can be sent titles to keep (incoming.js).
+      receives: true,
       // Read by the other computers, so they do not offer this one for downloads.
       ...(config.takesDownloads ? {} : { downloads: false }),
     };

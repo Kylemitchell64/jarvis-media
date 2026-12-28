@@ -39,7 +39,7 @@ function startBackgroundJobs({ config, services, crashFile, logger }) {
     services.deviceFiles.start(); // what was deleted on another computer leaves Plex too
     services.deviceMedia.start(); // titles of a computer that is off leave the libraries, and come back with it
     services.liveTv.start(); // stops converting for screens that went away
-    services.driveMover.start(); // watched titles that were chosen go to the extra drive
+    services.backups.start(); // watched titles that were chosen go to another drive
     services.warmup.start(); // home rows and their posters are ready before anyone opens the page
   }
   services.diskWatch.start(); // records free space, for the forecast

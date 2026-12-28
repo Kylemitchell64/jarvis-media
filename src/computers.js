@@ -202,6 +202,12 @@ function createComputers({
     return known.addresses.includes(user.clientKey);
   }
 
+  /** The computer in the list that a request came from, or null. @param {import('express').Request} req @param {import('./access').User} user */
+  async function callerOf(req, user) {
+    for (const computer of others) if (await isCaller(req, user, new URL(computer.url).hostname)) return computer;
+    return null;
+  }
+
   /** The owner's computers on the tailnet. */
   async function onTailnet() {
     const status = await tailnet?.status().catch(() => null);
@@ -280,7 +286,7 @@ function createComputers({
     list() {
       return Promise.all(others.map(async (computer) => {
         const { online, disk } = await state(computer);
-        return { id: computer.id, name: computer.name, online, freeGB: online ? String(disk.freeGB) : null, low: Boolean(disk?.low), downloads: !shareOnly.has(computer.url), ...(online && Number(disk.extraGB) >= 0 ? { extraGB: String(disk.extraGB) } : {}) };
+        return { id: computer.id, name: computer.name, online, freeGB: online ? String(disk.freeGB) : null, low: Boolean(disk?.low), downloads: !shareOnly.has(computer.url), ...(online && disk.receives ? { receives: true } : {}), ...(online && Number(disk.extraGB) >= 0 ? { extraGB: String(disk.extraGB) } : {}) };
       }));
     },
 
@@ -351,11 +357,17 @@ function createComputers({
      * @param {import('express').Request} req
      * @param {import('./access').User} user
      */
-    async isFromComputer(req, user) {
-      for (const computer of others) {
-        if (await isCaller(req, user, new URL(computer.url).hostname)) return true;
-      }
-      return false;
+    isFromComputer: async (req, user) => Boolean(await callerOf(req, user)),
+    callerOf,
+
+    /** Ask it to fetch a file from here, or how far that is. @param {string} id @param {{ kind: string, path: string[], share: string[], size: number }} body @returns {Promise<{ state: string, error?: string }>} */
+    offerFile: (id, body) => call(find(id), '/computers/fetch-file', { body, timeoutMs: CHANGE_TIMEOUT_MS }),
+    /** A file it shares. @param {string} id @param {string[]} share @param {AbortSignal} signal */
+    async sharedFile(id, share, signal) {
+      const computer = find(id);
+      const res = await request(`${computer.url}/api/share/${share.map(encodeURIComponent).join('/')}`, { timeoutMs: CHANGE_TIMEOUT_MS, redirect: 'manual', stream: true, signal });
+      if (!res.ok || !res.body) throw new Error(`${computer.name} did not send the file (HTTP ${res.status})`);
+      return res.body;
     },
   };
 }

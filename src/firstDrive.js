@@ -3,7 +3,7 @@
 /**
  * An extra drive for films and shows (downloads.firstDrive in the config).
  * Downloads are made on this computer's own disk, and go there after somebody
- * watched them (driveMover.js): a simple USB drive is many times slower at writing
+ * watched them (backups.js): a simple USB drive is many times slower at writing
  * all over the place, as a download does, than at one file after another.
  *
  * Only what this computer has no room for is written to the drive from the

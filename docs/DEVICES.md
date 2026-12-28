@@ -63,6 +63,15 @@ Each Jarvis serves its own library folders, read-only, to paired devices: `GET /
 - The main server mounts each device with rclone at `/mnt/jarvis/<device>`, one systemd template unit per device. Installing that unit needs an administrator password once; later devices do not.
 - On Windows a mount would need WinFsp, a driver, so a Windows PC shares but does not mount.
 
+## Backing up to another device
+
+Storage on a title in the Library tab lists every drive: the ones connected to this computer, and the other devices over the network, each with its free space. A drive that is full, or would keep too little free (`lowDiskGB`, or `downloads.firstDrive.keepFreeGB` on the extra drive), cannot be chosen.
+
+- What was watched is copied one file after another, while nobody is watching (`src/backups.js`). Every copy is read back and compared before it gets its name.
+- To another device, this computer only says which file it has (`POST /api/computers/fetch-file`). The device fetches it from the shared folders above, so nothing can be written there from outside. It takes the question only from a paired device, never from a browser, only for video and subtitle files, only into its own library folders, and never over a file that is there (`src/incoming.js`).
+- Both devices need this version. An older one is listed as such and cannot be chosen.
+- Nothing is removed, with one exception: what was copied from this computer's own disk to its extra drive leaves the disk.
+
 ## Hiding what cannot be played
 
 `src/deviceMedia.js` on the main server asks each device every 30 seconds whether it is on.

@@ -104,6 +104,15 @@ function createShare({ sections, now = Date.now }) {
       return entries.filter((e) => e !== null);
     },
 
+    /** How another computer asks for a file here, or null when it is not shared. @param {string} file @returns {Promise<string[] | null>} */
+    async pathOf(file) {
+      for (const [name, folder] of await folders()) {
+        const parts = path.relative(folder, file).split(path.sep);
+        if (!path.isAbsolute(parts.join(path.sep)) && parts.every(safeName) && SHARED_FILE.test(file)) return [name, ...parts];
+      }
+      return null;
+    },
+
     /** Where to read a file from. @param {string[]} parts */
     async file(parts) {
       const { root, inside, stat } = await locate(parts);
@@ -144,4 +153,4 @@ function createShare({ sections, now = Date.now }) {
   };
 }
 
-module.exports = { createShare, MOUNTS };
+module.exports = { createShare, MOUNTS, SHARED_FILE, safeName };

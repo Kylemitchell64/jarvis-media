@@ -86,6 +86,7 @@ describe('late and missing answers', () => {
     const slowDisk = gate();
     let deletes = 0;
     await play(page, '/api/import', () => ({ folder: '', files: [] })); // the preview has no import folder
+    await page.route(/\/api\/storage\//, (r) => r.fulfill({ json: { where: '' } })); // nor these films in Plex
     await play(page, '/api/plex/scan', () => ({ success: true }));
     await play(page, '/api/plex/library', async (url) => {
       const now = { movies: [...movies], shows: [], canDelete: true };
@@ -233,22 +234,42 @@ describe('late and missing answers', () => {
     assert.equal(saves, 0);
   }));
 
-  it('offers to back a show up after watching, and says how far it is', () => onHome(async (page) => {
-    let on = false;
+  it('Storage: where a show is, which drives can take it, and backing it up', () => onHome(async (page) => {
+    const drive = (/** @type {any} */ d) => ({ how: 'direct', problem: '', on: false, here: 0, hereBytes: 0, freeBytes: 50 * GB, needBytes: 4 * GB, keepBytes: 5 * GB, copying: '', waiting: false, left: 3, ...d });
+    const data = {
+      title: 'Show 7', kind: 'tv', where: 'Desk', total: 3, watched: 3,
+      drives: [drive({ id: 'this', name: 'Den (internal)', problem: 'room', freeBytes: 6 * GB }), drive({ id: 'drive', name: 'Den (external)' }), drive({ id: 'desk', name: 'Desk', how: 'network', problem: 'here', here: 3, hereBytes: 4 * GB })],
+    };
+    /** @type {any} */
+    let sent = null;
     await play(page, '/api/import', () => ({ files: [] }));
     await play(page, '/api/plex/library', () => ({ movies: [], shows: [{ key: '7', title: 'Show 7', year: 2000, size: GB, episodeCount: 3, seasons: [], addedAt: 1 }], canDelete: true }));
-    await page.route((url) => url.pathname === '/api/drive/backup/7', async (r) => {
-      if (r.request().method() === 'POST') on = r.request().postDataJSON().on;
-      await r.fulfill({ json: { enabled: true, on, note: on ? '2 of 3 on the external drive' : '' } });
+    await page.route((url) => url.pathname === '/api/storage/7', async (r) => {
+      if (r.request().method() === 'POST') {
+        sent = r.request().postDataJSON();
+        Object.assign(data.drives[1], { on: sent.on, here: 1 });
+      }
+      await r.fulfill({ json: data });
     });
     await openHome(page, preview.url);
     await openLibrary(page);
     await page.click('.seg-btn:has-text("TV Shows")');
     await page.locator('[role="button"]:has-text("Show 7")').first().click();
+    await page.click('button:text-is("Storage: Desk")');
+    const full = page.locator('.st-drive:has-text("Den (internal)")');
+    await full.waitFor();
+    assert.equal(await full.isDisabled(), true);
+    assert.match(await full.locator('.st-name').evaluate((e) => getComputedStyle(e).textDecorationLine), /line-through/);
+    assert.equal(await page.locator('.st-drive:has-text("Desk")').isDisabled(), true);
+    assert.equal(await page.locator('.st-drive:has-text("Den (external)")').getAttribute('aria-pressed'), 'true');
+    if (process.env.STORAGE_SHOT) await page.screenshot({ path: process.env.STORAGE_SHOT });
+    await page.click('button:text-is("You\'ve already watched this. Back it up?")');
+    await page.waitForSelector('text=1 of 3 episodes are on Den (external).');
+    assert.deepEqual(sent, { to: 'drive', on: true });
+    data.watched = 1;
+    await page.click('button:text-is("Stop backing up")');
     await page.click('button:text-is("Back up after watching")');
-    await page.waitForSelector('text=2 of 3 on the external drive');
-    await page.click('button[aria-pressed="true"]:has-text("Backing up after watching")');
-    await page.waitForSelector('button:text-is("Back up after watching")');
-    assert.equal(on, false);
+    await page.click('[aria-label="Storage"] button:text-is("Done")');
+    await page.waitForSelector('button:text-is("Storage: Desk")');
   }));
 });

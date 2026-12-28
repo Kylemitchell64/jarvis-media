@@ -625,7 +625,7 @@ createApp({
     const homeFailed = computed(() => !!catalogError.value && !trendingMovies.value.length && !loading.trendingMovies);
     const heroHold = ref(false);
     const pageHidden = ref(document.hidden);
-    const sheetOpen = computed(() => !!(liveOn.value || detail.value || libItem.value || trailer.value || del.show || rm.show || notif.open || look.open || settingsPanel.open || connectOpen.value || about.open || guide.open));
+    const sheetOpen = computed(() => !!(liveOn.value || detail.value || libItem.value || trailer.value || del.show || rm.show || notif.open || look.open || settingsPanel.open || storage.open || connectOpen.value || about.open || guide.open));
     const heroAuto = computed(() => !isTV && !REDUCED_MOTION && !pageHidden.value && !sheetOpen.value && !heroHold.value && heroPool.value.length > 1);
     function heroGo(i) {
       const n = heroPool.value.length;
@@ -973,6 +973,7 @@ createApp({
       else if (about.open) about.open = false;
       else if (connectOpen.value) connectOpen.value = false;
       else if (settingsPanel.open) settingsPanel.open = false;
+      else if (storage.open) storage.open = false;
       else if (look.open) look.open = false;
       else if (notif.open) notif.open = false;
       else if (rm.show) closeRemove();
@@ -1600,38 +1601,25 @@ createApp({
       libItem.value = { ...item, kind };
       document.body.style.overflow = 'hidden';
       if (item.source === 'jellyfin') findLibraryInJellyfin(item.key);
-      else loadBackup(item.key);
+      else loadStorage(item.key);
     }
 
-    // "Back up after watching": what was watched of this title goes to this computer's extra drive.
-    const backup = ref(null);
-    const backupBusy = ref(false);
-    async function loadBackup(key) {
-      backup.value = null;
-      if (!can.value.manage) return;
-      try {
-        const res = await fetch(`/api/drive/backup/${encodeURIComponent(key)}`);
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.enabled && libItem.value?.key === key) backup.value = data;
-      } catch { /* no button */ }
+    // Which drives the title is on, and backing it up to another. The panel is a separate file (storage.js).
+    const storage = reactive({ open: false, where: '', error: '', box: null });
+    async function loadStorage(key) {
+      storage.where = '';
+      const res = can.value.manage && await fetch(`/api/storage/${key}`).catch(() => null);
+      if (!res?.ok) return;
+      const { where } = await res.json();
+      if (libItem.value?.key === key) storage.where = where;
     }
-    async function toggleBackup() {
-      const key = libItem.value?.key;
-      if (!key || !backup.value || backupBusy.value) return;
-      backupBusy.value = true;
+    async function openStorage() {
+      storage.open = true;
+      storage.error = '';
+      pushLayer();
       try {
-        const res = await fetch(`/api/drive/backup/${encodeURIComponent(key)}`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on: !backup.value.on }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || 'Could not change it');
-        if (libItem.value?.key === key) backup.value = data;
-      } catch (err) {
-        showToast(err.message);
-      } finally {
-        backupBusy.value = false;
-      }
+        await (window.JarvisStorage || await loadPart('storage', 'JarvisStorage')).load(storage.box, libItem.value.key);
+      } catch (err) { storage.error = err.message || 'That could not be loaded. Try again.'; }
     }
 
     // "Play in Jellyfin" for a title from the Library tab: the item's page in Jellyfin.
@@ -2616,7 +2604,7 @@ createApp({
       sortedLibrary, libraryTotals, canFree, showCanFree, STALE_DAYS, formatRes, formatDate,
       setTab, loadLibrary, openLibItem, manageOwned,
       confirmDelete,
-      delMovie, delShow, delSeason, delEpisode, backup, backupBusy, toggleBackup,
+      delMovie, delShow, delSeason, delEpisode, storage, openStorage,
       health, notice, plexHome, myList, trailer, trailerKey, providers, freeProviders,
       heroPool, heroIndex, heroGo, heroLoading, heroHold, homeFailed, offline, loadHome, detailLoading,
       goBack, inMyList, toggleMyList, openInPlex, openHomeCard, openTrailer, detailJellyfin, openInJellyfin,

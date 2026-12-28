@@ -1167,7 +1167,7 @@ test('health, disk and notifications', async (t) => {
   assert.deepEqual(health.features, { delete: true, notifications: true, tvApp: false, plexEvents: false });
   assert.equal(health.plexMachineId, 'machine-1');
 
-  assert.deepEqual((await app.api('/api/disk')).data, { freeGB: '22.9', usedGB: '930.8', totalGB: '953.7', percentUsed: '98', low: false });
+  assert.deepEqual((await app.api('/api/disk')).data, { freeGB: '22.9', usedGB: '930.8', totalGB: '953.7', percentUsed: '98', low: false, receives: true });
 
   const sent = await app.api('/api/notifications/test', { method: 'POST', headers: { 'x-requested-with': 'jarvis' } });
   assert.deepEqual(sent.data, { sent: true });

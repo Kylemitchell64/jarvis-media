@@ -597,9 +597,8 @@
             <button v-else-if="libItem.jellyfinUrl" class="btn btn-white btn-sm" data-autofocus @click="openInJellyfin(libItem.jellyfinUrl)">&#9654; Play in Jellyfin</button>
             <button v-if="libItem.canDelete && can.delete && libItem.kind === 'movie'" class="btn btn-danger btn-sm" @click="delMovie(libItem)">Delete movie</button>
             <button v-if="libItem.kind === 'show' && libItem.source === 'plex'" class="btn btn-accent btn-sm" @click="openMissingFor(libItem)">Missing episodes</button>
-            <button v-if="backup && libItem.source === 'plex'" class="btn btn-accent btn-sm" :aria-pressed="backup.on ? 'true' : 'false'" :disabled="backupBusy" @click="toggleBackup">{{ backup.on ? '✓ Backing up after watching' : 'Back up after watching' }}</button>
+            <button v-if="libItem.source === 'plex' && can.manage" class="btn btn-ghost btn-sm" @click="openStorage">Storage{{ storage.where ? ': ' + storage.where : '' }}</button>
             <button v-if="libItem.canDelete && can.delete && libItem.kind === 'show'" class="btn btn-danger btn-sm" @click="delShow(libItem)">Delete whole show</button>
-            <div v-if="backup?.note && libItem.source === 'plex'" class="lib-facts dim" role="status">{{ backup.note }}</div>
           </div>
         </div>
 
@@ -1064,6 +1063,19 @@
     </div>
 
     <!-- Settings (owner) -->
+    <div class="notif-backdrop" data-layer="3" v-if="storage.open" @click.self="goBack">
+      <section class="notif-panel" role="dialog" aria-modal="true" aria-label="Storage">
+        <div class="notif-head">
+          <h3 class="notif-title">Storage</h3>
+          <button class="btn btn-ghost btn-sm" @click="goBack" data-autofocus>Done</button>
+        </div>
+        <div class="notif-list" style="padding: 4px 16px 16px">
+          <div v-if="storage.error" class="panel-sub" role="alert">{{ storage.error }}</div>
+          <div :ref="el => { storage.box = el; }"></div>
+        </div>
+      </section>
+    </div>
+
     <div class="notif-backdrop" data-layer="5" v-if="settingsPanel.open" @click.self="goBack">
       <section class="notif-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <div class="notif-head">

@@ -17,7 +17,7 @@ const SENTENCES = [
   { method: 'POST', path: /^\/api\/library\/add$/, text: (d) => `added ${titleOf(d.title) || 'a download'}` },
   { method: 'POST', path: /^\/api\/library\/catchup$/, text: (d) => `queued the missing episodes of ${titleOf(d.title) || 'a show'}` },
   { method: 'POST', path: /^\/api\/plex\/delete$/, text: (d) => `deleted ${titleOf(d.title) || 'a title'} from Plex` },
-  { method: 'POST', path: /^\/api\/drive\/backup\/\d+$/, text: (d) => (d.on === false ? 'stopped backing up a title after watching' : 'chose a title to back up after watching') },
+  { method: 'POST', path: /^\/api\/storage\/\d+$/, text: (d) => (d.on === false ? 'stopped backing up a title after watching' : 'chose a title to back up after watching') },
   { method: 'POST', path: /^\/api\/qbt\/delete$/, text: (d) => (d.deleteFiles === false ? 'cancelled a download' : 'cancelled a download and deleted its files') },
   { method: 'POST', path: /^\/api\/qbt\/remove$/, text: () => 'took a download off the list' },
   { method: 'POST', path: /^\/api\/qbt\/pause$/, text: () => 'paused or resumed a download' },
