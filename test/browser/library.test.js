@@ -251,7 +251,8 @@ describe('late and missing answers', () => {
     await page.route((url) => url.pathname === '/api/storage/7', async (r) => {
       if (r.request().method() === 'POST') {
         sent = r.request().postDataJSON();
-        Object.assign(data.drives[1], { on: sent.on, here: 1 });
+        Object.assign(data, { all: sent.on });
+        Object.assign(data.drives[1], { on: sent.on, here: 1, left: 0 });
       }
       await r.fulfill({ json: data });
     });
@@ -260,52 +261,97 @@ describe('late and missing answers', () => {
     await page.click('.seg-btn:has-text("TV Shows")');
     await page.locator('[role="button"]:has-text("Show 7")').first().click();
     await page.click('button:text-is("Storage: Desk")');
-    const full = page.locator('.st-drive:has-text("Den (internal)")');
-    await full.waitFor();
+    const act = page.locator('.st-act');
+    const pop = page.locator('[role="dialog"][aria-label="Choose backup drive"]');
+    const shot = async (/** @type {string} */ n) => { if (process.env.STORAGE_SHOT) await page.screenshot({ path: `${process.env.STORAGE_SHOT}${n}.png` }); };
+    await act.waitFor();
+    assert.equal(await act.innerText(), 'Choose backup drive');
+    assert.equal(await page.locator('.st-drive').count(), 0, 'the drives to choose from are only in the pop-up');
+    await act.click();
+    await pop.waitFor();
+    const full = pop.locator('.st-drive:has-text("Den (internal)")');
     assert.equal(await full.isDisabled(), true);
     assert.match(await full.innerText(), /would leave 2\.0 GB/);
     await page.waitForFunction(() => getComputedStyle(/** @type {Element} */ (document.querySelector('.st-full .st-name'))).textDecorationLine === 'line-through');
     // Desk has it already, so nothing is left over the network.
-    const network = page.locator('.st-sub:text-is("Over your network")');
-    assert.deepEqual([await network.count(), await page.locator('.st-drive').count()], [0, 2]);
-    const act = page.locator('.st-act');
-    const shot = async (/** @type {number} */ n) => { if (process.env.STORAGE_SHOT) await page.screenshot({ path: `${process.env.STORAGE_SHOT}${n}.png` }); };
-    assert.equal(await act.innerText(), 'You\'ve already watched this. Back it up?\nChoose a dedicated backup drive');
-    await shot(1);
+    assert.deepEqual([await pop.locator('.st-sub').allInnerTexts(), await pop.locator('.st-drive').count()], [['Connected to this computer'], 2]);
+    await shot('1');
+    // Back closes the pop-up only.
+    await page.keyboard.press('Escape');
+    await pop.waitFor({ state: 'detached' });
+    assert.equal(await act.isVisible(), true);
     await act.click();
-    await page.waitForSelector('.st-head:text-is("Choose a dedicated backup drive")');
-    assert.equal(await full.isDisabled(), true, 'a full one cannot be it');
-    assert.equal(await network.count(), 1, 'it can still be the drive for other titles');
-    await page.click('.st-drive:has-text("Den (external)")');
-    await page.waitForSelector('.st-drive:has-text("Den (external)") .st-tag');
-    assert.equal(data.backupDrive, 'drive');
-    assert.equal(await act.innerText(), 'You\'ve already watched this. Back it up?\nDen (external)');
-    await shot(2);
+    await pop.locator('.st-drive:has-text("Den (external)")').click();
+    await page.waitForSelector('.st-act:text-is("Back up to Den (external)")');
+    assert.deepEqual([data.backupDrive, sent, await pop.count()], ['drive', null, 0], 'choosing copies nothing yet');
+    await shot('2');
     await act.click();
-    await page.waitForSelector('text=1 of 3 episodes are on Den (external).');
+    await page.waitForSelector('.st-act:text-is("Backing up to Den (external)")');
     assert.deepEqual(sent, { to: 'drive', on: true });
-    data.watched = 1;
-    await page.click('.st-act:has-text("Stop backing up")');
-    await page.waitForSelector('.st-act:has-text("Back up after watching"):has-text("Den (external)")');
+    await page.waitForSelector('text=1 of 3 episodes are there.');
+    await page.click('.st-link:text-is("Stop")');
+    await page.waitForSelector('.st-act:text-is("Back up to Den (external)")');
     // The backup drive, in every state it can be in when the panel is opened.
-    const reopen = async (/** @type {any} */ state) => {
+    const reopen = async (/** @type {any} */ state, all = false) => {
       await page.click('[aria-label="Storage"] button:text-is("Done")');
-      Object.assign(data.drives[1], { on: false, problem: '', here: 0, busy: false, full: false, onlyCopy: false, ...state });
+      Object.assign(data, { all });
+      Object.assign(data.drives[1], { on: false, problem: '', here: 0, left: 0, busy: false, full: false, onlyCopy: false, ...state });
       await page.click('button:text-is("Storage: Desk")');
       await page.waitForSelector('.st-act');
-      return [await act.innerText(), await act.isDisabled(), await page.locator('.st-note').allInnerTexts()];
+      return [await act.innerText(), await act.isDisabled(), String(await page.locator('.st-note').allInnerTexts())];
     };
+    const name = 'Den (external)';
     const [text, off, notes] = await reopen({ problem: 'room', full: true, freeBytes: 3 * GB, promisedBytes: 2 * GB });
-    assert.deepEqual([text, off], ['Backup drive is full\nDen (external)', true]);
-    assert.match(String(notes), /3\.0 GB is free, this needs 4\.0 GB, and 5\.0 GB stays free\. 2\.0 GB is promised/);
-    await shot(3);
-    assert.deepEqual((await reopen({ problem: 'room', freeBytes: 8 * GB, promisedBytes: 0 })).slice(0, 2), ['Not enough space for this\nDen (external)', true]);
-    assert.deepEqual((await reopen({ problem: 'off', freeBytes: null })).slice(0, 2), ['Backup drive is not connected\nDen (external)', true]);
-    assert.deepEqual((await reopen({ problem: 'here', here: 3, freeBytes: 50 * GB })).slice(0, 2), ['Already backed up\nDen (external)', true]);
-    assert.deepEqual(await reopen({ problem: 'here', here: 3, onlyCopy: true }), ['Already on the backup drive\nDen (external)', true, ['There is no second copy. Pick another drive to make one.']]);
-    assert.match(String((await reopen({ on: true, here: 1, full: true, problem: 'room' }))[2]), /The drive is full\. It goes on when there is room/);
-    assert.equal((await reopen({ on: true, here: 1, busy: true }))[1], false);
+    assert.deepEqual([text, off], [`Back up to ${name}`, true]);
+    assert.match(String(notes), /is full\. 3\.0 GB is free, this needs 4\.0 GB, and 5\.0 GB stays free\. 2\.0 GB is promised/);
+    await shot('3');
+    assert.match(String((await reopen({ problem: 'room', freeBytes: 8 * GB, promisedBytes: 0 }))[2]), /Not enough space for this/);
+    assert.deepEqual(await reopen({ problem: 'off', freeBytes: null }), [`Back up to ${name}`, true, `${name} is not connected. Plug it in, or change the backup drive.`]);
+    assert.deepEqual(await reopen({ problem: 'here', here: 3, freeBytes: 50 * GB }), [`Backed up to ${name}`, true, '']);
+    assert.match(String((await reopen({ problem: 'here', here: 3, onlyCopy: true }))[2]), /the only copy/);
+    assert.match(String((await reopen({ on: true, here: 1, full: true, problem: 'room' }, true))[2]), /The drive is full\. It goes on when there is room/);
+    const some = await reopen({ here: 1, left: 1 });
+    assert.deepEqual([some[1], /by itself/.test(String(some[2]))], [false, true], 'the rest can be asked for too');
     await page.click('[aria-label="Storage"] button:text-is("Done")');
     await page.waitForSelector('button:text-is("Storage: Desk")');
+  }));
+
+  it('Settings: the drives with their health, a test, the backup drive, and backing up after watching', () => onHome(async (page) => {
+    const drive = (/** @type {any} */ d) => ({ how: 'direct', problem: '', busy: false, freeBytes: 50 * GB, totalBytes: 100 * GB, keepBytes: 5 * GB, promisedBytes: 0, full: false, test: null, testing: '', ...d });
+    /** @type {any} */
+    const data = {
+      backupDrive: '', auto: false, freeUp: false, canFreeUp: true, left: 0, leftBytes: 0, waiting: false, copying: '',
+      drives: [drive({ id: 'this', name: 'Den (internal)' }), drive({ id: 'drive', name: 'Den (external)' }), drive({ id: 'desk', name: 'Desk', how: 'network', totalBytes: null })],
+    };
+    /** @type {any[]} */
+    const sent = [];
+    await page.route(/\/api\/drives$/, (r) => r.fulfill({ json: { ok: true, disks: [{ name: 'Disk', health: 'Healthy', status: '', tempC: 29, hoursOn: 1059, badSectors: 0 }] } }));
+    await page.route(/\/api\/storage(\/|$)/, async (r) => {
+      if (r.request().method() === 'POST') {
+        const body = r.request().postDataJSON();
+        sent.push(body);
+        if (body.to) data.backupDrive = body.to;
+        else if (body.id) data.drives[1].testing = 'writing';
+        else Object.assign(data, body);
+      }
+      await r.fulfill({ json: data });
+    });
+    await openHome(page, preview.url);
+    await page.click('[aria-label="Settings"]');
+    const auto = page.locator('.toggle-row:has-text("after you\'ve finished watching")');
+    await auto.waitFor();
+    assert.equal(await auto.isDisabled(), true, 'there is no drive yet');
+    assert.match(await page.locator('.st-card').first().innerText(), /50 GB free of 100 GB[^]*Healthy · 29°C · 1,059 hours on · 0 bad sectors/);
+    await page.click('[aria-label="Choose backup drive"]');
+    await page.click('.st-pop .st-drive:has-text("Den (external)")');
+    await page.waitForSelector('text=Back up media to Den (external) after you\'ve finished watching');
+    await auto.click();
+    await page.waitForSelector('.toggle-row[aria-checked="true"]:has-text("after you\'ve finished watching")');
+    await page.click('[aria-label="Test Den (external)"]');
+    await page.waitForSelector('text=Test: writing…');
+    Object.assign(data.drives[1], { testing: '', test: { at: '2026-01-02T12:00:00Z', ok: true, writeMBs: 12.5, readMBs: 30 } });
+    await page.waitForSelector('text=Test passed Jan 2 · writes 12.5 MB/s · reads 30 MB/s');
+    assert.deepEqual(sent, [{ to: 'drive' }, { auto: true }, { id: 'drive' }]);
+    if (process.env.STORAGE_SHOT) await page.screenshot({ path: `${process.env.STORAGE_SHOT}4.png` });
   }));
 });

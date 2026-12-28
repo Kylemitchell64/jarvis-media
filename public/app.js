@@ -241,6 +241,7 @@ createApp({
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Could not load settings');
         Object.assign(settingsPanel, data, { loaded: true });
+        await storagePart('settings');
       } catch (err) {
         settingsPanel.error = err.message;
       }
@@ -968,7 +969,8 @@ createApp({
 
     // Close whatever is on top. Returns false when there was nothing to close.
     function closeTop() {
-      if (liveOn.value) liveOn.value = false;
+      if (window.JarvisStorage?.close());
+      else if (liveOn.value) liveOn.value = false;
       else if (guide.open) closeGuide();
       else if (about.open) about.open = false;
       else if (connectOpen.value) connectOpen.value = false;
@@ -1604,24 +1606,23 @@ createApp({
       else loadStorage(item.key);
     }
 
-    // Which drives the title is on, and backing it up (storage.js).
-    const storage = reactive({ open: false, where: '', error: '', box: null });
+    const storage = reactive({ open: false });
     async function loadStorage(key) {
       storage.where = '';
-      const res = can.value.manage && await fetch(`/api/storage/${key}`).catch(() => null);
-      if (!res?.ok) return;
-      const { where } = await res.json();
-      if (libItem.value?.key === key) storage.where = where;
+      if (!can.value.manage) return;
+      const data = await fetch(`/api/storage/${key}`).then(res => res.json()).catch(() => ({}));
+      if (libItem.value?.key === key) storage.where = data.where;
     }
-    async function openStorage() {
+    async function storagePart(show, key) {
+      const part = window.JarvisStorage || await loadPart('storage', 'JarvisStorage');
+      await nextTick();
+      if (storage.box) await part[show](storage.box, { push: pushLayer, back: goBack }, key);
+    }
+    function openStorage() {
       storage.open = true;
       storage.error = '';
       pushLayer();
-      try {
-        const part = window.JarvisStorage || await loadPart('storage', 'JarvisStorage');
-        await nextTick();
-        await part.load(storage.box, libItem.value.key);
-      } catch (err) { storage.error = err.message || 'That could not be loaded. Try again.'; }
+      storagePart('load', libItem.value.key).catch(err => { storage.error = err.message; });
     }
 
     // "Play in Jellyfin" for a title from the Library tab: the item's page in Jellyfin.

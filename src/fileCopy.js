@@ -43,9 +43,10 @@ async function readThrough(file, each) {
 /**
  * Write pieces to a new file, one after another, and read it back to compare.
  * @param {string} to @param {(write: (piece: Buffer | Uint8Array) => Promise<void>) => Promise<unknown>} feed
+ * @param {() => void} [onWritten] all is on the drive, and reading back begins
  * @returns {Promise<number>} its size
  */
-async function writeChecked(to, feed) {
+async function writeChecked(to, feed, onWritten) {
   const hash = crypto.createHash('sha256');
   const output = await fsp.open(to, 'w');
   let size = 0;
@@ -64,6 +65,7 @@ async function writeChecked(to, feed) {
   } finally {
     await output.close();
   }
+  onWritten?.();
   await forgetCached(to);
   if (await readThrough(to) !== hash.digest('hex')) throw new Error('the drive gave back something else than was written');
   return size;

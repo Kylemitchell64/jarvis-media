@@ -61,6 +61,10 @@ async function readSmartFiles(dir = SMART_DIR, at = Date.now()) {
       health: passed === true ? 'Healthy' : passed === false ? 'Unhealthy' : 'Unknown',
       status: passed === false ? 'SMART check failed' : '',
       sizeGB: Math.round((d.user_capacity?.bytes || 0) / 2 ** 30),
+      tempC: d.temperature?.current,
+      hoursOn: d.power_on_time?.hours,
+      wornPercent: d.endurance_used?.current_percent ?? d.nvme_smart_health_information_log?.percentage_used,
+      badSectors: (d.ata_smart_attributes?.table || []).find((/** @type {any} */ a) => a.id === 5)?.raw?.value,
     };
   }));
   return JSON.stringify({ disks, diskEvents7d: 0, predictedFailure7d: 0 });
@@ -69,7 +73,7 @@ async function readSmartFiles(dir = SMART_DIR, at = Date.now()) {
 const runCheck = () => (process.platform === 'win32' ? runPowerShell() : readSmartFiles());
 
 /**
- * @typedef {{ name: string, media: string, health: string, status: string, sizeGB: number }} Disk
+ * @typedef {{ name: string, media: string, health: string, status: string, sizeGB: number, tempC?: number, hoursOn?: number, wornPercent?: number, badSectors?: number }} Disk
  * @typedef {{ checkedAt: string, disks: Disk[], diskEvents7d: number, predictedFailure7d: number, ok: boolean }} DriveReport
  */
 
@@ -86,6 +90,8 @@ function parseReport(text, at) {
     health: String(d?.health || 'Unknown'),
     status: String(d?.status || ''),
     sizeGB: Number(d?.sizeGB) || 0,
+    // Only what the drive tells.
+    ...Object.fromEntries(['tempC', 'hoursOn', 'wornPercent', 'badSectors'].filter((k) => Number.isFinite(d?.[k])).map((k) => [k, d[k]])),
   }));
   const diskEvents7d = Number(raw?.diskEvents7d) || 0;
   const predictedFailure7d = Number(raw?.predictedFailure7d) || 0;

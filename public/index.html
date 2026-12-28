@@ -1062,7 +1062,6 @@
       </section>
     </div>
 
-    <!-- Settings (owner) -->
     <div class="notif-backdrop" data-layer="3" v-if="storage.open" @click.self="goBack">
       <section class="notif-panel" role="dialog" aria-modal="true" aria-label="Storage">
         <div class="notif-head">
@@ -1070,12 +1069,13 @@
           <button class="btn btn-ghost btn-sm" @click="goBack" data-autofocus>Done</button>
         </div>
         <div class="notif-list" style="padding: 4px 16px 16px">
-          <div v-if="storage.error" class="panel-sub" role="alert">{{ storage.error }}</div>
+          <div class="panel-sub" role="alert">{{ storage.error }}</div>
           <div :ref="el => { storage.box = el; }"></div>
         </div>
       </section>
     </div>
 
+    <!-- Settings (owner) -->
     <div class="notif-backdrop" data-layer="5" v-if="settingsPanel.open" @click.self="goBack">
       <section class="notif-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <div class="notif-head">
@@ -1089,7 +1089,8 @@
           <div v-if="!settingsPanel.loaded && !settingsPanel.error" class="panel-sub">Loading…</div>
           <template v-if="settingsPanel.loaded">
             <div class="appearance-section">
-              <div class="appearance-label">Disk</div>
+              <div class="appearance-label">Storage</div>
+              <div v-if="!health?.mainServer" :ref="el => { storage.box = el; }"></div>
               <label class="setting-row">
                 <span>Keep free on the media drive<small>A download that would leave less than this is refused.</small></span>
                 <span class="setting-input"><input type="number" min="1" max="100000" step="1" v-model.number="settingsPanel.lowDiskGB" aria-label="Gigabytes kept free"> GB</span>

@@ -1,27 +1,28 @@
 'use strict';
 
 /**
- * Where a title is stored, and "Back up after watching": the films and episodes
- * of a chosen title are copied to a chosen drive once they were watched in Plex
- * or Jellyfin. A drive is this computer's own disk, its extra drive
- * (firstDrive.js), or another of the owner's computers (incoming.js).
+ * Where titles are stored, and backing them up to another drive: a title somebody
+ * asked for, and, when that is turned on, whatever was finished in Plex or Jellyfin
+ * since. A drive is this computer's own disk, its extra drive (firstDrive.js), or
+ * another of the owner's computers (incoming.js).
  *
  * A simple USB drive nearly stops when much is written all over it, so files go
  * one after another, while nobody is watching. Every file is copied under another
  * name, read back and compared, and only then given its place, so the libraries
  * never see half a file.
  *
- * What went from this computer's own disk to its extra drive leaves the disk, once
- * Plex lists the copy as another version of the same title. Nothing else is
- * ever taken away.
+ * Nothing is taken away, unless the owner turned that on: then what was watched and
+ * went from this computer's own disk to its extra drive leaves the disk, once Plex
+ * lists the copy as another version of the same title.
  */
 
 const express = require('express');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { AppError } = require('./errors');
-const { sizeOf, copyChecked } = require('./fileCopy');
+const { sizeOf, copyChecked, writeChecked } = require('./fileCopy');
 const { replaceFile, setAside } = require('./replaceFile');
 const { route } = require('./security');
 
@@ -31,16 +32,22 @@ const RETRY_MS = 60 * 60 * 1000;
 /** How often another computer is asked how far a file is. */
 const ASK_MS = 3000;
 const SUBTITLE = /\.(srt|ass|ssa|sub|idx|vtt)$/i;
+/** A drive test writes this much, or for this long on a slow drive. */
+const TEST_BYTES = 256 * 1024 ** 2;
+const TEST_MS = 60 * 1000;
+const TEST_SPARE_BYTES = 1024 ** 3;
+const TEST_PIECE = 4 * 1024 ** 2;
 const OWN = 'this';
 const DRIVE = 'drive';
 
 /**
  * A drive that titles can be on. The folders are there for the ones on this computer.
- * @typedef {{ id: string, name: string, how: 'direct' | 'network', online: boolean, receives: boolean, busy?: boolean, free: number, keep: number, movies?: string, tv?: string, incomplete?: string }} Place
+ * @typedef {{ id: string, name: string, how: 'direct' | 'network', online: boolean, receives: boolean, busy?: boolean, free: number, total?: number, keep: number, movies?: string, tv?: string, incomplete?: string }} Place
  */
 /** @typedef {{ from: string, to: string, rest: string }} Copy */
 /** @typedef {{ kind: 'movie' | 'tv', roots: string[], items: any[] }} Library */
-/** @typedef {{ title: string, to: string[] }} Chosen */
+/** All of a title, or without "all" only what was watched. @typedef {{ title: string, to: string[], all?: boolean }} Chosen */
+/** @typedef {{ at: string, ok: boolean, writeMBs?: number, readMBs?: number, error?: string }} TestResult */
 
 /** @param {any} media @returns {string[]} */
 const filesOf = (media) => (media?.Part || []).map((/** @type {any} */ p) => String(p.file || '')).filter(Boolean);
@@ -62,7 +69,7 @@ const versions = (item) => (item.deletedAt ? [] : (item.Media || []).filter((/**
  * @param {() => Promise<any[]>} deps.downloads what qBittorrent has
  * @param {() => Promise<boolean>} deps.idle whether nobody is watching anything
  * @param {() => Promise<Library[]>} deps.libraries the films and episodes Plex lists
- * @param {() => Promise<Set<string>>} deps.watchedElsewhere files watched in Jellyfin
+ * @param {() => Promise<Set<string> | null>} deps.watchedElsewhere files watched in Jellyfin; null when it does not say
  * @param {(id: string, file: { kind: string, path: string[], size: number, file: string }) => Promise<{ state: string, error?: string }>} deps.send offer a file to another computer, or ask how far it is
  * @param {(key: string) => Promise<Response>} deps.deleteItem
  * @param {(folder: string, reason: string) => Promise<unknown>} deps.scanFolder
@@ -72,9 +79,10 @@ const versions = (item) => (item.deletedAt ? [] : (item.Media || []).filter((/**
  * @param {(ms: number) => Promise<unknown>} [deps.sleep]
  * @param {import('./logger').Logger} [deps.logger]
  * @param {typeof copyChecked} [deps.copy]
+ * @param {number} [deps.testBytes]
  */
 function createBackups({
-  places, placeOf, downloads, idle, libraries, watchedElsewhere, send, deleteItem, scanFolder, dataFile, notify, now = Date.now, logger, copy = copyChecked,
+  places, placeOf, downloads, idle, libraries, watchedElsewhere, send, deleteItem, scanFolder, dataFile, notify, now = Date.now, logger, copy = copyChecked, testBytes = TEST_BYTES,
   sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref(); }),
 }) {
   /** By Plex's lasting id. @type {Record<string, Chosen>} */
@@ -83,6 +91,14 @@ function createBackups({
   let made = {};
   /** The drive somebody chose for backups; empty until then. */
   let backupDrive = '';
+  /** Back up what is finished from this moment on; "seen" is what Jellyfin had as watched by then. @type {{ since: number, seen: string[] | null } | null} */
+  let auto = null;
+  /** Whether what was watched leaves this computer's own disk after that. */
+  let freeUp = false;
+  /** The last test of each drive. @type {Record<string, TestResult>} */
+  let tests = {};
+  /** @type {{ id: string, step: 'waiting' | 'writing' | 'reading' } | null} */
+  let testing = null;
   /** Drives the owner was told are full. @type {Set<string>} */
   let saidFull = new Set();
   try {
@@ -92,10 +108,13 @@ function createBackups({
     made = kept.made || {};
     backupDrive = String(kept.backupDrive || '');
     saidFull = new Set(kept.saidFull || []);
+    auto = kept.auto || null;
+    freeUp = kept.freeUp === true;
+    tests = kept.tests || {};
   } catch (/** @type {any} */ err) {
     setAside(dataFile, err, now(), logger);
   }
-  const save = () => replaceFile(dataFile, JSON.stringify({ chosen, made, backupDrive, saidFull: [...saidFull] }));
+  const save = () => replaceFile(dataFile, JSON.stringify({ chosen, made, backupDrive, saidFull: [...saidFull], auto, freeUp, tests }));
   /** When something that failed is tried again. @type {Map<string, number>} */
   const later = new Map();
   /** What is being copied now. @type {{ to: string, key: string, title: string } | null} */
@@ -124,6 +143,21 @@ function createBackups({
 
   /** @param {any} item @param {Set<string>} seen */
   const isWatched = (item, seen) => Number(item.viewCount) > 0 || versions(item).some((m) => filesOf(m).some((f) => seen.has(f)));
+
+  /** Finished since that was turned on. @param {any} item @param {Set<string>} seen */
+  function isFinished(item, seen) {
+    if (!auto) return false;
+    if (Number(item.viewCount) > 0 && !Number(item.viewOffset) && Number(item.lastViewedAt) * 1000 >= auto.since) return true;
+    const before = auto.seen;
+    return Boolean(before) && versions(item).some((m) => filesOf(m).some((f) => seen.has(f) && !before?.includes(f)));
+  }
+  /** @param {any} item */
+  const chosenFor = (item) => (Object.hasOwn(chosen, titleId(item)) ? chosen[titleId(item)] : null);
+  /** Whether it should be on that drive. @param {any} item @param {string} id @param {Set<string>} seen */
+  function isWanted(item, id, seen) {
+    const c = chosenFor(item);
+    return Boolean(c?.to.includes(id) && (c.all || isWatched(item, seen))) || (id === backupDrive && isFinished(item, seen));
+  }
 
   /** One version of a film or episode, with its subtitles, and where each file goes. @param {any} media @param {Library} library @param {Place} place @returns {Promise<Copy[] | null>} null when it cannot be copied now */
   async function plan(media, library, place) {
@@ -238,7 +272,7 @@ function createBackups({
         if (!saidFull.has(place.id)) {
           saidFull.add(place.id);
           save();
-          logger?.warn('a drive has no room for more watched titles', { drive: place.name });
+          logger?.warn('a drive has no room for more backups', { drive: place.name });
           notify?.(`${place.name} is full, so backing up "${item.grandparentTitle || item.title}" is on hold. It goes on when there is room, or choose another drive under Storage.`);
         }
         return true;
@@ -247,7 +281,7 @@ function createBackups({
       current = { to: place.id, key: titleKey(item), title: String(item.title || '') };
       if (!await (place.how === 'network' ? copyFar(files, place, library.kind) : copyHere(files, place))) return false;
       failed.delete(`${place.id}|${titleId(item)}`);
-      logger?.info('backed up a watched title', { title: item.grandparentTitle || item.title, file: path.basename(files[0].from), drive: place.name });
+      logger?.info('backed up a title', { title: item.grandparentTitle || item.title, file: path.basename(files[0].from), drive: place.name });
       if (place.how === 'direct') await scanFolder(path.dirname(files[0].to), `backed up to ${place.name}`);
       return true;
     }
@@ -255,28 +289,36 @@ function createBackups({
   }
 
   async function round() {
-    if (!Object.keys(chosen).length || !await idle()) return;
-    const [all, seen, list, drives] = await Promise.all([libraries(), watchedElsewhere(), downloads(), places()]);
+    if (!Object.keys(chosen).length && !auto) return;
+    const said = await watchedElsewhere();
+    if (auto && !auto.seen && said) {
+      auto.seen = [...said];
+      save();
+    }
+    if (!await idle()) return;
+    const seen = said || new Set();
+    const [all, list, drives] = await Promise.all([libraries(), downloads(), places()]);
     // Finished ones too: qBittorrent still wants their files.
     const busy = list.map((t) => String(t?.content_path || t?.save_path || '')).filter(Boolean);
     for (const library of all) {
       for (const item of library.items) {
-        const wanted = Object.hasOwn(chosen, titleId(item)) ? chosen[titleId(item)].to : [];
-        for (const id of [...wanted]) {
+        const wanted = drives.map((p) => p.id).filter((id) => isWanted(item, id, seen));
+        for (const id of wanted) {
+          if (testing) return;
           const place = drives.find((p) => p.id === id);
           const mark = `${id}|${item.ratingKey}`;
           if (!place?.online || place.busy || now() < (later.get(mark) ?? 0)) continue;
           try {
             if (isThere(item, place, library)) {
-              if (id === DRIVE && !wanted.includes(OWN)) await clearOwn(item, library, busy);
-            } else if ((place.how === 'direct' || place.receives) && isWatched(item, seen) && !await backUp(item, library, place, busy)) return;
+              if (freeUp && id === DRIVE && !wanted.includes(OWN) && isWatched(item, seen)) await clearOwn(item, library, busy);
+            } else if ((place.how === 'direct' || place.receives) && !await backUp(item, library, place, busy)) return;
           } catch (/** @type {any} */ err) {
             // Pulled out or switched off: it goes on when it is back.
             const after = (await places()).find((p) => p.id === id);
             if (!after?.online || after.busy) return;
             later.set(mark, now() + RETRY_MS);
             failed.set(`${id}|${titleId(item)}`, String(err?.message || err).slice(0, 200));
-            logger?.warn('could not back up a watched title; trying again later', { title: item.title, drive: place.name, error: String(err?.message || err) });
+            logger?.warn('could not back up a title; trying again later', { title: item.title, drive: place.name, error: String(err?.message || err) });
           } finally {
             current = null;
           }
@@ -286,29 +328,39 @@ function createBackups({
   }
 
   function check() {
+    if (testing) return running || Promise.resolve();
     running ??= round()
-      .catch((err) => logger?.warn('could not look for watched titles to back up', { error: String(err?.message || err) }))
+      .catch((err) => logger?.warn('could not look for titles to back up', { error: String(err?.message || err) }))
       .finally(() => { running = null; });
     return running;
   }
 
+  const sizeOfItem = (/** @type {any} */ item) => Math.max(0, ...versions(item).map(bytesOf));
+  /** Everything the page asks about. */
+  async function readAll() {
+    const [all, seen, drives, quiet, list] = await Promise.all([libraries(), watchedElsewhere().catch(() => null), places(), idle(), downloads().catch(() => [])]);
+    return { all, seen: seen || /** @type {Set<string>} */ (new Set()), drives, quiet, list };
+  }
+  /** What is still to be copied to a drive. @param {Place} p @param {Awaited<ReturnType<typeof readAll>>} got @param {string} [except] a title */
+  const leftFor = (p, got, except) => got.all.flatMap((l) => l.items.filter((item) => titleId(item) !== except && isWanted(item, p.id, got.seen) && !isThere(item, p, l)));
+  /** Room that other backups and downloads under way will still take there. @param {Place} p @param {Awaited<ReturnType<typeof readAll>>} got @param {string} [except] a title */
+  function promisedOn(p, got, except) {
+    let sum = leftFor(p, got, except).reduce((n, item) => n + sizeOfItem(item), 0);
+    if (p.how === 'direct') for (const t of got.list) if (Number(t?.progress) < 1 && placeOf(String(t.save_path || '')) === p.id) sum += Math.max(0, Number(t.amount_left) || 0);
+    return sum;
+  }
+
   /** @param {string} key Plex's key of a film or show */
   async function look(key) {
-    const [all, seen, drives, quiet, list] = await Promise.all([libraries(), watchedElsewhere(), places(), idle(), downloads().catch(() => [])]);
+    const got = await readAll();
+    const { all, seen, drives, quiet } = got;
     const library = all.find((l) => l.items.some((item) => titleKey(item) === key));
     if (!library) throw new AppError(404, 'That title is not in the Plex library');
     const items = library.items.filter((item) => titleKey(item) === key);
     const id = titleId(items[0]);
     const to = Object.hasOwn(chosen, id) ? chosen[id].to : [];
     const watched = items.filter((item) => isWatched(item, seen));
-    const sizeOfItem = (/** @type {any} */ item) => Math.max(0, ...versions(item).map(bytesOf));
-    /** Room that other backups and downloads under way will still take there. @param {Place} p */
-    const promised = (p) => {
-      let sum = 0;
-      for (const l of all) for (const item of l.items) if (titleId(item) !== id && Object.hasOwn(chosen, titleId(item)) && chosen[titleId(item)].to.includes(p.id) && !isThere(item, p, l)) sum += sizeOfItem(item);
-      if (p.how === 'direct') for (const t of list) if (Number(t?.progress) < 1 && placeOf(String(t.save_path || '')) === p.id) sum += Math.max(0, Number(t.amount_left) || 0);
-      return sum;
-    };
+    const promised = (/** @type {Place} */ p) => promisedOn(p, got, id);
     return {
       id,
       page: {
@@ -319,6 +371,8 @@ function createBackups({
         backupDrive: drives.some((p) => p.id === backupDrive) ? backupDrive : '',
         total: items.length,
         watched: watched.length,
+        auto: Boolean(auto),
+        all: Boolean(chosenFor(items[0])?.all),
         drives: drives.map((p) => {
           const there = items.filter((item) => isThere(item, p, library));
           const missing = items.filter((item) => !there.includes(item));
@@ -326,7 +380,7 @@ function createBackups({
           const others = promised(p);
           const problem = !p.online ? 'off' : !missing.length ? 'here' : p.how === 'network' && !p.receives ? 'old' : p.free - others - need < p.keep ? 'room' : '';
           // What is next is on a computer that is off.
-          const next = watched.filter((item) => !there.includes(item));
+          const next = missing.filter((item) => isWanted(item, p.id, seen));
           const away = next.length && next.every((item) => versions(item).every((m) => filesOf(m).some((f) => !drives.find((d) => d.id === placeOf(f))?.online)))
             ? drives.find((d) => d.id === placeOf(filesOf(versions(next[0])[0])[0] || ''))?.name || '' : '';
           return {
@@ -338,8 +392,8 @@ function createBackups({
             // Every other drive lacks some of it.
             onlyCopy: there.length > 0 && there.some((item) => !drives.some((d) => d.id !== p.id && isThere(item, d, library))),
             copying: current?.to === p.id && current.key === key ? current.title : '',
-            waiting: !quiet && watched.some((item) => !there.includes(item)),
-            left: watched.filter((item) => !there.includes(item)).length,
+            waiting: !quiet && next.length > 0,
+            left: next.length,
           };
         }),
       },
@@ -351,15 +405,15 @@ function createBackups({
     const { id, page } = await look(key);
     const drive = page.drives.find((d) => d.id === to);
     if (!id || !drive) throw new AppError(404, 'There is no such drive');
-    if (on && drive.problem && !drive.on) {
+    if (on && drive.problem && !(drive.on && page.all)) {
       throw new AppError(409, { off: `${drive.name} is not connected.`, here: `It is all on ${drive.name} already.`, old: `${drive.name} needs the newest Jarvis first.`, room: `${drive.name} does not have enough free space.` }[drive.problem] || 'That drive cannot take it');
     }
     const rest = (chosen[id]?.to || []).filter((x) => x !== to);
     if (on) {
       // Asked for again, so what was deleted there may come back.
       if (!drive.on && drive.how === 'direct') for (const file of Object.keys(made)) if (path.isAbsolute(file) && placeOf(file) === to && await sizeOf(file) === null) delete made[file];
-      chosen[id] = { title: page.title, to: [...rest, to] };
-    } else if (rest.length) chosen[id] = { title: page.title, to: rest };
+      chosen[id] = { title: page.title, to: [...rest, to], all: true };
+    } else if (rest.length) chosen[id] = { ...chosen[id], to: rest };
     else delete chosen[id];
     save();
     for (const mark of later.keys()) if (mark.startsWith(`${to}|`)) later.delete(mark); // try again now
@@ -373,6 +427,94 @@ function createBackups({
     if (!(await places()).some((p) => p.id === id)) throw new AppError(404, 'There is no such drive');
     backupDrive = String(id);
     save();
+    check();
+  }
+
+  /** For the Settings: every drive, and what backing up does. */
+  async function overview() {
+    // Without Plex the drives can still be looked at.
+    const got = await readAll().catch(async () => ({ all: [], seen: new Set(), drives: await places(), quiet: false, list: [] }));
+    const main = got.drives.find((p) => p.id === backupDrive);
+    /** @type {any[]} */
+    const left = got.drives.flatMap((p) => leftFor(p, got));
+    return {
+      backupDrive: main ? backupDrive : '',
+      auto: Boolean(auto && main),
+      freeUp,
+      canFreeUp: got.drives.some((p) => p.id === DRIVE),
+      left: left.length,
+      leftBytes: left.reduce((sum, item) => sum + sizeOfItem(item), 0),
+      waiting: !got.quiet,
+      copying: current?.title || '',
+      drives: got.drives.map((p) => {
+        const others = promisedOn(p, got);
+        return {
+          id: p.id, name: p.name, how: p.how, busy: Boolean(p.busy),
+          problem: !p.online ? 'off' : p.how === 'network' && !p.receives ? 'old' : p.free - others <= p.keep ? 'room' : '',
+          freeBytes: p.online ? p.free : null, totalBytes: p.total || null, keepBytes: p.keep, promisedBytes: others, full: p.online && p.free <= p.keep,
+          test: tests[p.id] || null, testing: testing?.id === p.id ? testing.step : '',
+        };
+      }),
+    };
+  }
+
+  /** @param {{ auto?: unknown, freeUp?: unknown }} options */
+  async function setOptions(options) {
+    for (const v of [options.auto, options.freeUp]) if (v !== undefined && typeof v !== 'boolean') throw new AppError(400, 'Say whether it should be on');
+    if (options.auto && !(await places()).some((p) => p.id === backupDrive)) throw new AppError(409, 'Choose a backup drive first.');
+    if (options.auto === false) auto = null;
+    else if (options.auto) auto ??= { since: now(), seen: null };
+    if (typeof options.freeUp === 'boolean') freeUp = options.freeUp;
+    save();
+    check();
+  }
+
+  /** Write to a drive, read it back and compare. Answers at once; the result comes with overview(). @param {unknown} id */
+  async function testDrive(id) {
+    const place = (await places()).find((p) => p.id === id);
+    if (!place) throw new AppError(404, 'There is no such drive');
+    if (place.how !== 'direct') throw new AppError(400, 'Test that drive in Jarvis on its own computer.');
+    if (!place.online) throw new AppError(409, `${place.name} is not connected.`);
+    if (place.free < testBytes + TEST_SPARE_BYTES) throw new AppError(409, `${place.name} has no room for a test.`);
+    if (!await idle()) throw new AppError(409, 'Somebody is watching. A test would slow that down, so try again later.');
+    if (testing) throw new AppError(409, 'A drive is being tested already.');
+    testing = { id: place.id, step: 'waiting' };
+    return { done: runTest(place) };
+  }
+
+  /** @param {Place} place */
+  async function runTest(place) {
+    const file = path.join(String(place.incomplete), 'drive-test.part');
+    /** @type {TestResult} */
+    let result;
+    try {
+      await running; // the file being copied, then no more until this is done
+      testing = { id: place.id, step: 'writing' };
+      await fsp.mkdir(path.dirname(file), { recursive: true });
+      const piece = crypto.randomBytes(TEST_PIECE);
+      const began = performance.now();
+      let written = began;
+      const size = await writeChecked(file, async (write) => {
+        for (let n = 0; n * TEST_PIECE < testBytes && performance.now() - began < TEST_MS; n++) {
+          piece.writeUInt32LE(n); // no two pieces are the same
+          await write(piece);
+        }
+      }, () => {
+        written = performance.now();
+        testing = { id: place.id, step: 'reading' };
+      });
+      const speed = (/** @type {number} */ ms) => Math.round(size / 1e5 / Math.max(ms / 1000, 0.001)) / 10;
+      result = { at: new Date(now()).toISOString(), ok: true, writeMBs: speed(written - began), readMBs: speed(performance.now() - written) };
+    } catch (/** @type {any} */ err) {
+      result = { at: new Date(now()).toISOString(), ok: false, error: String(err?.message || err).slice(0, 200) };
+    }
+    await fsp.rm(file, { force: true }).catch(() => undefined);
+    await fsp.rmdir(path.dirname(file)).catch(() => undefined); // only when empty
+    tests[place.id] = result;
+    testing = null;
+    logger?.[result.ok ? 'info' : 'warn']('tested a drive', { drive: place.name, ...result });
+    save();
+    check();
   }
 
   const router = express.Router();
@@ -381,6 +523,15 @@ function createBackups({
     if (!/^\d{1,12}$/.test(String(key))) throw new AppError(400, 'Missing item key');
     return String(key);
   };
+  router.get('/storage', route(async (_req, res) => { res.json(await overview()); }));
+  router.post('/storage/options', route(async (req, res) => {
+    await setOptions(req.body || {});
+    res.json(await overview());
+  }));
+  router.post('/storage/test', route(async (req, res) => {
+    await testDrive(req.body?.id);
+    res.json(await overview());
+  }));
   router.post('/storage/backup-drive', route(async (req, res) => {
     await useDrive(req.body?.to);
     res.json({ success: true });
@@ -392,7 +543,7 @@ function createBackups({
   }));
 
   return {
-    router, check, choose, useDrive,
+    router, check, choose, useDrive, overview, setOptions, testDrive,
     look: async (/** @type {string} */ key) => (await look(key)).page,
     start() {
       if (timer) return;
