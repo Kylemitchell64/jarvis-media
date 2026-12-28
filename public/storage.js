@@ -25,8 +25,8 @@
   }
   /** Switched off, but it keeps the focus: on a TV a disabled button would lose it. */
   const off = (b, is) => { if (is) b.setAttribute('aria-disabled', 'true'); };
-  function alertLine(text) {
-    const line = el('div', 'st-note', text);
+  function alertLine(text, more = '') {
+    const line = el('div', `st-note ${more}`, text);
     line.setAttribute('role', 'alert');
     return line;
   }
@@ -119,6 +119,9 @@
     return `${size(d.freeBytes)} free`;
   }
 
+  /** Said about a backup drive that may fail soon. */
+  const warning = (d) => (d?.failing ? alertLine(`${d.how === 'network' ? `A drive in ${d.name}` : d.name} reports that it may fail soon. Backups there could be lost, so choose another drive if you can.`, 'st-bad') : null);
+
   /**
    * Choose the backup drive. @param {any[]} drives @param {string} current
    * @param {{ push: () => void, back: () => void }} layer the page's own way to open and close
@@ -139,7 +142,9 @@
       if (some.length) box.append(el('div', 'st-sub', title));
       for (const d of some) {
         const b = button(d.id, d.problem === 'room' ? 'st-drive st-full' : 'st-drive', undefined, () => { layer.back(); onPick(d.id); });
-        b.append(el('span', 'st-name', d.name), el('span', 'st-side', sideText(d)));
+        const name = el('span', 'st-name', d.name);
+        if (d.failing) name.append(el('small', 'st-bad', 'May fail soon'));
+        b.append(name, el('span', 'st-side', sideText(d)));
         b.disabled = ['off', 'old', 'room'].includes(d.problem);
         b.setAttribute('aria-pressed', String(d.id === current));
         box.append(b);
@@ -206,7 +211,7 @@
       const act = button('+', 'btn btn-accent st-act', text, () => { if (main) run(() => call(`/${key}`, { to: main.id, on: true })); else pick(); });
       off(act, busy || !can);
       act.dataset.autofocus = '';
-      out.push(act, note ? el('div', 'st-note', note) : null);
+      out.push(act, note ? el('div', 'st-note', note) : null, warning(main));
       const links = el('div', 'st-links');
       // Also one that was begun on another drive.
       for (const d of data.drives.filter((x) => x.on)) links.append(button(`stop-${d.id}`, 'st-link', d === main ? 'Stop' : `Stop backing up to ${d.name}`, () => run(() => call(`/${key}`, { to: d.id, on: false }))));
@@ -262,7 +267,8 @@
     if (health && !(health.external && health.health === 'Unknown')) words.append(el('div', health.health === 'Healthy' ? '' : 'st-bad', healthText(health)));
     if (testText(d)) words.append(el('div', d.test && !d.test.ok && !d.testing ? 'st-bad' : '', testText(d)));
     if (d.busy) words.append(el('div', '', 'Catching up with earlier copies'));
-    if (d.how === 'network') words.append(el('div', '', d.problem === 'old' ? 'Needs the newest Jarvis to take backups' : 'Its health is in Jarvis on that computer'));
+    if (d.how === 'network' && d.failing) words.append(el('div', 'st-bad', 'A drive in it may fail soon. See Jarvis on that computer.'));
+    else if (d.how === 'network') words.append(el('div', '', d.problem === 'old' ? 'Needs the newest Jarvis to take backups' : 'Its health is in Jarvis on that computer'));
     else if (!words.childNodes.length) words.append(el('div', '', 'Reports no health itself. A test writes to it and checks what comes back.'));
     bottom.append(words);
     if (d.how === 'direct') {
@@ -287,7 +293,7 @@
       off(pick, busy);
       pick.dataset.autofocus = '';
       row.append(words, pick);
-      const out = [row, toggle('auto', 'Automatically back up media after you\'ve finished watching',
+      const out = [row, warning(main), toggle('auto', 'Automatically back up media after you\'ve finished watching',
         main ? `To ${main.name}, from when you turn this on. Copied while nobody is watching.` : 'Choose a backup drive first.',
         data.auto, busy || !main, () => run(() => call('/options', { auto: !data.auto })))];
       if (data.canFreeUp) {

@@ -7,6 +7,7 @@
 .st-drive:disabled { opacity: 0.55; cursor: not-allowed; }
 .st-drive.st-full .st-name { text-decoration: line-through; }
 .st-name { flex-shrink: 0; max-width: 60%; }
+.st-name small { display: block; margin-top: 2px; font-size: 12px; }
 .st-side { margin-left: auto; }
 .st-note { margin-top: 8px; font-size: 13px; color: var(--text-muted); }
 .st-act { justify-content: center; width: 100%; margin-top: 18px; text-align: center; }
@@ -22,5 +23,6 @@
 .st-low div { background: var(--red, #f87171); }
 .st-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .st-stats { font-size: 12px; line-height: 1.5; color: var(--text-muted); }
+[role="alert"].st-bad { margin-bottom: 10px; }
 .st-bad { color: var(--red, #f87171); }
 .toggle-row[aria-disabled="true"], .btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }

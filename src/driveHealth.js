@@ -108,6 +108,9 @@ function parseReport(text, at) {
   return { checkedAt: new Date(at).toISOString(), disks, diskEvents7d, predictedFailure7d, ok };
 }
 
+/** The drive itself says it is going to fail, or has. One that says nothing does not count. @param {Disk} d */
+const isFailing = (d) => /predict/i.test(d.status) || !['Healthy', 'Unknown'].includes(d.health);
+
 /** @param {DriveReport} r */
 function describeProblem(r) {
   const bad = r.disks.filter(isProblem);
@@ -147,6 +150,13 @@ function createDriveHealth({ logger, run = runCheck, now = Date.now }) {
     check,
     supported,
     report: () => last,
+    /** Whether a drive may fail soon: an external one, one inside, or any. @param {boolean} [external] */
+    failing(external) {
+      if (!last) return false;
+      const some = last.disks.filter((d) => external === undefined || Boolean(d.external) === external);
+      // Windows does not say which drive its warning was about; it does not tell external ones apart either.
+      return some.some(isFailing) || (!external && last.predictedFailure7d > 0);
+    },
     start() {
       if (!supported()) return;
       timers.push(setTimeout(check, FIRST_CHECK_MS), setInterval(check, CHECK_INTERVAL_MS));
