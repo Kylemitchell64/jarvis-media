@@ -8,6 +8,7 @@
  *
  * On Linux SMART needs root, which Jarvis does not have. A root timer saves
  * `smartctl --json` output, one file per disk, in SMART_DIR and this reads it.
+ * Many USB drives do not tell their health. That is shown, but is no problem.
  */
 
 const fs = require('node:fs');
@@ -18,6 +19,8 @@ const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const FIRST_CHECK_MS = 2 * 60 * 1000;
 const COMMAND_TIMEOUT_MS = 60 * 1000;
 const SMART_DIR = '/run/jarvis-smart';
+/** What save-smart.sh calls the answer of a disk on USB. */
+const USB_FILE = '.usb.json';
 /** Older than this means the timer has stopped, so the answer cannot be trusted. */
 const SMART_MAX_AGE_MS = 48 * 60 * 60 * 1000;
 /** disk 7 bad block, 52 predicted failure, 153 retried IO, 154 hardware error, 157 surprise removal. */
@@ -55,8 +58,10 @@ async function readSmartFiles(dir = SMART_DIR, at = Date.now()) {
     if (at - (await fs.promises.stat(file)).mtimeMs > SMART_MAX_AGE_MS) throw new Error(`${file} is out of date`);
     const d = JSON.parse(await fs.promises.readFile(file, 'utf8'));
     const passed = d.smart_status?.passed;
+    const external = name.endsWith(USB_FILE);
     return {
-      name: d.model_name || path.basename(name, '.json'),
+      name: d.model_name || d.scsi_model_name || (external ? 'External drive' : path.basename(name, '.json')),
+      external,
       media: d.rotation_rate > 0 ? 'HDD' : 'SSD',
       health: passed === true ? 'Healthy' : passed === false ? 'Unhealthy' : 'Unknown',
       status: passed === false ? 'SMART check failed' : '',
@@ -73,9 +78,12 @@ async function readSmartFiles(dir = SMART_DIR, at = Date.now()) {
 const runCheck = () => (process.platform === 'win32' ? runPowerShell() : readSmartFiles());
 
 /**
- * @typedef {{ name: string, media: string, health: string, status: string, sizeGB: number, tempC?: number, hoursOn?: number, wornPercent?: number, badSectors?: number }} Disk
+ * @typedef {{ name: string, media: string, health: string, status: string, sizeGB: number, tempC?: number, hoursOn?: number, wornPercent?: number, badSectors?: number, external?: boolean }} Disk
  * @typedef {{ checkedAt: string, disks: Disk[], diskEvents7d: number, predictedFailure7d: number, ok: boolean }} DriveReport
  */
+
+/** @param {Disk} d */
+const isProblem = (d) => d.health !== 'Healthy' && !(d.external && d.health === 'Unknown');
 
 /** @param {string} text @param {number} at @returns {DriveReport} */
 function parseReport(text, at) {
@@ -90,18 +98,19 @@ function parseReport(text, at) {
     health: String(d?.health || 'Unknown'),
     status: String(d?.status || ''),
     sizeGB: Number(d?.sizeGB) || 0,
+    ...(d?.external === true ? { external: true } : {}),
     // Only what the drive tells.
     ...Object.fromEntries(['tempC', 'hoursOn', 'wornPercent', 'badSectors'].filter((k) => Number.isFinite(d?.[k])).map((k) => [k, d[k]])),
   }));
   const diskEvents7d = Number(raw?.diskEvents7d) || 0;
   const predictedFailure7d = Number(raw?.predictedFailure7d) || 0;
-  const ok = disks.every((d) => d.health === 'Healthy') && predictedFailure7d === 0;
+  const ok = !disks.some(isProblem) && predictedFailure7d === 0;
   return { checkedAt: new Date(at).toISOString(), disks, diskEvents7d, predictedFailure7d, ok };
 }
 
 /** @param {DriveReport} r */
 function describeProblem(r) {
-  const bad = r.disks.filter((d) => d.health !== 'Healthy');
+  const bad = r.disks.filter(isProblem);
   const which = bad.map((d) => `${d.name} (${d.health}${d.status ? `, ${d.status}` : ''})`).join('; ');
   const parts = [];
   if (which) parts.push(`${process.platform === 'win32' ? 'Windows' : 'SMART'} reports a drive problem: ${which}.`);

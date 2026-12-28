@@ -11,7 +11,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { createStack } = require('../src/stack');
 const { readTokenFromPreferences } = require('../src/plex');
-const { readSmartFiles, parseReport } = require('../src/driveHealth');
+const { readSmartFiles, parseReport, describeProblem } = require('../src/driveHealth');
 const { createPlexScanner } = require('../src/plexScan');
 const { readConfigFile } = require('../src/configFile');
 const { setPluginProxy, pluginEnv } = require('../src/python');
@@ -55,6 +55,43 @@ test('drive health: reads saved smartctl answers, and refuses old or missing one
   await assert.rejects(readSmartFiles(dir, Date.now() + 72 * 60 * 60 * 1000), /out of date/);
   fs.writeFileSync(file, JSON.stringify({ model_name: 'SATA SSD', smart_status: { passed: false } }));
   assert.equal(parseReport(await readSmartFiles(dir), 0).ok, false);
+});
+
+test('drive health: a USB drive that does not tell its health is no problem, one that fails is', async (t) => {
+  const dir = tempDir(t);
+  const save = (/** @type {string} */ name, /** @type {any} */ answer) => fs.writeFileSync(path.join(dir, name), JSON.stringify(answer));
+  const read = async () => parseReport(await readSmartFiles(dir), 0);
+  save('sda.json', { model_name: 'SATA SSD', smart_status: { passed: true } });
+  // What smartctl says about an adapter that it does not know.
+  save('sdb.usb.json', { smartctl: { exit_status: 1, messages: [{ string: '/dev/sdb: Unknown USB bridge', severity: 'error' }] } });
+  const silent = await read();
+  assert.equal(silent.ok, true);
+  assert.deepEqual(silent.disks[1], { name: 'External drive', external: true, media: 'SSD', health: 'Unknown', status: '', sizeGB: 0 });
+
+  save('sdb.usb.json', { model_name: 'USB SSD', smart_status: { passed: false } });
+  const failing = await read();
+  assert.equal(failing.ok, false);
+  assert.match(describeProblem(failing), /USB SSD \(Unhealthy, SMART check failed\)/);
+
+  // An internal disk always has an answer, so none is worth a look.
+  save('sda.json', { model_name: 'SATA SSD' });
+  save('sdb.usb.json', { model_name: 'USB SSD', smart_status: { passed: true } });
+  assert.equal((await read()).ok, false);
+});
+
+test('save-smart.sh: reads internal and USB disks, and forgets a USB disk that was pulled out', { skip: process.platform === 'win32' && 'needs a Linux shell' }, (t) => {
+  const dir = tempDir(t);
+  const out = path.join(dir, 'out');
+  const tool = (/** @type {string} */ name, /** @type {string} */ body) => fs.writeFileSync(path.join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  tool('smartctl', 'for last; do :; done; [ "$last" = /dev/sdd ] || echo "{\\"model_name\\":\\"$last\\"}"');
+  const run = (/** @type {string[]} */ disks) => {
+    tool('lsblk', `printf '%s\\n' ${disks.map((d) => `'${d}'`).join(' ')}`);
+    execFileSync('sh', [path.join(__dirname, '../server-tools/linux/save-smart.sh')], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, JARVIS_SMART_DIR: out } });
+    return fs.existsSync(out) ? fs.readdirSync(out).sort() : null;
+  };
+  assert.equal(run(['zram0 disk 4096 ', 'sdc disk 0 usb']), null, 'nothing to watch, so no folder');
+  assert.deepEqual(run(['sda disk 128 sata', 'sda1 part 128 ', 'nvme0n1 disk 128 nvme', 'sdb disk 64 usb', 'sdc disk 0 usb', 'sdd disk 64 usb']), ['nvme0n1.json', 'sda.json', 'sdb.usb.json'], 'sdd did not answer');
+  assert.deepEqual(run(['sda disk 128 sata', 'nvme0n1 disk 128 nvme']), ['nvme0n1.json', 'sda.json']);
 });
 
 test('plex scanner: Linux paths match their library and scan the folder of a single file', async () => {
