@@ -20,19 +20,33 @@
     const b = el('button', className, text);
     b.type = 'button';
     b.dataset.id = id;
-    b.addEventListener('click', onClick);
+    b.onclick = (e) => { if (e.currentTarget.getAttribute('aria-disabled') !== 'true') onClick(); };
     return b;
   }
+  /** Switched off, but it keeps the focus: on a TV a disabled button would lose it. */
+  const off = (b, is) => { if (is) b.setAttribute('aria-disabled', 'true'); };
   function alertLine(text) {
     const line = el('div', 'st-note', text);
     line.setAttribute('role', 'alert');
     return line;
   }
-  /** Put new content in a box; the focus stays on the button it was on. */
+  /** Put new content in a box. A button that was there already stays the same one, so the focus can stay on it or come back to it. */
   function redraw(root, nodes) {
-    const focused = root.contains(document.activeElement) ? document.activeElement.dataset.id : '';
-    root.replaceChildren(...nodes.filter(Boolean));
-    if (focused) [...root.querySelectorAll('button')].find((b) => b.dataset.id === focused)?.focus({ preventScroll: true });
+    const focused = root.contains(document.activeElement) ? document.activeElement : null;
+    const before = new Map([...root.querySelectorAll('button')].map((b) => [b.dataset.id, b]));
+    const next = document.createDocumentFragment();
+    next.append(...nodes.filter(Boolean));
+    for (const b of next.querySelectorAll('button')) {
+      const same = before.get(b.dataset.id);
+      if (!same) continue;
+      b.replaceWith(same);
+      for (const name of same.getAttributeNames()) same.removeAttribute(name);
+      for (const { name, value } of b.attributes) same.setAttribute(name, value);
+      same.replaceChildren(...b.childNodes);
+      same.onclick = b.onclick;
+    }
+    root.replaceChildren(next);
+    if (focused?.isConnected) focused.focus({ preventScroll: true });
   }
   async function call(what, body) {
     const res = await fetch(`/api/storage${what}`, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -190,7 +204,8 @@
       const main = data.drives.find((d) => d.id === data.backupDrive);
       const [text, can, note] = main ? action(data, main) : ['Choose backup drive', true, ''];
       const act = button('+', 'btn btn-accent st-act', text, () => { if (main) run(() => call(`/${key}`, { to: main.id, on: true })); else pick(); });
-      act.disabled = busy || !can;
+      off(act, busy || !can);
+      act.dataset.autofocus = '';
       out.push(act, note ? el('div', 'st-note', note) : null);
       const links = el('div', 'st-links');
       // Also one that was begun on another drive.
@@ -222,7 +237,7 @@
     const b = button(id, 'toggle-row', undefined, onClick);
     b.setAttribute('role', 'switch');
     b.setAttribute('aria-checked', String(on));
-    b.disabled = disabled;
+    off(b, disabled);
     const words = el('span', '', text);
     words.append(el('small', '', small));
     b.append(words, el('span', on ? 'switch on' : 'switch'));
@@ -252,7 +267,7 @@
     if (d.how === 'direct') {
       const test = button(`test-${d.id}`, 'btn btn-ghost btn-sm', d.testing ? 'Testing…' : 'Test', () => run(() => call('/test', { id: d.id })));
       test.setAttribute('aria-label', `Test ${d.name}`);
-      test.disabled = busy || Boolean(d.testing) || d.problem === 'off';
+      off(test, busy || Boolean(d.testing) || d.problem === 'off');
       bottom.append(test);
     }
     card.append(bottom);
@@ -268,14 +283,17 @@
       const pick = button('pick', main ? 'btn btn-ghost btn-sm' : 'btn btn-white btn-sm', main ? 'Change' : 'Choose', () => choose(data.drives, data.backupDrive, layer,
         (to) => run(async () => { await call('/backup-drive', { to }); return call(''); })));
       pick.setAttribute('aria-label', main ? 'Change backup drive' : 'Choose backup drive');
-      pick.disabled = busy;
+      off(pick, busy);
+      pick.dataset.autofocus = '';
       row.append(words, pick);
-      const out = [row, toggle('auto', `Back up media to ${main ? main.name : 'the backup drive'} after you've finished watching`,
-        main ? 'From when you turn it on, in Plex or Jellyfin. Copied while nobody is watching.' : 'Choose a backup drive first.',
+      const out = [row, toggle('auto', 'Automatically back up media after you\'ve finished watching',
+        main ? `To ${main.name}, from when you turn this on. Copied while nobody is watching.` : 'Choose a backup drive first.',
         data.auto, busy || !main, () => run(() => call('/options', { auto: !data.auto })))];
       if (data.canFreeUp) {
-        out.push(toggle('free', 'Free up the internal drive after that', 'Removes what you watched from it once the copy on the external drive is checked. That copy may then be the only one.',
-          data.freeUp, busy, () => run(() => call('/options', { freeUp: !data.freeUp }))));
+        // Only what goes to the external drive by itself is ever removed here.
+        const can = data.auto && data.backupDrive === 'drive';
+        out.push(toggle('free', 'Free up the internal drive after automatic backups', data.auto && !can ? 'Only when the external drive is the backup drive.' : 'Removes it there once the copy on the external drive is checked. That copy may then be the only one.',
+          data.freeUp && can, busy || !can, () => run(() => call('/options', { freeUp: !data.freeUp }))));
       }
       if (data.copying || data.left) {
         out.push(el('div', 'st-note', [data.copying ? `Copying "${data.copying}" now.` : '', data.left ? `${data.left} left to back up (${size(data.leftBytes)})${!data.copying && data.waiting ? ', waiting until nobody is watching' : ''}.` : ''].filter(Boolean).join(' ')));
@@ -297,5 +315,5 @@
   }
 
   // close() is for the page's Back.
-  window.JarvisStorage = { load: (root, layer, key) => live(root, () => call(`/${key}`), titleView(key, layer)), settings, close };
+  window.JarvisStorage = { load: (root, layer, key) => live(root, () => call(`/${key}`), titleView(key, layer)).then(() => { if (window.JarvisNav?.isTV && root.isConnected) window.JarvisNav.focusFirst(); }), settings, close };
 })();

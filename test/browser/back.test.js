@@ -147,3 +147,128 @@ it('the remote goes on from a button that disabled itself', () => onPage(async (
   await page.waitForTimeout(600);
   assert.ok(await top() > button, 'the next thing below the button, not the top of the page');
 }, '?tv=1'));
+
+describe('the remote keeps its place', () => {
+  const GB = 1024 ** 3;
+  const here = (/** @type {import('playwright-core').Page} */ page) => page.evaluate(() => {
+    const el = /** @type {HTMLElement | null} */ (document.activeElement);
+    return el?.dataset.id || el?.getAttribute('aria-label') || el?.textContent?.trim() || '';
+  });
+  const settled = (/** @type {import('playwright-core').Page} */ page) => page.waitForTimeout(250);
+
+  it('in Settings: on what was pressed, through the pop-up, and when it is redrawn', () => onPage(async (page) => {
+    const drive = (/** @type {any} */ d) => ({ how: 'direct', problem: '', busy: false, freeBytes: 50 * GB, totalBytes: 100 * GB, keepBytes: GB, promisedBytes: 0, full: false, test: null, testing: '', ...d });
+    /** @type {any} */
+    const data = { backupDrive: '', auto: false, freeUp: false, canFreeUp: true, left: 0, leftBytes: 0, waiting: false, copying: '', drives: [drive({ id: 'this', name: 'Den (internal)' }), drive({ id: 'drive', name: 'Den (external)' })] };
+    await page.route(/\/api\/storage(\/|$)/, async (r) => {
+      if (r.request().method() === 'POST') {
+        const body = r.request().postDataJSON();
+        if (body.to) data.backupDrive = body.to;
+        else if (body.id) data.drives[1].testing = 'writing';
+        else Object.assign(data, body);
+        await new Promise((resolve) => { setTimeout(resolve, 150); }); // long enough to be off meanwhile
+      }
+      await r.fulfill(json(data));
+    });
+    await page.locator('[aria-label="Settings"]').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.nav-row');
+    await settled(page);
+    assert.match(await here(page), /^Storage/, 'the first page');
+    if (process.env.STORAGE_SHOT) await page.screenshot({ path: `${process.env.STORAGE_SHOT}5.png` });
+    await page.keyboard.press('Enter');
+    await page.locator('[data-id="pick"]').waitFor();
+    await settled(page);
+    assert.equal(await here(page), 'pick');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.st-pop');
+    await settled(page);
+    assert.equal(await here(page), 'this', 'the first drive');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('[aria-label="Change backup drive"]');
+    await settled(page);
+    assert.equal(await here(page), 'pick');
+    for (const id of ['auto', 'free', 'test-drive']) {
+      await page.locator(`[data-id="${id}"]`).focus();
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(60);
+      assert.equal(await here(page), id, 'while it is saved');
+      await page.waitForTimeout(400);
+      assert.equal(await here(page), id, 'after that');
+    }
+    assert.deepEqual([data.auto, data.freeUp], [true, true]);
+    await page.waitForTimeout(2300); // it asks again during a test
+    assert.equal(await here(page), 'test-drive');
+    // The TV's browser puts it on the logo, under the sheet.
+    await page.evaluate(() => /** @type {HTMLElement} */ (document.querySelector('.logo')).focus());
+    await settled(page);
+    assert.equal(await here(page), 'test-drive');
+    // Any other button that is off while it works.
+    const save = page.locator('[data-layer] button:text-is("Save")');
+    await page.route('**/api/settings', async (r) => {
+      await new Promise((resolve) => { setTimeout(resolve, 400); });
+      await r.fulfill(json({ lowDiskGB: 10, seedRemoveMinutes: 30, saved: true }));
+    });
+    await save.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(200);
+    assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-layer]'))), true, 'beside it meanwhile');
+    await page.waitForTimeout(700);
+    assert.equal(await here(page), 'Save');
+    await page.locator('[data-id="auto"]').focus();
+    if (process.env.STORAGE_SHOT) { await settled(page); await page.screenshot({ path: `${process.env.STORAGE_SHOT}6.png` }); }
+    // Back: to the list of pages, on the one it came from, and then out.
+    await page.keyboard.press('Escape');
+    await settled(page);
+    assert.match(await here(page), /^Storage/);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('[data-layer]', { state: 'detached' });
+    await settled(page);
+    assert.equal(await here(page), 'Settings');
+  }, '?tv=1'));
+
+  it('restarts on the second press, and says who that would stop', () => onPage(async (page) => {
+    /** @type {any[]} */
+    const asked = [];
+    await page.route('**/api/restart', async (r) => {
+      if (r.request().method() === 'POST') asked.push(r.request().postDataJSON());
+      await r.fulfill(json({ jarvis: true, computer: true, watching: true, needsSignIn: false }));
+    });
+    await page.locator('[aria-label="Settings"]').focus();
+    await page.keyboard.press('Enter');
+    const row = page.locator('.setting-row:has-text("Restart the whole computer")');
+    await row.waitFor();
+    await settled(page);
+    await row.locator('button').focus();
+    await page.keyboard.press('Enter');
+    await row.getByText('Somebody is watching now').waitFor();
+    assert.deepEqual([asked, await here(page)], [[], 'Restart now?']);
+    await page.keyboard.press('Enter');
+    await page.getByText('Restarting. This page comes back by itself.').waitFor();
+    assert.deepEqual(asked, [{ what: 'computer' }]);
+    // Down and up again: the page starts over.
+    await page.route('**/api/health', (r) => r.fulfill(json({}, 502)));
+    await page.waitForTimeout(1500);
+    const again = page.waitForEvent('load');
+    await page.unroute('**/api/health');
+    await again;
+  }, '?tv=1'));
+
+  it('beside a button that is gone', () => onPage(async (page) => {
+    await page.locator('[aria-label="Settings"]').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.nav-row');
+    await settled(page);
+    await page.evaluate(() => {
+      const box = document.createElement('div');
+      box.innerHTML = '<button>One</button><br><button>Two</button><br><button>Three</button>';
+      document.querySelector('[data-layer] .notif-list')?.prepend(box);
+    });
+    await page.locator('button:text-is("Three")').focus();
+    await page.keyboard.press('Shift');
+    await page.evaluate(() => document.activeElement?.remove());
+    await settled(page);
+    assert.equal(await here(page), 'Two');
+  }, '?tv=1'));
+});

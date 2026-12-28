@@ -872,6 +872,11 @@ html.theme-light .hero-bg::after {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 10px 0;
   background: none; border: 0; border-top: 1px solid var(--border); color: var(--text); font: inherit; text-align: left; cursor: pointer;
 }
+.toggle-row:focus-visible { outline: none; }
+.toggle-row:focus-visible .switch { box-shadow: 0 0 0 3px var(--bg-card), 0 0 0 6px var(--focus); }
+.nav-row { padding: 12px; border: 0; border-radius: 10px; }
+.nav-row:focus-visible { background: var(--focus); color: var(--on-focus); }
+.nav-row:focus-visible small { color: inherit; }
 .toggle-row small { display: block; color: var(--text-muted); font-size: 12px; margin-top: 2px; }
 .switch { flex: none; width: 42px; height: 26px; border-radius: 13px; background: rgb(var(--fg-rgb) / 0.18); position: relative; transition: background 0.2s; }
 .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.3); transition: transform 0.2s; }

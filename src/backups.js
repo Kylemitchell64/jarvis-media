@@ -11,9 +11,9 @@
  * name, read back and compared, and only then given its place, so the libraries
  * never see half a file.
  *
- * Nothing is taken away, unless the owner turned that on: then what was watched and
- * went from this computer's own disk to its extra drive leaves the disk, once Plex
- * lists the copy as another version of the same title.
+ * Nothing is taken away, unless the owner turned that on: then what was backed up
+ * after watching, from this computer's own disk to its extra drive, leaves the disk
+ * once Plex lists the copy as another version of the same title.
  */
 
 const express = require('express');
@@ -93,7 +93,7 @@ function createBackups({
   let backupDrive = '';
   /** Back up what is finished from this moment on; "seen" is what Jellyfin had as watched by then. @type {{ since: number, seen: string[] | null } | null} */
   let auto = null;
-  /** Whether what was watched leaves this computer's own disk after that. */
+  /** Whether what was backed up that way leaves this computer's own disk after that. */
   let freeUp = false;
   /** The last test of each drive. @type {Record<string, TestResult>} */
   let tests = {};
@@ -310,7 +310,7 @@ function createBackups({
           if (!place?.online || place.busy || now() < (later.get(mark) ?? 0)) continue;
           try {
             if (isThere(item, place, library)) {
-              if (freeUp && id === DRIVE && !wanted.includes(OWN) && isWatched(item, seen)) await clearOwn(item, library, busy);
+              if (freeUp && id === DRIVE && backupDrive === DRIVE && !wanted.includes(OWN) && isFinished(item, seen)) await clearOwn(item, library, busy);
             } else if ((place.how === 'direct' || place.receives) && !await backUp(item, library, place, busy)) return;
           } catch (/** @type {any} */ err) {
             // Pulled out or switched off: it goes on when it is back.
@@ -465,6 +465,7 @@ function createBackups({
     if (options.auto === false) auto = null;
     else if (options.auto) auto ??= { since: now(), seen: null };
     if (typeof options.freeUp === 'boolean') freeUp = options.freeUp;
+    if (!auto) freeUp = false; // so that it does not come back by itself later
     save();
     check();
   }

@@ -61,7 +61,7 @@ function fakeUpstream(handler) {
  * @param {(dir: string) => Promise<{ bsize: number, blocks: number, bavail: number }>} [options.statfs] fake room on the disks
  * @param {Record<string, any>} [options.stackOptions] fakes for the stack (launch, listProcesses)
  */
-async function startApp({ upstream = () => undefined, env = {}, now, fileExists, rootDir: reuseRoot, updateOptions, stackOptions, lookup, tailnet, plexDir, statfs } = {}) {
+async function startApp({ upstream = () => undefined, env = {}, now, fileExists, rootDir: reuseRoot, updateOptions, restartOptions, stackOptions, lookup, tailnet, plexDir, statfs } = {}) {
   // Pass the rootDir of an earlier app to simulate a restart of the same install.
   const rootDir = reuseRoot ?? fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-'));
   fs.mkdirSync(path.join(rootDir, 'public'), { recursive: true });
@@ -75,6 +75,7 @@ async function startApp({ upstream = () => undefined, env = {}, now, fileExists,
     config,
     logger: silentLogger,
     updateOptions,
+    restartOptions,
     lookup,
     tailnet,
     // Never this computer's own Plex.

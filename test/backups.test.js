@@ -299,6 +299,23 @@ test('storage: a title backed up by hand goes there whole, and nothing leaves', 
   assert.equal(list(tv).length, 4, 'stopping takes nothing away');
 });
 
+test('storage: only automatic backups leave this computer\'s own disk', async (t) => {
+  const { s, make, list, own, tv } = setUp(t);
+  s.inPlex = ['e1.mkv', 'e2.mkv'];
+  s.finishedAt = s.clock - 1000;
+  const mover = make();
+  await mover.useDrive('drive');
+  await mover.setOptions({ auto: true, freeUp: true });
+  await mover.choose(SHOW, 'drive', true); // by hand, and watched before that was on
+  for (let i = 0; i < 3; i++) await mover.check();
+  assert.deepEqual([list(tv).length, list(own).length, s.deleted], [4, 3, []]);
+  await mover.setOptions({ auto: false });
+  assert.equal((await mover.overview()).freeUp, false, 'off with the other switch');
+  s.finishedAt = s.clock + 1000;
+  await mover.check();
+  assert.deepEqual(s.deleted, []);
+});
+
 test('storage: after watching: only what is finished from then on, and nothing leaves unless that is on', async (t) => {
   const { s, make, list, own, tv, season } = setUp(t);
   const mover = make();

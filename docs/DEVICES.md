@@ -69,8 +69,8 @@ Storage on a title in the Library tab says which drives it is on, and has one bu
 
 - **The backup drive** is the same for every title. The pop-up lists the drives connected to this computer and the other devices over the network, each with its free space. A drive that is full, or would keep too little free (`lowDiskGB`, or `downloads.firstDrive.keepFreeGB` on the extra drive), cannot be chosen; room that other backups and downloads will still take is counted. Another device that has the title already is left out when choosing from a title.
 - **The button on a title** copies all of it, watched or not.
-- **Back up media after you've finished watching** (off) copies whatever is finished in Plex or Jellyfin from the moment it is turned on.
-- **Free up the internal drive after that** (off) removes what was watched from this computer's own disk, once the copy on its extra drive is there and has the right size. Nothing else is ever removed.
+- **Automatically back up media after you've finished watching** (off) copies whatever is finished in Plex or Jellyfin from the moment it is turned on.
+- **Free up the internal drive after automatic backups** (off, and only with the one above) removes what was backed up that way from this computer's own disk, once the copy on its extra drive is there and has the right size. Nothing else is ever removed.
 - **Test** writes up to 256 MB to a drive of this computer, reads it back, compares it and shows both speeds. Health comes from the drive itself (SMART), which most USB sticks do not report.
 
 How it works:
@@ -80,6 +80,10 @@ How it works:
 - A drive that fills up later puts its backups on hold. The owner is told once, and they go on when there is room.
 - To another device, this computer only says which file it has (`POST /api/computers/fetch-file`). The device fetches it from the shared folders above, so nothing can be written there from outside. It takes the question only from a paired device, never from a browser, only for video and subtitle files, only into its own library folders, and never over a file that is there (`src/incoming.js`).
 - Both devices need this version. An older one is listed as such and cannot be chosen.
+
+## Restarting from the page
+
+Settings offers "Restart Jarvis" where something starts it again: systemd, or `scripts\start.ps1` on Windows. "Restart the whole computer" works on Windows as it is; Jarvis is back there once somebody has signed in. On Linux it needs `server-tools/linux/polkit/50-jarvis-restart.rules` in `/etc/polkit-1/rules.d/`, which lets the user `jarvis` restart the computer and nothing else. Both are for the owner only and take two presses.
 
 ## Hiding what cannot be played
 

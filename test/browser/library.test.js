@@ -227,6 +227,7 @@ describe('late and missing answers', () => {
     });
     await openHome(page, preview.url);
     await page.click('button[aria-label="Settings"]');
+    await page.click('.nav-row:has-text("Downloads")');
     const minutes = page.locator('input[aria-label="Minutes"]');
     await minutes.fill('');
     await page.click('button:text-is("Save")');
@@ -339,15 +340,19 @@ describe('late and missing answers', () => {
     });
     await openHome(page, preview.url);
     await page.click('[aria-label="Settings"]');
+    await page.click('.nav-row:has-text("Storage")');
     const auto = page.locator('.toggle-row:has-text("after you\'ve finished watching")');
     await auto.waitFor();
     assert.equal(await auto.isDisabled(), true, 'there is no drive yet');
     assert.match(await page.locator('.st-card').first().innerText(), /50 GB free of 100 GB[^]*Healthy · 29°C · 1,059 hours on · 0 bad sectors/);
     await page.click('[aria-label="Choose backup drive"]');
     await page.click('.st-pop .st-drive:has-text("Den (external)")');
-    await page.waitForSelector('text=Back up media to Den (external) after you\'ve finished watching');
+    await page.waitForSelector('text=To Den (external), from when you turn this on.');
+    const free = page.locator('.toggle-row:has-text("Free up the internal drive after automatic backups")');
+    assert.equal(await free.getAttribute('aria-disabled'), 'true', 'nothing is backed up by itself yet');
     await auto.click();
     await page.waitForSelector('.toggle-row[aria-checked="true"]:has-text("after you\'ve finished watching")');
+    assert.equal(await free.getAttribute('aria-disabled'), null);
     await page.click('[aria-label="Test Den (external)"]');
     await page.waitForSelector('text=Test: writing…');
     Object.assign(data.drives[1], { testing: '', test: { at: '2026-01-02T12:00:00Z', ok: true, writeMBs: 12.5, readMBs: 30 } });

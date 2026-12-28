@@ -128,7 +128,7 @@ createApp({
     function setLook(changes) { appearance.set(changes); }
 
     // Settings (owner): server numbers that apply at once and are saved to jarvis-config.json.
-    const settingsPanel = reactive({ open: false, loaded: false, saving: false, error: '', lowDiskGB: 10, seedRemoveMinutes: 30, stopSeedingWhenDone: false });
+    const settingsPanel = reactive({ open: false, page: '', loaded: false, saving: false, error: '', lowDiskGB: 10, seedRemoveMinutes: 30, stopSeedingWhenDone: false });
     // Services: the connections health checks, the programs the stack keeps running, the log.
     const serverStatus = reactive({ programs: [], log: [], crashes: [], drives: [], pc: null, alerts: null, copies: [], warningsOnly: true, loading: false });
     const SERVICE_NAMES = { tmdb: 'TMDB', plex: 'Plex', qbt: 'qBittorrent', jellyfin: 'Jellyfin' };
@@ -229,8 +229,52 @@ createApp({
       changeDevice(c.id, 'forget', { id: c.id }, d => `${d.name} was removed. Its files are untouched.${d.told ? '' : ` It did not answer, so remove this computer in its own Settings too.`}`);
     }
 
+    const SETTINGS_PAGES = {
+      storage: ['Storage', 'Drives, backups and free space'],
+      downloads: ['Downloads', 'What happens when one is done'],
+      devices: ['Devices', 'Your computers running Jarvis'],
+      status: ['Server status', 'Services, crashes and the log'],
+    };
+    function openSettingsPage(id) {
+      settingsPanel.page = id;
+      pushLayer();
+      nextTick(() => document.querySelector('[data-layer] .notif-list')?.scrollTo(0, 0));
+    }
+
+    // Restarting Jarvis or the computer: the second press does it.
+    const restart = reactive({ ask: '' });
+    async function loadRestart() {
+      const res = await fetch('/api/restart').catch(() => null);
+      if (res?.ok) Object.assign(restart, await res.json());
+    }
+    function restartNote(what) {
+      if (what === 'computer' && restart.ask === what && restart.watching) return 'Somebody is watching now: that would stop.';
+      if (what === 'jarvis') return 'Takes a few seconds. Plex and Jellyfin go on.';
+      return `Plex, Jellyfin and downloads stop for a few minutes.${restart.needsSignIn ? ' It is back once somebody signs in to Windows.' : ''}`;
+    }
+    async function restartNow(what) {
+      if (restart.ask !== what) {
+        restart.ask = what;
+        setTimeout(() => { if (restart.ask === what) restart.ask = ''; }, 10000);
+        loadRestart();
+        return;
+      }
+      restart.ask = '';
+      const res = await fetch('/api/restart', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ what }) }).catch(() => null);
+      if (!res?.ok) { showToast((await res?.json().catch(() => null))?.error || 'It could not be restarted.'); return; }
+      showToast('Restarting. This page comes back by itself.');
+      let down = false;
+      const timer = setInterval(async () => {
+        const up = await fetch('/api/health').then(r => r.ok, () => false);
+        if (!up) down = true;
+        else if (down) { clearInterval(timer); location.reload(); }
+      }, 1000);
+    }
+
     async function openSettings() {
       settingsPanel.open = true;
+      settingsPanel.page = '';
+      loadRestart();
       settingsPanel.error = '';
       pushLayer();
       loadServices();
@@ -974,6 +1018,7 @@ createApp({
       else if (guide.open) closeGuide();
       else if (about.open) about.open = false;
       else if (connectOpen.value) connectOpen.value = false;
+      else if (settingsPanel.open && settingsPanel.page) settingsPanel.page = '';
       else if (settingsPanel.open) settingsPanel.open = false;
       else if (storage.open) storage.open = false;
       else if (look.open) look.open = false;
@@ -2614,7 +2659,7 @@ createApp({
       liveOn, watchLive, computers, takers, downloadTo, computerName, canAdd, computersOff,
       busy, torrentsState, openTorrent, askDeleteTorrent, refreshLibrary, removeTorrent, autoRemoveText, resultTorrent,
       rm, confirmRemove, togglePause, torrentPaused, seedsText, slowText,
-      upcoming, airLabel, recommended, collection, nowPlaying, playingNote, settingsPanel, devices, setupSteps, toggleSetup, findDevices, addDevice, removeDevice, openSettings, saveSettings, toggleStopSharing, activity, showActivity, libraryMatches, imports, pickImport, searchImport, importMovie, serverStatus, SERVICE_NAMES, loadServices, week, showWeek, copyNote, toggleWarningsOnly,
+      upcoming, airLabel, recommended, collection, nowPlaying, playingNote, settingsPanel, devices, setupSteps, toggleSetup, findDevices, addDevice, removeDevice, openSettings, SETTINGS_PAGES, openSettingsPage, restart, restartNote, restartNow, saveSettings, toggleStopSharing, activity, showActivity, libraryMatches, imports, pickImport, searchImport, importMovie, serverStatus, SERVICE_NAMES, loadServices, week, showWeek, copyNote, toggleWarningsOnly,
       requests, requestRow, requestLabel, requestButton, titleRequest, askers, toggleRequest, decideRequest, clearRequest,
       me, can, notif, openNotifications, sendTestNotification, timeAgo,
       look, openAppearance, setLook, resetLook,
