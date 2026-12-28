@@ -25,7 +25,7 @@ function setUp(t) {
   }
   for (const d of [tv, path.join(ssd, 'movies')]) fs.mkdirSync(d, { recursive: true });
   const s = {
-    ownFree: 70 * GB, deskOn: true, deskNew: true, sent: /** @type {string[]} */ ([]), answers: /** @type {any[]} */ ([]),
+    told: /** @type {string[]} */ ([]), busy: false, ownFree: 70 * GB, deskOn: true, deskNew: true, sent: /** @type {string[]} */ ([]), answers: /** @type {any[]} */ ([]),
     clock: 1e12, away: false, watching: false, free: 50 * GB, lists: true,
     inPlex: /** @type {string[]} */ ([]), inJellyfin: /** @type {string[]} */ ([]), torrents: /** @type {any[]} */ ([]),
     deleted: /** @type {string[]} */ ([]), scans: /** @type {string[]} */ ([]), copy: copyChecked,
@@ -33,7 +33,7 @@ function setUp(t) {
   const make = () => createBackups({
     places: async () => [
       { id: 'this', name: 'Here (internal)', how: 'direct', online: true, receives: true, free: s.ownFree, keep: 10 * GB, movies: own, tv: own, incomplete: path.join(base, 'moving') },
-      { id: 'drive', name: 'Here (external)', how: 'direct', online: !s.away, receives: true, free: s.free, keep: 5 * GB, tv, movies: path.join(ssd, 'movies'), incomplete: path.join(ssd, 'incomplete') },
+      { id: 'drive', name: 'Here (external)', how: 'direct', online: !s.away, busy: s.busy, receives: true, free: s.free, keep: 5 * GB, tv, movies: path.join(ssd, 'movies'), incomplete: path.join(ssd, 'incomplete') },
       { id: 'desk', name: 'Desk', how: 'network', online: s.deskOn, receives: s.deskNew, free: 200 * GB, keep: 10 * GB },
     ],
     placeOf: (f) => (f.startsWith(ssd + path.sep) ? 'drive' : f.startsWith(other + path.sep) ? 'desk' : 'this'),
@@ -55,6 +55,7 @@ function setUp(t) {
       fs.rmSync(path.join(own, season, `e${key[0]}.mkv`));
       return new Response('');
     },
+    notify: (text) => { s.told.push(text); },
     scanFolder: async (folder) => { s.scans.push(path.relative(base, folder)); },
     copy: (from, to) => s.copy(from, to),
   });
@@ -195,6 +196,52 @@ test('storage: says where a title is, and which drives cannot take it', async (t
   await assert.rejects(mover.choose(SHOW, 'nowhere', true), /no such drive/);
 });
 
+test('storage: a drive that fills up is said once, and the backup goes on when there is room', async (t) => {
+  const { s, make, list, tv } = setUp(t);
+  s.inPlex = ['e1.mkv'];
+  s.watching = true;
+  const mover = make();
+  await mover.choose(SHOW, 'drive', true);
+  await mover.check();
+  s.watching = false;
+  s.free = 4 * GB;
+  for (let i = 0; i < 3; i++) await mover.check();
+  await make().check();
+  assert.equal(s.told.length, 1, 'also after a restart');
+  assert.match(s.told[0], /Here \(external\) is full, so backing up "Show" is on hold/);
+  const { drives } = await mover.look(SHOW);
+  assert.deepEqual([drives[1].full, drives[1].on, list(tv)], [true, true, []]);
+  s.free = 50 * GB;
+  await mover.check();
+  assert.deepEqual(list(tv), ['e1.en.srt', 'e1.mkv']);
+});
+
+test('storage: counts what downloads under way will take, waits for a drive that catches up, and says why it waits', async (t) => {
+  const { s, make, list, own, tv, season } = setUp(t);
+  s.torrents = [{ progress: 0.5, amount_left: 60 * GB, save_path: path.join(own, 'New') }];
+  const mover = make();
+  const first = (await mover.look(SHOW)).drives;
+  assert.deepEqual([first[0].problem, first[0].promisedBytes, first[1].problem], ['room', 60 * GB, '']);
+  assert.deepEqual(first.map((d) => d.onlyCopy), [true, false, true]);
+  s.inPlex = ['e3.mkv'];
+  s.busy = true;
+  await mover.choose(SHOW, 'drive', true);
+  await mover.check();
+  assert.deepEqual(list(tv), []);
+  s.busy = false;
+  s.deskOn = false;
+  assert.equal((await mover.look(SHOW)).drives[1].sourceOff, 'Desk');
+  s.deskOn = true;
+  s.copy = async () => { throw new Error('bad drive'); };
+  await mover.check();
+  assert.equal((await mover.look(SHOW)).drives[1].failed, 'bad drive');
+  s.copy = copyChecked;
+  s.clock += 61 * 60 * 1000;
+  await mover.check();
+  assert.equal((await mover.look(SHOW)).drives[1].failed, '');
+  assert.equal(fs.existsSync(path.join(tv, season, 'e3.mkv')), true);
+});
+
 test('storage: over the network, watched episodes from here are offered until they are there, once, and stay here', async (t) => {
   const { s, make, list, own } = setUp(t);
   s.inPlex = ['e1.mkv', 'e3.mkv'];
@@ -247,6 +294,11 @@ test('storage: the page can ask and choose', async (t) => {
   assert.deepEqual(data.drives.map((/** @type {any} */ d) => [d.id, d.problem, d.here, d.on]), [['this', 'here', 1, false], ['drive', '', 0, false]]);
   assert.equal((await app.api('/api/storage/5', { method: 'POST', body: { to: 'drive', on: true } })).data.drives[1].on, true);
   assert.equal((await app.api('/api/storage/5', { method: 'POST', body: { to: 'this', on: true } })).status, 409);
+  assert.equal(data.backupDrive, '', 'nobody chose one yet');
+  assert.equal((await app.api('/api/storage/backup-drive', { method: 'POST', body: { to: 'nowhere' } })).status, 404);
+  assert.equal((await app.api('/api/storage/backup-drive', { method: 'POST', body: { to: 'drive' } })).status, 200);
+  assert.equal((await app.api('/api/storage/5')).data.backupDrive, 'drive');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(app.config.dataDir, 'drive-backups.json'), 'utf8')).backupDrive, 'drive');
   assert.equal((await app.api('/api/storage/6')).status, 404);
   assert.equal((await app.api('/api/storage/5', { method: 'POST', body: {} })).status, 400);
 });

@@ -258,9 +258,10 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     return { free: s.bavail * s.bsize };
   };
   const BYTES_PER_GB = 1024 ** 3;
+  let extraRoom = 0;
   // Where titles are stored, and copying watched ones to another drive.
   const backups = createBackups({
-    logger, now,
+    logger, now, notify: (text) => { notifier.send(text).catch(() => false); },
     places: async () => {
       const [movies, tv, extra, others] = await Promise.all([ownFolder('movie').catch(() => null), ownFolder('tv').catch(() => null), firstDrive.look(), computers.enabled ? computers.list() : []]);
       /** @type {import('./backups').Place[]} */
@@ -269,8 +270,9 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
         const room = await roomAt(tv).catch(() => null);
         list.push({ id: OWN, name: `${computers.name} (internal)`, how: 'direct', online: Boolean(room), receives: true, free: room?.free ?? 0, keep: settings.lowDiskGB() * BYTES_PER_GB, movies, tv, incomplete: path.join(tv, '.jarvis-moving') });
       }
-      // One that does not answer for a moment is still connected.
-      if (firstDrive.enabled) list.push({ id: DRIVE, name: `${computers.name} (external)`, how: 'direct', online: !firstDrive.away() && Boolean(extra), receives: true, busy: extra === undefined, free: extra?.free ?? 0, keep: firstDrive.keepFreeGB * BYTES_PER_GB, movies: firstDrive.movies, tv: firstDrive.tv, incomplete: firstDrive.incomplete });
+      // One that does not answer for a moment is still connected, and has about the room it had.
+      if (extra) extraRoom = extra.free;
+      if (firstDrive.enabled) list.push({ id: DRIVE, name: `${computers.name} (external)`, how: 'direct', online: extra !== null && !firstDrive.away(), receives: true, busy: extra === undefined, free: extraRoom, keep: firstDrive.keepFreeGB * BYTES_PER_GB, movies: firstDrive.movies, tv: firstDrive.tv, incomplete: firstDrive.incomplete });
       for (const c of others) list.push({ id: c.id, name: c.name, how: 'network', online: c.online, receives: Boolean(c.receives), free: Number(c.freeGB || 0) * BYTES_PER_GB, keep: settings.lowDiskGB() * BYTES_PER_GB });
       return list;
     },

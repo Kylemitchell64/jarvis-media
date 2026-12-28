@@ -67,34 +67,41 @@ const versions = (item) => (item.deletedAt ? [] : (item.Media || []).filter((/**
  * @param {(key: string) => Promise<Response>} deps.deleteItem
  * @param {(folder: string, reason: string) => Promise<unknown>} deps.scanFolder
  * @param {string} deps.dataFile
+ * @param {(text: string) => void} [deps.notify] tell the owner
  * @param {() => number} [deps.now]
  * @param {(ms: number) => Promise<unknown>} [deps.sleep]
  * @param {import('./logger').Logger} [deps.logger]
  * @param {typeof copyChecked} [deps.copy]
  */
 function createBackups({
-  places, placeOf, downloads, idle, libraries, watchedElsewhere, send, deleteItem, scanFolder, dataFile, now = Date.now, logger, copy = copyChecked,
+  places, placeOf, downloads, idle, libraries, watchedElsewhere, send, deleteItem, scanFolder, dataFile, notify, now = Date.now, logger, copy = copyChecked,
   sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref(); }),
 }) {
   /** By Plex's lasting id. @type {Record<string, Chosen>} */
   let chosen = {};
   /** Copies made and compared: where each is, and what it was made from. @type {Record<string, { from: string, size: number }>} */
   let made = {};
+  /** The drive somebody chose for backups; empty until then. */
+  let backupDrive = '';
+  /** Drives the owner was told are full. @type {Set<string>} */
+  let saidFull = new Set();
   try {
     const kept = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
     // The first version knew one drive only, and kept just the name.
     chosen = Object.fromEntries(Object.entries(kept.chosen || {}).map(([id, c]) => [id, typeof c === 'string' ? { title: c, to: [DRIVE] } : /** @type {Chosen} */ (c)]));
     made = kept.made || {};
+    backupDrive = String(kept.backupDrive || '');
+    saidFull = new Set(kept.saidFull || []);
   } catch (/** @type {any} */ err) {
     setAside(dataFile, err, now(), logger);
   }
-  const save = () => replaceFile(dataFile, JSON.stringify({ chosen, made }));
+  const save = () => replaceFile(dataFile, JSON.stringify({ chosen, made, backupDrive, saidFull: [...saidFull] }));
   /** When something that failed is tried again. @type {Map<string, number>} */
   const later = new Map();
   /** What is being copied now. @type {{ to: string, key: string, title: string } | null} */
   let current = null;
-  /** Drives that were said to be full. @type {Set<string>} */
-  const saidFull = new Set();
+  /** Why the last try failed, by drive and title. @type {Map<string, string>} */
+  const failed = new Map();
   /** @type {NodeJS.Timeout | null} */
   let timer = null;
   /** @type {Promise<void> | null} */
@@ -226,15 +233,20 @@ function createBackups({
       let need = 0;
       for (const f of files) need += Number(await sizeOf(f.from)) || 0;
       const fresh = (await places()).find((p) => p.id === place.id);
-      if (!fresh?.online) return true;
+      if (!fresh?.online || fresh.busy) return true;
       if (fresh.free - need < fresh.keep) {
-        if (!saidFull.has(place.id)) logger?.warn('a drive has no room for more watched titles', { drive: place.name });
-        saidFull.add(place.id);
+        if (!saidFull.has(place.id)) {
+          saidFull.add(place.id);
+          save();
+          logger?.warn('a drive has no room for more watched titles', { drive: place.name });
+          notify?.(`${place.name} is full, so backing up "${item.grandparentTitle || item.title}" is on hold. It goes on when there is room, or choose another drive under Storage.`);
+        }
         return true;
       }
-      saidFull.delete(place.id);
+      if (saidFull.delete(place.id)) save();
       current = { to: place.id, key: titleKey(item), title: String(item.title || '') };
       if (!await (place.how === 'network' ? copyFar(files, place, library.kind) : copyHere(files, place))) return false;
+      failed.delete(`${place.id}|${titleId(item)}`);
       logger?.info('backed up a watched title', { title: item.grandparentTitle || item.title, file: path.basename(files[0].from), drive: place.name });
       if (place.how === 'direct') await scanFolder(path.dirname(files[0].to), `backed up to ${place.name}`);
       return true;
@@ -253,15 +265,17 @@ function createBackups({
         for (const id of [...wanted]) {
           const place = drives.find((p) => p.id === id);
           const mark = `${id}|${item.ratingKey}`;
-          if (!place?.online || now() < (later.get(mark) ?? 0)) continue;
+          if (!place?.online || place.busy || now() < (later.get(mark) ?? 0)) continue;
           try {
             if (isThere(item, place, library)) {
               if (id === DRIVE && !wanted.includes(OWN)) await clearOwn(item, library, busy);
             } else if ((place.how === 'direct' || place.receives) && isWatched(item, seen) && !await backUp(item, library, place, busy)) return;
           } catch (/** @type {any} */ err) {
             // Pulled out or switched off: it goes on when it is back.
-            if (!(await places()).find((p) => p.id === id)?.online) return;
+            const after = (await places()).find((p) => p.id === id);
+            if (!after?.online || after.busy) return;
             later.set(mark, now() + RETRY_MS);
+            failed.set(`${id}|${titleId(item)}`, String(err?.message || err).slice(0, 200));
             logger?.warn('could not back up a watched title; trying again later', { title: item.title, drive: place.name, error: String(err?.message || err) });
           } finally {
             current = null;
@@ -280,31 +294,49 @@ function createBackups({
 
   /** @param {string} key Plex's key of a film or show */
   async function look(key) {
-    const [all, seen, drives, quiet] = await Promise.all([libraries(), watchedElsewhere(), places(), idle()]);
+    const [all, seen, drives, quiet, list] = await Promise.all([libraries(), watchedElsewhere(), places(), idle(), downloads().catch(() => [])]);
     const library = all.find((l) => l.items.some((item) => titleKey(item) === key));
     if (!library) throw new AppError(404, 'That title is not in the Plex library');
     const items = library.items.filter((item) => titleKey(item) === key);
     const id = titleId(items[0]);
     const to = Object.hasOwn(chosen, id) ? chosen[id].to : [];
     const watched = items.filter((item) => isWatched(item, seen));
+    const sizeOfItem = (/** @type {any} */ item) => Math.max(0, ...versions(item).map(bytesOf));
+    /** Room that other backups and downloads under way will still take there. @param {Place} p */
+    const promised = (p) => {
+      let sum = 0;
+      for (const l of all) for (const item of l.items) if (titleId(item) !== id && Object.hasOwn(chosen, titleId(item)) && chosen[titleId(item)].to.includes(p.id) && !isThere(item, p, l)) sum += sizeOfItem(item);
+      if (p.how === 'direct') for (const t of list) if (Number(t?.progress) < 1 && placeOf(String(t.save_path || '')) === p.id) sum += Math.max(0, Number(t.amount_left) || 0);
+      return sum;
+    };
     return {
       id,
       page: {
         title: String(items[0].grandparentTitle || items[0].title || ''),
         kind: library.kind,
         where: drives.filter((p) => items.some((item) => isThere(item, p, library))).map((p) => p.name).join(', '),
+        // One that was removed from the devices is not a choice any more.
+        backupDrive: drives.some((p) => p.id === backupDrive) ? backupDrive : '',
         total: items.length,
         watched: watched.length,
         drives: drives.map((p) => {
           const there = items.filter((item) => isThere(item, p, library));
           const missing = items.filter((item) => !there.includes(item));
-          const need = missing.reduce((sum, item) => sum + Math.max(0, ...versions(item).map(bytesOf)), 0);
-          const problem = p.busy ? 'busy' : !p.online ? 'off' : !missing.length ? 'here' : p.how === 'network' && !p.receives ? 'old' : p.free - need < p.keep ? 'room' : '';
+          const need = missing.reduce((sum, item) => sum + sizeOfItem(item), 0);
+          const others = promised(p);
+          const problem = !p.online ? 'off' : !missing.length ? 'here' : p.how === 'network' && !p.receives ? 'old' : p.free - others - need < p.keep ? 'room' : '';
+          // What is next is on a computer that is off.
+          const next = watched.filter((item) => !there.includes(item));
+          const away = next.length && next.every((item) => versions(item).every((m) => filesOf(m).some((f) => !drives.find((d) => d.id === placeOf(f))?.online)))
+            ? drives.find((d) => d.id === placeOf(filesOf(versions(next[0])[0])[0] || ''))?.name || '' : '';
           return {
             id: p.id, name: p.name, how: p.how, problem, on: to.includes(p.id),
             here: there.length,
             hereBytes: there.reduce((sum, item) => sum + Math.max(0, ...versions(item).filter((m) => isOn(m, p.id)).map(bytesOf)), 0),
-            freeBytes: p.online ? p.free : null, needBytes: need, keepBytes: p.keep,
+            freeBytes: p.online ? p.free : null, needBytes: need, keepBytes: p.keep, promisedBytes: others,
+            full: p.online && p.free <= p.keep, busy: Boolean(p.busy), failed: failed.get(`${p.id}|${id}`) || '', sourceOff: away,
+            // Every other drive lacks some of it.
+            onlyCopy: there.length > 0 && there.some((item) => !drives.some((d) => d.id !== p.id && isThere(item, d, library))),
             copying: current?.to === p.id && current.key === key ? current.title : '',
             waiting: !quiet && watched.some((item) => !there.includes(item)),
             left: watched.filter((item) => !there.includes(item)).length,
@@ -320,7 +352,7 @@ function createBackups({
     const drive = page.drives.find((d) => d.id === to);
     if (!id || !drive) throw new AppError(404, 'There is no such drive');
     if (on && drive.problem && !drive.on) {
-      throw new AppError(409, { off: `${drive.name} is not connected.`, busy: `${drive.name} is catching up. Try again in a few minutes.`, here: `It is all on ${drive.name} already.`, old: `${drive.name} needs the newest Jarvis first.`, room: `${drive.name} does not have enough free space.` }[drive.problem] || 'That drive cannot take it');
+      throw new AppError(409, { off: `${drive.name} is not connected.`, here: `It is all on ${drive.name} already.`, old: `${drive.name} needs the newest Jarvis first.`, room: `${drive.name} does not have enough free space.` }[drive.problem] || 'That drive cannot take it');
     }
     const rest = (chosen[id]?.to || []).filter((x) => x !== to);
     if (on) {
@@ -330,8 +362,17 @@ function createBackups({
     } else if (rest.length) chosen[id] = { title: page.title, to: rest };
     else delete chosen[id];
     save();
+    for (const mark of later.keys()) if (mark.startsWith(`${to}|`)) later.delete(mark); // try again now
+    failed.delete(`${to}|${id}`);
     if (on) check();
     return (await look(key)).page;
+  }
+
+  /** The drive that titles are backed up to unless another is picked. @param {unknown} id */
+  async function useDrive(id) {
+    if (!(await places()).some((p) => p.id === id)) throw new AppError(404, 'There is no such drive');
+    backupDrive = String(id);
+    save();
   }
 
   const router = express.Router();
@@ -340,6 +381,10 @@ function createBackups({
     if (!/^\d{1,12}$/.test(String(key))) throw new AppError(400, 'Missing item key');
     return String(key);
   };
+  router.post('/storage/backup-drive', route(async (req, res) => {
+    await useDrive(req.body?.to);
+    res.json({ success: true });
+  }));
   router.get('/storage/:key', route(async (req, res) => { res.json((await look(keyOf(req.params.key))).page); }));
   router.post('/storage/:key', route(async (req, res) => {
     if (typeof req.body?.on !== 'boolean' || typeof req.body?.to !== 'string') throw new AppError(400, 'Say which drive, and whether it should be on');
@@ -347,7 +392,7 @@ function createBackups({
   }));
 
   return {
-    router, check, choose,
+    router, check, choose, useDrive,
     look: async (/** @type {string} */ key) => (await look(key)).page,
     start() {
       if (timer) return;

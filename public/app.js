@@ -1604,7 +1604,7 @@ createApp({
       else loadStorage(item.key);
     }
 
-    // Which drives the title is on, and backing it up to another. The panel is a separate file (storage.js).
+    // Which drives the title is on, and backing it up (storage.js).
     const storage = reactive({ open: false, where: '', error: '', box: null });
     async function loadStorage(key) {
       storage.where = '';
@@ -1618,7 +1618,9 @@ createApp({
       storage.error = '';
       pushLayer();
       try {
-        await (window.JarvisStorage || await loadPart('storage', 'JarvisStorage')).load(storage.box, libItem.value.key);
+        const part = window.JarvisStorage || await loadPart('storage', 'JarvisStorage');
+        await nextTick();
+        await part.load(storage.box, libItem.value.key);
       } catch (err) { storage.error = err.message || 'That could not be loaded. Try again.'; }
     }
 

@@ -237,13 +237,17 @@ describe('late and missing answers', () => {
   it('Storage: where a show is, which drives can take it, and backing it up', () => onHome(async (page) => {
     const drive = (/** @type {any} */ d) => ({ how: 'direct', problem: '', on: false, here: 0, hereBytes: 0, freeBytes: 50 * GB, needBytes: 4 * GB, keepBytes: 5 * GB, copying: '', waiting: false, left: 3, ...d });
     const data = {
-      title: 'Show 7', kind: 'tv', where: 'Desk', total: 3, watched: 3,
+      title: 'Show 7', kind: 'tv', where: 'Desk', backupDrive: '', total: 3, watched: 3,
       drives: [drive({ id: 'this', name: 'Den (internal)', problem: 'room', freeBytes: 6 * GB }), drive({ id: 'drive', name: 'Den (external)' }), drive({ id: 'desk', name: 'Desk', how: 'network', problem: 'here', here: 3, hereBytes: 4 * GB })],
     };
     /** @type {any} */
     let sent = null;
     await play(page, '/api/import', () => ({ files: [] }));
     await play(page, '/api/plex/library', () => ({ movies: [], shows: [{ key: '7', title: 'Show 7', year: 2000, size: GB, episodeCount: 3, seasons: [], addedAt: 1 }], canDelete: true }));
+    await page.route((url) => url.pathname === '/api/storage/backup-drive', async (r) => {
+      data.backupDrive = r.request().postDataJSON().to;
+      await r.fulfill({ json: { success: true } });
+    });
     await page.route((url) => url.pathname === '/api/storage/7', async (r) => {
       if (r.request().method() === 'POST') {
         sent = r.request().postDataJSON();
@@ -259,16 +263,45 @@ describe('late and missing answers', () => {
     const full = page.locator('.st-drive:has-text("Den (internal)")');
     await full.waitFor();
     assert.equal(await full.isDisabled(), true);
-    assert.match(await full.locator('.st-name').evaluate((e) => getComputedStyle(e).textDecorationLine), /line-through/);
-    assert.equal(await page.locator('.st-drive:has-text("Desk")').isDisabled(), true);
-    assert.equal(await page.locator('.st-drive:has-text("Den (external)")').getAttribute('aria-pressed'), 'true');
-    if (process.env.STORAGE_SHOT) await page.screenshot({ path: process.env.STORAGE_SHOT });
-    await page.click('button:text-is("You\'ve already watched this. Back it up?")');
+    assert.match(await full.innerText(), /would leave 2\.0 GB/);
+    await page.waitForFunction(() => getComputedStyle(/** @type {Element} */ (document.querySelector('.st-full .st-name'))).textDecorationLine === 'line-through');
+    assert.equal(await page.locator('.st-drive:has-text("already here")').isDisabled(), true);
+    const act = page.locator('.st-act');
+    const shot = async (/** @type {number} */ n) => { if (process.env.STORAGE_SHOT) await page.screenshot({ path: `${process.env.STORAGE_SHOT}${n}.png` }); };
+    assert.equal(await act.innerText(), 'You\'ve already watched this. Back it up?\nChoose a dedicated backup drive');
+    await shot(1);
+    await act.click();
+    await page.waitForSelector('.st-head:text-is("Choose a dedicated backup drive")');
+    assert.equal(await full.isDisabled(), true, 'a full one cannot be it');
+    await page.click('.st-drive:has-text("Den (external)")');
+    await page.waitForSelector('.st-drive:has-text("Den (external)") .st-tag');
+    assert.equal(data.backupDrive, 'drive');
+    assert.equal(await act.innerText(), 'You\'ve already watched this. Back it up?\nDen (external)');
+    await shot(2);
+    await act.click();
     await page.waitForSelector('text=1 of 3 episodes are on Den (external).');
     assert.deepEqual(sent, { to: 'drive', on: true });
     data.watched = 1;
-    await page.click('button:text-is("Stop backing up")');
-    await page.click('button:text-is("Back up after watching")');
+    await page.click('.st-act:has-text("Stop backing up")');
+    await page.waitForSelector('.st-act:has-text("Back up after watching"):has-text("Den (external)")');
+    // The backup drive, in every state it can be in when the panel is opened.
+    const reopen = async (/** @type {any} */ state) => {
+      await page.click('[aria-label="Storage"] button:text-is("Done")');
+      Object.assign(data.drives[1], { on: false, problem: '', here: 0, busy: false, full: false, onlyCopy: false, ...state });
+      await page.click('button:text-is("Storage: Desk")');
+      await page.waitForSelector('.st-act');
+      return [await act.innerText(), await act.isDisabled(), await page.locator('.st-note').allInnerTexts()];
+    };
+    const [text, off, notes] = await reopen({ problem: 'room', full: true, freeBytes: 3 * GB, promisedBytes: 2 * GB });
+    assert.deepEqual([text, off], ['Backup drive is full\nDen (external)', true]);
+    assert.match(String(notes), /3\.0 GB is free, this needs 4\.0 GB, and 5\.0 GB stays free\. 2\.0 GB is promised/);
+    await shot(3);
+    assert.deepEqual((await reopen({ problem: 'room', freeBytes: 8 * GB, promisedBytes: 0 })).slice(0, 2), ['Not enough space for this\nDen (external)', true]);
+    assert.deepEqual((await reopen({ problem: 'off', freeBytes: null })).slice(0, 2), ['Backup drive is not connected\nDen (external)', true]);
+    assert.deepEqual((await reopen({ problem: 'here', here: 3, freeBytes: 50 * GB })).slice(0, 2), ['Already backed up\nDen (external)', true]);
+    assert.deepEqual(await reopen({ problem: 'here', here: 3, onlyCopy: true }), ['Already on the backup drive\nDen (external)', true, ['There is no second copy. Pick another drive to make one.']]);
+    assert.match(String((await reopen({ on: true, here: 1, full: true, problem: 'room' }))[2]), /The drive is full\. It goes on when there is room/);
+    assert.equal((await reopen({ on: true, here: 1, busy: true }))[1], false);
     await page.click('[aria-label="Storage"] button:text-is("Done")');
     await page.waitForSelector('button:text-is("Storage: Desk")');
   }));
