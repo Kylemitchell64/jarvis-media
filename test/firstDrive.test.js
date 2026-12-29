@@ -223,7 +223,9 @@ test('add: downloads are made on this computer, and straight on the extra drive,
   assert.equal(film.downloadPath, path.join(media, 'incomplete'));
   assert.deepEqual([film.useDownloadPath, film.sequentialDownload, film.autoTMM], ['true', 'true', 'false']);
   assert.equal((await add(2, 'tv')).savepath, path.join(media, 'tv', 'Show 2', 'Season 01'));
-  assert.match((await app.api('/api/disk')).data.extraGB, /^\d+\.\d$/);
+  const { extraGB, extraTotalGB } = (await app.api('/api/disk')).data;
+  assert.match(extraGB, /^\d+\.\d$/);
+  assert.ok(Number(extraTotalGB) >= Number(extraGB), 'the size of the extra drive is told too');
   fs.rmSync(media, { recursive: true });
   freeGB = 500;
   const home = await add(3, 'tv');

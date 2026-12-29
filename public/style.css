@@ -462,6 +462,7 @@ html:not(.tv) .row-lazy { content-visibility: auto; contain-intrinsic-size: auto
 .lib-storage .dl-bar { height: 5px; margin-bottom: 8px; }
 .dl-bar-fill.low { background: var(--red); }
 .lib-storage-sub { font-size: 12px; color: var(--text-muted); }
+.lib-storage-drive { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--text-dim); margin-bottom: 4px; }
 
 .lib-controls { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
 .seg { display: inline-flex; background: var(--bg-card); border-radius: 6px; padding: 3px; }

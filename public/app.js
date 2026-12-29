@@ -1087,7 +1087,7 @@ createApp({
       tab.value = name;
       window.scrollTo(0, 0);
       if (name === 'downloads') loadTorrents();
-      if (name === 'library') { loadLibrary(); loadDisk(); loadImports(); }
+      if (name === 'library') { loadLibrary(); loadDisk(); loadComputers(); loadImports(); }
       if (name === 'mylist') loadMyList();
     }
 
@@ -1965,7 +1965,7 @@ createApp({
           if (res.ok) showToast('Asked Plex to look for new files…');
         } catch { /* the reload below still shows what Plex has */ }
       }
-      await Promise.all([loadLibrary({ fresh: true }), loadDisk()]);
+      await Promise.all([loadLibrary({ fresh: true }), loadDisk(), loadComputers()]);
       // Plex adds new files a second or two after a scan starts.
       setTimeout(() => { loadLibrary({ fresh: true }); loadOwned(); loadPlexHome(); }, 3000);
     }
@@ -2385,7 +2385,7 @@ createApp({
     // torrentsState: 'loading' until the first answer, then 'ok' or why it failed.
     const torrentsState = ref('loading');
     let torrentsInFlight = false;
-    const computerName = (id) => computers.value.find(c => c.id === id)?.name || 'the mini PC';
+    const computerName = (id, otherwise = 'the mini PC') => computers.value.find(c => c.id === id)?.name || otherwise;
     const chosenComputer = computed(() => computers.value.find(c => c.id === downloadTo.value));
     // A chosen computer that has gone off stays chosen: adding waits, and never moves to another one unasked.
     const canAdd = computed(() => !computers.value.length || !!chosenComputer.value?.online);
@@ -2405,6 +2405,18 @@ createApp({
         if (!known.has(downloadTo.value)) downloadTo.value = 'this';
       } catch { /* keep the last answer */ }
     }
+    /** Every drive that is connected now, added up for the Library. A computer that is off is named, not counted. */
+    const space = computed(() => {
+      const drives = [];
+      const own = { name: computerName('this', 'This computer'), online: true, ...disk.value };
+      for (const c of [own, ...computers.value.filter(x => x.id !== 'this')]) {
+        if (!c.online) drives.push({ name: c.name, off: true });
+        else if (c.totalGB) drives.push({ name: c.name, free: c.freeGB, total: c.totalGB }); // an older Jarvis does not say
+        if (c.online && c.extraTotalGB) drives.push({ name: `${c.name}, extra drive`, free: c.extraGB, total: c.extraTotalGB });
+      }
+      const sum = (key) => drives.reduce((n, d) => n + Number(d[key] || 0), 0).toFixed(1);
+      return { free: sum('free'), total: sum('total'), drives };
+    });
     let othersInFlight = false;
     async function loadOtherTorrents() {
       const others = takers.value.filter(c => c.id !== 'this');
@@ -2645,7 +2657,7 @@ createApp({
       toggleSearch, onSearch,
       openDetail, findSources, download, toggleSourceDetail,
       loadTorrents, refreshHotPicks, openBrowse, loadMoreBrowse,
-      owned, library, disk, libItem, openSeasons, del, pinInput,
+      owned, library, disk, space, libItem, openSeasons, del, pinInput,
       plexThumb, hideOwned, ownedLabel, detailOwned, airedSeasons, detailSeasons, detailMissing, getMissing, findSeason, catchUp, openMissingFor,
       visibleSources, bestSource, hiddenSources, hiddenSingles, seasonResults, episodeChosen, toggleEpisode, partialPack, audioUnstated, checkAudio, shownSizeGB, showBundle, hasComplete, allSeasonsWanted, catchUpState, qualityNotice, setSeeding,
       sortedLibrary, libraryTotals, canFree, showCanFree, STALE_DAYS, formatRes, formatDate,

@@ -461,10 +461,11 @@
 
       <div class="lib-storage" v-if="disk">
         <div class="lib-storage-line">
-          <strong>{{ disk.freeGB }} GB free</strong>
-          <span>of {{ disk.totalGB }} GB</span>
+          <strong>{{ space.free }} GB free</strong>
+          <span>of {{ space.total }} GB</span>
         </div>
-        <div class="dl-bar"><div class="dl-bar-fill" :class="{ low: disk.freeGB < 10 }" :style="{ width: disk.percentUsed + '%' }"></div></div>
+        <div class="dl-bar"><div class="dl-bar-fill" :class="{ low: disk.freeGB < 10 }" :style="{ width: 100 - space.free / space.total * 100 + '%' }"></div></div>
+        <div class="lib-storage-drive" v-for="d in space.drives.length > 1 ? space.drives : []" :key="d.name"><span>{{ d.name }}</span><span>{{ d.off ? 'off' : `${d.free} of ${d.total} GB free` }}</span></div>
         <div class="lib-storage-sub" v-if="library.loaded">
           Movies {{ formatBytes(libraryTotals.movies) }} · TV {{ formatBytes(libraryTotals.shows) }}
         </div>

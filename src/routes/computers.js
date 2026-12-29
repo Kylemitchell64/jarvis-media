@@ -22,7 +22,7 @@ function hashOf(body) {
  * @param {ReturnType<typeof import('../computers').createComputers>} deps.computers
  * @param {ReturnType<typeof import('../share').createShare>} deps.share
  * @param {import('../logger').Logger} [deps.logger]
- * @param {() => Promise<{ freeGB: string, low: boolean, downloads?: boolean, extraGB?: string }>} deps.diskUsage
+ * @param {() => Promise<{ freeGB: string, totalGB: string, low: boolean, downloads?: boolean, extraGB?: string, extraTotalGB?: string }>} deps.diskUsage
  */
 function computerRoutes({ computers, share, diskUsage, logger }) {
   const router = express.Router();
@@ -30,7 +30,7 @@ function computerRoutes({ computers, share, diskUsage, logger }) {
   router.get('/computers', route(async (_req, res) => {
     if (!computers.enabled) return res.json({ computers: [] });
     const [disk, others] = await Promise.all([diskUsage().catch(() => null), computers.list()]);
-    res.json({ computers: [{ id: THIS, name: computers.name, online: true, freeGB: disk ? disk.freeGB : null, low: Boolean(disk?.low), downloads: disk?.downloads !== false, ...(disk?.extraGB ? { extraGB: disk.extraGB } : {}) }, ...others] });
+    res.json({ computers: [{ id: THIS, name: computers.name, online: true, freeGB: disk ? disk.freeGB : null, low: Boolean(disk?.low), downloads: disk?.downloads !== false, ...(disk ? { totalGB: disk.totalGB } : {}), ...(disk?.extraGB ? { extraGB: disk.extraGB, extraTotalGB: disk.extraTotalGB } : {}) }, ...others] });
   }));
 
   router.get('/computers/:id/torrents', route(async (req, res) => {

@@ -31,7 +31,7 @@ const TV_VERSION_FILE = 'jarvis-tv.version';
  * @param {ReturnType<typeof import('../watchlist').createWatchlists>} deps.watchlists
  * @param {import('../pinGuard').PinGuard} deps.pinGuard
  * @param {() => Promise<string>} deps.getMachineId
- * @param {() => Promise<{ free: number } | null>} [deps.extraSpace] room on the extra drive
+ * @param {() => Promise<{ free: number, total: number } | null | undefined>} [deps.extraSpace] room on the extra drive
  * @param {() => boolean} [deps.driveFailing] whether a drive in this computer may fail soon
  * @param {() => boolean} [deps.getSeeding] the current stopSeedingWhenDone choice
  * @param {() => boolean} [deps.plexEvents] whether Plex's event stream is connected
@@ -91,7 +91,7 @@ function systemRoutes({ config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier
       totalGB: (total / BYTES_PER_GB).toFixed(1),
       percentUsed: total > 0 ? ((used / total) * 100).toFixed(0) : '0',
       low: free / BYTES_PER_GB < lowDiskGB(),
-      ...(extra ? { extraGB: (extra.free / BYTES_PER_GB).toFixed(1) } : {}),
+      ...(extra ? { extraGB: (extra.free / BYTES_PER_GB).toFixed(1), extraTotalGB: (extra.total / BYTES_PER_GB).toFixed(1) } : {}),
       // Read by the other computers: this one can be sent titles to keep (incoming.js).
       receives: true,
       // Read by the other computers, which then warn before backing up to this one.
