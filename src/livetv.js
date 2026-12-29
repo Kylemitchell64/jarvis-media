@@ -3,150 +3,59 @@
 const crypto = require('node:crypto');
 const os = require('node:os');
 const { AppError, UpstreamError } = require('./errors');
+const { createTvSchedule, momentOf } = require('./tvSchedule');
 
 /**
- * Live TV: the library's episodes as one channel that is always on.
+ * Live TV: the library as one channel that is always on. What it shows and when
+ * is in tvSchedule.js; this turns a moment of it into a stream every browser
+ * plays. The graphics chip converts when there is one (tvStream.js), Plex when
+ * not. The page only ever sees Jarvis addresses (routes/livetv.js).
  *
- * Nothing is stored. The order is a shuffle made from the episodes' own names,
- * and the clock says how far into it "now" is, so every screen that tunes in
- * lands on the same moment, on this computer and on any other with the same
- * episodes. Plex turns the episode into a stream every browser can play; the
- * page only ever sees Jarvis addresses (routes/livetv.js).
+ * A screen may ask for an earlier moment, to go back or to go on after a pause.
  *
- * When there are ads (ads.js), every episode gets the same time for them. They
- * play where the show once cut to commercials, when a scan has found those
- * points (adbreaks.js), and after the episode when not. The time does not
- * depend on the scan, so a finished scan never shifts the channel.
+ * Ads (ads.js) play where the show once cut to commercials (adbreaks.js). The
+ * search for those places runs only while somebody watches, for the next few
+ * shows, slowly, and stops with the last screen.
  */
 
-const EPISODES_MS = 10 * 60 * 1000;
-const MIN_EPISODE_MS = 60 * 1000;
+const LIBRARY_MS = 10 * 60 * 1000;
+const MIN_LENGTH_MS = 60 * 1000;
 const NEXT_SHOWN = 5;
 /** Each screen can cost a conversion, and the PC has other work. */
 const MAX_SCREENS = 3;
-/** A player asks for the next piece every few seconds, or up to a minute apart when it has saved ahead. */
+/** A player asks for the next piece every few seconds, or says once a minute that it is paused. */
 const IDLE_MS = 3 * 60 * 1000;
 /** Too close to the end to be worth starting. */
 const SKIP_ENDING_MS = 5 * 1000;
+/** How far after "now" a screen may ask for: its episode ended a moment early. */
+const EARLY_MS = 60 * 1000;
 const PIECE_TIMEOUT_MS = 30 * 1000;
-/** A small processor cannot convert full HD as fast as it plays. */
+/** A small processor cannot convert full HD as fast as it plays, and 4K not at all. */
 const SMALL_PC_CORES = 4;
-/** Ads for each episode, shared out over its breaks in steps. */
-const AD_SECONDS = 90;
-const AD_STEP_SECONDS = 15;
-/** How many of the coming episodes are scanned for breaks, and how often that is looked at. */
-const SCAN_AHEAD = 6;
-const SCAN_CHECK_MS = 10 * 60 * 1000;
+/** The search for breaks waits until the picture has a good start. */
+const SEARCH_AFTER_MS = 45 * 1000;
+const SEARCH_AHEAD = 2;
 const TRANSCODER = '/video/:/transcode/universal';
 
-/** @typedef {{ id: string, key: string, show: string, season: number, episode: number, title: string, thumb: string, ms: number, file: string }} Episode */
-/** @typedef {Episode & { start: number, end: number }} Slot */
-/** @typedef {{ at: number, seconds: number, ads: import('./ads').Ad[] }} Pod  ads shown at a point in the episode */
+/** @typedef {import('./tvSchedule').Program} Program */
+/** @typedef {import('./tvSchedule').Slot} Slot */
 
-/** @param {string} text */
-const hash = (text) => crypto.createHash('sha1').update(text).digest('hex');
-
-/**
- * One round of the channel: every episode once. No show follows itself while
- * another one is left.
- * @param {Episode[]} episodes @param {number} round
- * @returns {Episode[]}
- */
-function shuffle(episodes, round) {
-  const left = episodes.map((e) => ({ e, h: hash(`${round}|${e.id}`) })).sort((a, b) => (a.h < b.h ? -1 : 1)).map((x) => x.e);
-  /** @type {Episode[]} */
-  const out = [];
-  while (left.length) {
-    const last = out[out.length - 1]?.show;
-    const i = left.findIndex((e) => e.show !== last);
-    out.push(...left.splice(Math.max(i, 0), 1));
-  }
-  return out;
-}
-
-/**
- * What is on at a moment, and after it.
- * @param {Episode[]} episodes @param {number} at @param {number} count
- * @param {number} [extra] ms after each episode's own length, for ads
- * @returns {Slot[]}
- */
-function lineup(episodes, at, count, extra = 0) {
-  const total = episodes.reduce((sum, e) => sum + e.ms + extra, 0);
-  if (!total) return [];
-  /** @type {Slot[]} */
-  const slots = [];
-  let round = Math.floor(at / total);
-  let start = round * total;
-  while (slots.length < count) {
-    for (const e of shuffle(episodes, round)) {
-      const end = start + e.ms + extra;
-      if (end > at && slots.length < count) slots.push({ ...e, start, end });
-      start = end;
-    }
-    round += 1;
-  }
-  return slots;
-}
-
-/**
- * Where the ads of one showing go, and which ones. An episode with one known
- * break or none has the rest after it ends. An ad comes back only when all
- * others that fit were used.
- * @param {Slot} slot @param {number[]} breaks seconds @param {import('./ads').Ad[]} ads
- * @returns {Pod[]}
- */
-function planAds(slot, breaks, ads) {
-  if (!ads.length) return [];
-  const length = slot.ms / 1000;
-  const places = breaks.filter((b) => b > 0 && b < length);
-  if (places.length < 2) places.push(length);
-  const steps = AD_SECONDS / AD_STEP_SECONDS;
-  const queue = ads.map((ad) => ({ ad, h: hash(`${slot.start}|${ad.id}`) })).sort((a, b) => (a.h < b.h ? -1 : 1)).map((x) => x.ad);
-  return places.slice(0, steps).map((at, i, all) => {
-    const seconds = (Math.floor(steps / all.length) + (i < steps % all.length ? 1 : 0)) * AD_STEP_SECONDS;
-    /** @type {import('./ads').Ad[]} */
-    const chosen = [];
-    let left = seconds;
-    for (;;) {
-      const next = queue.findIndex((ad) => ad.seconds <= left + 0.1 && !chosen.includes(ad));
-      if (next < 0) break;
-      const [ad] = queue.splice(next, 1);
-      queue.push(ad);
-      chosen.push(ad);
-      left -= ad.seconds;
-    }
-    return { at, seconds, ads: chosen };
-  });
-}
-
-/**
- * Where in the episode, or in which ads, a moment falls.
- * @param {Slot} slot @param {Pod[]} pods @param {number} time
- * @returns {{ at: number, pod: number, into: number }} at: seconds into the episode; pod: -1 outside ads; into: seconds into the ads
- */
-function momentOf(slot, pods, time) {
-  let at = (time - slot.start) / 1000;
-  for (let i = 0; i < pods.length; i++) {
-    if (at < pods[i].at) break;
-    if (at < pods[i].at + pods[i].seconds) return { at: pods[i].at, pod: i, into: at - pods[i].at };
-    at -= pods[i].seconds;
-  }
-  return { at, pod: -1, into: 0 };
-}
-
-/** @param {any} item @param {string} file @returns {Episode | null} */
-function episodeOf(item, file) {
-  const season = Number(item.parentIndex);
-  const episode = Number(item.index);
+/** @param {any} item @returns {Program | null} */
+function programOf(item) {
+  const movie = item.type === 'movie';
+  const season = Number(item.parentIndex) || 0;
+  const episode = Number(item.index) || 0;
   const ms = Math.round((Number(item.duration) || 0) / 1000) * 1000;
+  if (ms < MIN_LENGTH_MS || !/^\d+$/.test(String(item.ratingKey))) return null;
+  const common = { key: String(item.ratingKey), title: String(item.title || ''), about: String(item.summary || '').slice(0, 400), ms, file: '', movie };
+  if (movie) {
+    const id = `movie|${common.title.toLowerCase()}|${item.year || ''}`;
+    return { ...common, id, group: id, show: common.title, title: item.year ? String(item.year) : '', season: 0, episode: 0, thumb: String(item.thumb || '') };
+  }
   // Season 0 is extras: trailers, interviews, bloopers.
-  if (!(season > 0) || !(episode > 0) || ms < MIN_EPISODE_MS || !/^\d+$/.test(String(item.ratingKey))) return null;
+  if (!(season > 0) || !(episode > 0)) return null;
   const show = String(item.grandparentTitle || 'Untitled');
-  return {
-    id: `${show.toLowerCase()}|${season}|${episode}`,
-    key: String(item.ratingKey), show, season, episode, title: String(item.title || ''),
-    thumb: String(item.grandparentThumb || item.thumb || ''), ms, file,
-  };
+  return { ...common, id: `${show.toLowerCase()}|${season}|${episode}`, group: show.toLowerCase(), show, season, episode, thumb: String(item.grandparentThumb || item.thumb || '') };
 }
 
 /**
@@ -178,66 +87,82 @@ function trimList(list, offset) {
 /**
  * @param {object} deps
  * @param {ReturnType<typeof import('./plex').createPlex>} deps.plex
+ * @param {ReturnType<typeof createTvSchedule>} [deps.schedule]
  * @param {(files: string[]) => boolean} [deps.isHidden] files on a computer that is off
  * @param {Pick<ReturnType<typeof import('./ads').createAds>, 'list'>} [deps.ads]
  * @param {Pick<ReturnType<typeof import('./adbreaks').createAdBreakScanner>, 'saved' | 'scanEpisode'>} [deps.breaks]
+ * @param {Pick<ReturnType<typeof import('./tvStream').createTvStream>, 'open' | 'clean' | 'device'>} [deps.converter]
  * @param {() => number} [deps.now]
  * @param {number} [deps.cores]
+ * @param {number} [deps.searchAfterMs]
  */
-function createLiveTv({ plex, isHidden = () => false, ads, breaks, now = Date.now, cores = os.cpus().length }) {
+function createLiveTv({ plex, isHidden = () => false, ads, breaks, converter, now = Date.now, schedule = createTvSchedule({ now }), cores = os.cpus().length, searchAfterMs = SEARCH_AFTER_MS }) {
+  const small = cores <= SMALL_PC_CORES;
   /** @type {{ at: number, items: any[] } | null} */
   let cache = null;
-  /** @type {Map<string, { user: string, usedAt: number, list: string }>} */
+  /** @type {Map<string, { user: string, usedAt: number, list: string, own: import('./tvStream').Stream | null }>} */
   const screens = new Map();
-  /** Screens still choosing their episode: they count for the limit too. */
+  /** Screens still choosing what to show: they count for the limit too. */
   let tuning = 0;
-  let scanCheckedAt = -Infinity;
-  let scanning = false;
+  /** @type {AbortController | null} */
+  let search = null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let searchTimer;
 
-  /** @returns {Promise<Episode[]>} */
-  async function episodes() {
-    if (!cache || now() - cache.at > EPISODES_MS) {
+  /** Everything Plex has that this computer can show. @returns {Promise<Program[]>} */
+  async function library() {
+    if (!cache || now() - cache.at > LIBRARY_MS) {
       const sections = (await plex.json('/library/sections')).Directory || [];
       const lists = await Promise.all(sections
-        .filter((/** @type {any} */ s) => s.type === 'show' && /^\d+$/.test(String(s.key)))
-        .map(async (/** @type {any} */ s) => (await plex.json(`/library/sections/${s.key}/all?type=4`)).Metadata || []));
+        .filter((/** @type {any} */ s) => (s.type === 'show' || s.type === 'movie') && /^\d+$/.test(String(s.key)))
+        .map(async (/** @type {any} */ s) => ((await plex.json(`/library/sections/${s.key}/all?type=${s.type === 'show' ? 4 : 1}`)).Metadata || [])
+          .map((/** @type {any} */ item) => ({ ...item, type: s.type === 'show' ? 'episode' : 'movie' }))));
       cache = { at: now(), items: lists.flat() };
     }
-    /** @type {Map<string, Episode>} */
+    /** @type {Map<string, Program>} */
     const found = new Map();
     for (const item of cache.items) {
-      const files = (item.Media || []).flatMap((/** @type {any} */ m) => m.Part || []).map((/** @type {any} */ p) => String(p.file || '')).filter(Boolean);
-      const e = isHidden(files) ? null : episodeOf(item, files[0] || '');
-      if (e && !found.has(e.id)) found.set(e.id, e); // a second copy is not shown twice
+      const media = (item.Media || []).filter((/** @type {any} */ m) => !small || m.videoResolution !== '4k');
+      if (item.Media?.length && !media.length) continue;
+      const files = media.flatMap((/** @type {any} */ m) => m.Part || []).map((/** @type {any} */ p) => String(p.file || '')).filter(Boolean);
+      const p = isHidden(files) ? null : programOf(item);
+      if (p && !found.has(p.id)) found.set(p.id, { ...p, file: files[0] || '' }); // a second copy is not shown twice
     }
     return [...found.values()];
   }
 
-  /** @param {number} count */
-  async function schedule(count) {
-    const [list, spots] = await Promise.all([episodes(), ads ? ads.list() : []]);
-    return { slots: lineup(list, now(), count, spots.length ? AD_SECONDS * 1000 : 0), spots };
+  async function lineup() {
+    const [programs, spots] = await Promise.all([library(), ads ? ads.list() : []]);
+    return { slots: schedule.line(programs, spots), spots };
   }
 
-  /**
-   * Look for breaks in the coming episodes. Called when someone opens Live TV,
-   * so nothing is read from the drive while nobody uses it.
-   */
-  async function scanAhead() {
-    if (!breaks || scanning || now() - scanCheckedAt < SCAN_CHECK_MS) return;
-    scanning = true;
-    scanCheckedAt = now();
+  /** Look for breaks in what comes next, while somebody watches. */
+  async function searchAhead() {
+    if (!breaks || search || !screens.size || !schedule.settings().ads) return;
+    // Plex converts on the processor, and a small one has nothing to spare then.
+    if (small && [...screens.values()].some((s) => !s.own)) return;
+    const mine = new AbortController();
+    search = mine;
     try {
-      const { slots, spots } = await schedule(SCAN_AHEAD);
+      const { slots, spots } = await lineup();
       if (!spots.length) return;
-      for (const { file } of slots) {
-        if (screens.size > 1) return; // conversions need the processor more
-        // A file that cannot be scanned has its ads at the end.
-        if (file) await breaks.scanEpisode(file).catch(() => undefined);
+      // What is on first: its ads can still move from the end to its breaks.
+      for (const { id, file, movie } of slots.slice(0, SEARCH_AHEAD + 1)) {
+        if (mine.signal.aborted) return;
+        if (!file) continue;
+        // One that cannot be read has its ads at the end.
+        await breaks.scanEpisode(file, { signal: mine.signal }).catch(() => undefined);
+        const found = await breaks.saved(file, movie);
+        if (found) schedule.found(id, found);
       }
     } finally {
-      scanning = false;
+      if (search === mine) search = null;
     }
+  }
+  function searchSoon() {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { searchAhead().catch(() => undefined); }, searchAfterMs);
+    searchTimer.unref();
   }
 
   /** Plex keeps one conversion per client name, so each screen is its own client. @param {string} id */
@@ -252,8 +177,15 @@ function createLiveTv({ plex, isHidden = () => false, ads, breaks, now = Date.no
 
   /** @param {string} id */
   async function end(id) {
+    const s = screens.get(id);
     if (!screens.delete(id)) return;
-    await plex.raw(`${TRANSCODER}/stop?session=${id}`, { headers: headers(id), retries: 0 }).then((res) => res.arrayBuffer()).catch(() => undefined);
+    if (!screens.size && !tuning) {
+      clearTimeout(searchTimer);
+      search?.abort();
+      search = null;
+    }
+    if (s?.own) await s.own.close();
+    else await plex.raw(`${TRANSCODER}/stop?session=${id}`, { headers: headers(id), retries: 0 }).then((res) => res.arrayBuffer()).catch(() => undefined);
   }
 
   /** Stop converting for screens that went away without saying so. */
@@ -269,64 +201,78 @@ function createLiveTv({ plex, isHidden = () => false, ads, breaks, now = Date.no
     return s;
   }
 
+  /** What was on at a moment, with its ads fixed. @param {number | undefined} asked */
+  async function find(asked) {
+    const { slots, spots } = await lineup();
+    if (!slots.length) throw new AppError(404, 'There is nothing to show yet. Live TV plays the shows in your library; the owner chooses which in Settings.');
+    let time = Math.min(Number.isFinite(asked) ? Number(asked) : now(), now() + EARLY_MS);
+    // Twice: the first one may be about to end.
+    for (let tries = 0; ; tries++) {
+      const on = schedule.at(time) || slots[0];
+      time = Math.max(time, on.start);
+      const slot = on.pods ? on : schedule.pin(on, on.file && breaks ? await breaks.saved(on.file, on.movie) : [], spots);
+      if (slot.end - time > SKIP_ENDING_MS || tries) return { slot, pods: slot.pods || [], time };
+      time = slot.end;
+    }
+  }
+
   return {
     async guide() {
-      const { slots } = await schedule(NEXT_SHOWN + 1);
-      scanAhead().catch(() => undefined);
-      return { time: now(), now: slots[0] || null, next: slots.slice(1) };
+      converter?.device().catch(() => undefined); // tried once, so Watch does not have to wait for it
+      const { slots } = await lineup();
+      return { time: now(), now: slots[0] || null, next: slots.slice(1, NEXT_SHOWN + 1) };
     },
 
-    /** Start a stream at the channel's current moment. @param {string} user */
-    async tune(user) {
+    /** Start a stream at the channel's current moment, or at an earlier one. @param {string} user @param {number} [asked] */
+    async tune(user, asked) {
       await sweep();
       if (screens.size + tuning >= MAX_SCREENS) throw new AppError(503, `Live TV is already playing on ${MAX_SCREENS} screens. Close one first.`);
       const id = `jarvis-tv-${crypto.randomBytes(12).toString('hex')}`;
-      const mine = { user, usedAt: now(), list: '' };
-      let slot, pods, moment;
+      const mine = { user, usedAt: now(), list: '', own: /** @type {import('./tvStream').Stream | null} */ (null) };
       tuning += 1;
       try {
-        const { slots, spots } = await schedule(2);
-        if (!slots.length) throw new AppError(404, 'There are no episodes to show yet. Live TV plays the shows in your library.');
-        slot = slots[0].end - now() > SKIP_ENDING_MS ? slots[0] : slots[1];
-        pods = planAds(slot, (slot.file && await breaks?.saved(slot.file)) || [], spots);
-        moment = momentOf(slot, pods, now());
+        const { slot, pods, time } = await find(asked);
+        const moment = momentOf(slot, pods, time);
+        const next = (await lineup()).slots.filter((s) => s.start >= slot.end).slice(0, NEXT_SHOWN);
+        const answer = { id: '', start: 0, slot, pods, moment, next, time: now() };
         // During the ads after an episode there is nothing left of it to convert.
-        if (moment.pod >= 0 && moment.at >= slot.ms / 1000) return { id: '', start: 0, slot, pods, moment, time: now() };
+        if (moment.pod >= 0 && moment.at >= slot.ms / 1000) return answer;
+        const offset = Math.max(0, Math.floor(moment.at));
+        const own = slot.file && converter ? await converter.open({ id, file: slot.file, offset, height: small ? 720 : 1080, kbits: small ? 4000 : 8000 }) : null;
         mine.usedAt = now();
+        mine.own = own;
         screens.set(id, mine);
+        if (own) mine.list = own.list;
+        const start = own ? offset : await startPlex(id, mine, slot, offset);
+        searchSoon();
+        return { ...answer, id, start, time: now() };
       } finally {
         tuning -= 1;
       }
-      const offset = Math.max(0, Math.floor(moment.at));
-      const small = cores <= SMALL_PC_CORES;
-      const query = new URLSearchParams({
-        path: `/library/metadata/${slot.key}`, mediaIndex: '0', partIndex: '0', protocol: 'hls', offset: String(offset), fastSeek: '1',
-        directPlay: '0', directStream: '1', directStreamAudio: '1', subtitles: 'none', location: 'lan', videoQuality: '100',
-        videoResolution: small ? '1280x720' : '1920x1080', maxVideoBitrate: small ? '4000' : '8000', session: id,
-      });
-      /** @type {number} */
-      let start;
-      try {
-        for (const step of [`decision?${query}`, `start.m3u8?${query}`, `session/${id}/base/index.m3u8`]) {
-          const res = await plex.raw(`${TRANSCODER}/${step}`, { headers: headers(id), retries: 0, timeoutMs: PIECE_TIMEOUT_MS });
-          mine.list = await res.text();
-          if (!res.ok) throw new UpstreamError('Plex', 'Plex could not start that episode');
-        }
-        ({ list: mine.list, start } = trimList(mine.list, offset));
-      } catch (err) {
-        await end(id);
-        throw err;
-      }
-      return { id, start, slot, pods, moment, time: now() };
     },
 
     /** @param {string} id @param {string} user */
     list: (id, user) => screen(id, user).list,
 
-    /** @param {string} id @param {string} user @param {string} file checked by the route */
+    /**
+     * A piece of the stream: the path of a file, or Plex's answer.
+     * @param {string} id @param {string} user @param {string} file checked by the route
+     * @returns {Promise<string | Response>}
+     */
     async piece(id, user, file) {
-      screen(id, user);
+      const s = screen(id, user);
+      if (s.own) return s.own.piece(file);
       return plex.raw(`${TRANSCODER}/session/${id}/base/${file}`, { headers: headers(id), stream: true, timeoutMs: PIECE_TIMEOUT_MS });
+    },
+
+    /**
+     * A screen that is still there, paused or not. Answers with the ads of what it shows, which may have moved.
+     * @param {string} id @param {string} user @param {number} [asked]
+     */
+    alive(id, user, asked) {
+      screen(id, user);
+      const slot = schedule.at(Number.isFinite(asked) ? Number(asked) : now());
+      return { slot, pods: slot?.pods || [] };
     },
 
     /** @param {string} id @param {string} user */
@@ -334,11 +280,67 @@ function createLiveTv({ plex, isHidden = () => false, ads, breaks, now = Date.no
       if (screens.get(id)?.user === user) await end(id);
     },
 
+    /**
+     * On to what comes next. A screen that is behind goes to what was shown next; for one
+     * that is live, the channel itself moves on.
+     * @param {number} [asked] @returns {Promise<number>} the moment to tune in to
+     */
+    async skip(asked) {
+      await lineup();
+      const slot = schedule.at(Math.min(Number.isFinite(asked) ? Number(asked) : now(), now()));
+      if (slot && slot.end <= now()) return slot.end;
+      schedule.skip();
+      return now();
+    },
+
+    /** The settings, and what there is to choose from. */
+    async options() {
+      const [programs, spots] = await Promise.all([library(), ads ? ads.list() : []]);
+      /** @type {Map<string, { id: string, name: string, movie: boolean, count: number }>} */
+      const groups = new Map();
+      for (const p of programs) {
+        const g = groups.get(p.group) || { id: p.group, name: p.movie && p.title ? `${p.show} (${p.title})` : p.show, movie: p.movie, count: 0 };
+        g.count += 1;
+        groups.set(p.group, g);
+      }
+      /** @type {Map<string, number>} */
+      const kinds = new Map();
+      for (const ad of spots) kinds.set(ad.kind, (kinds.get(ad.kind) || 0) + 1);
+      const byName = (/** @type {{ name: string }} */ a, /** @type {{ name: string }} */ b) => a.name.localeCompare(b.name);
+      return { settings: schedule.settings(), kinds: [...kinds].map(([name, count]) => ({ name, count })).sort(byName), titles: [...groups.values()].sort(byName) };
+    },
+
+    /** @param {unknown} changes */
+    change: (changes) => schedule.change(changes),
+
     sweep,
     start() {
+      converter?.clean().catch(() => undefined);
       setInterval(sweep, IDLE_MS / 3).unref();
     },
   };
+
+  /** @param {string} id @param {{ list: string }} mine @param {Slot} slot @param {number} offset @returns {Promise<number>} where the list begins */
+  async function startPlex(id, mine, slot, offset) {
+    const query = new URLSearchParams({
+      path: `/library/metadata/${slot.key}`, mediaIndex: '0', partIndex: '0', protocol: 'hls', offset: String(offset), fastSeek: '1',
+      directPlay: '0', directStream: '1', directStreamAudio: '1', subtitles: 'none', location: 'lan', videoQuality: '100',
+      videoResolution: small ? '1280x720' : '1920x1080', maxVideoBitrate: small ? '4000' : '8000', session: id,
+    });
+    try {
+      for (const step of [`decision?${query}`, `start.m3u8?${query}`, `session/${id}/base/index.m3u8`]) {
+        const res = await plex.raw(`${TRANSCODER}/${step}`, { headers: headers(id), retries: 0, timeoutMs: PIECE_TIMEOUT_MS });
+        mine.list = await res.text();
+        if (!res.ok) throw new UpstreamError('Plex', 'Plex could not start that episode');
+      }
+      const trimmed = trimList(mine.list, offset);
+      mine.list = trimmed.list;
+      return trimmed.start;
+    } catch (err) {
+      await end(id);
+      throw err;
+    }
+  }
 }
 
-module.exports = { createLiveTv, lineup, momentOf, planAds, shuffle, trimList };
+module.exports = { createLiveTv, programOf, trimList };

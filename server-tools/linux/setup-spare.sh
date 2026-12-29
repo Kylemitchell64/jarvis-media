@@ -125,6 +125,8 @@ for u in jarvis $([ "$STORAGE" = yes ] || echo qbittorrent jarvis-warp); do
   install -d -m 750 -o "$u" -g "$u" "/var/lib/$u"
 done
 usermod -aG media jarvis
+# The graphics chip: Live TV converts on it (src/tvStream.js).
+if getent group render >/dev/null; then usermod -aG render jarvis; fi
 [ "$STORAGE" = yes ] || { chmod 700 "$WARP"; usermod -aG media qbittorrent; }
 install -d -m 755 /srv/media
 for d in Movies 'TV Shows' incomplete incomplete/audio-check; do install -d -m 2775 -o root -g media "/srv/media/$d"; done

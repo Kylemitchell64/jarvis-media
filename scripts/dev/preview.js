@@ -109,7 +109,7 @@ function tmdb(pathname, query) {
 const GB = 1024 ** 3;
 const plexMovies = Array.from({ length: 30 }, (_, n) => ({
   ratingKey: String(100 + n), title: TITLES[n % TITLES.length] + (n >= TITLES.length ? ' II' : ''), year: 1990 + n, thumb: `/library/metadata/${100 + n}/thumb/1`,
-  addedAt: 1700000000 + n * 1000, viewCount: n % 3 ? 0 : 1, lastViewedAt: n % 3 ? undefined : 1700000000,
+  duration: 6000000, addedAt: 1700000000 + n * 1000, viewCount: n % 3 ? 0 : 1, lastViewedAt: n % 3 ? undefined : 1700000000,
   Guid: [{ id: `tmdb://${1000 + n}` }], Media: [{ videoResolution: '1080', Part: [{ file: `C:\\preview\\${n}.mkv`, size: (2 + n % 6) * GB }] }],
 }));
 

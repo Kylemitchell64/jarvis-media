@@ -93,6 +93,8 @@ const CONTENT_SECURITY_POLICY = [
   "font-src 'self'",
   // Posters come through Jarvis (/api/img), so images never load from elsewhere.
   "img-src 'self' data:",
+  // Live TV fetches its ads ahead of time and plays them from memory.
+  "media-src 'self' blob:",
   "connect-src 'self'",
   'frame-src https://www.youtube-nocookie.com',
   "frame-ancestors 'none'",

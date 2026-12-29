@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 const {
-  DEFAULT_RULES, createAdBreakScanner, fileId, findBreaks, findFfmpeg, parseReport, runFfmpeg,
+  DEFAULT_RULES, chapterBreaks, createAdBreakScanner, listenArgs, scanFile, fileId, findBreaks, findFfmpeg, parseReport, runFfmpeg,
 } = require('../src/adbreaks');
 const { AppError } = require('../src/errors');
 
@@ -237,6 +237,44 @@ test('cache: a corrupt store is set aside and the scans start again', async () =
   }
 });
 
+test('chapters: the breaks are where they start, without the cold open and the credits', () => {
+  assert.deepEqual(chapterBreaks([0, 272, 548, 958, 1239, 1277], 1277), [548, 958]);
+  assert.deepEqual(chapterBreaks([0, 105, 122, 398, 560, 1242], 1288), [560]);
+  assert.deepEqual(chapterBreaks([0], 1277), []);
+});
+
+test('chapters: a file that has them is not scanned, and they are kept', async () => {
+  const ws = workspace();
+  try {
+    let scans = 0;
+    let starts = [0, 548, 958];
+    const make = () => createAdBreakScanner({ ffmpeg: 'ffmpeg', storeFile: ws.store, scan: async () => { scans++; return reportText({ duration: 1277 }); }, chaptersOf: async () => ({ duration: 1277, starts }) });
+    assert.deepEqual(await make().saved(ws.episode), [548, 958], 'also without a scan');
+    starts = [];
+    assert.deepEqual((await make().scanEpisode(ws.episode)).record.breaks, [548, 958]);
+    assert.equal(scans, 0);
+    const other = path.join(ws.dir, 'Show - 02.mkv');
+    fs.writeFileSync(other, 'second');
+    assert.equal(await make().saved(other), null, 'nothing is known, and nothing is scanned');
+    assert.equal((await make().scanEpisode(other)).record.status, 'none found');
+    assert.equal(scans, 1);
+  } finally {
+    ws.cleanup();
+  }
+});
+
+test('scanning: the picture is only looked at around a silence', async () => {
+  const looks = [];
+  const ffmpeg = async (_exe, args) => {
+    if (args.includes('-vn')) return reportText({ duration: 1200, silence: [{ start: 2, end: 4 }, { start: 600, end: 602 }] });
+    looks.push([args[args.indexOf('-ss') + 1], args[args.indexOf('-t') + 1]]);
+    return reportText({ duration: 1200, black: [{ start: 600, end: 602 }] });
+  };
+  const report = parseReport(await scanFile('ffmpeg', '/show.mkv', { ffmpeg }));
+  assert.deepEqual(looks, [['599', '4']]);
+  assert.deepEqual(findBreaks(report.black, report.silence, report.duration), [601]);
+});
+
 test('scanning: one episode at a time, even when asked for several at once', async () => {
   const ws = workspace();
   try {
@@ -332,7 +370,7 @@ test('end to end: a synthetic clip gives the one cut, and a saved scan is not ru
     assert.equal(first.record.status, 'found');
     assert.equal(first.record.breaks.length, 1);
     assert.ok(Math.abs(first.record.breaks[0] - 16) < 0.3, `break near 16 s, got ${first.record.breaks[0]}`);
-    assert.equal(first.record.black.length, 2, 'black at 15-17 and 25-27');
+    assert.equal(first.record.black.length, 1, 'black at 15-17; at 25-27 there is sound, so nobody looks');
     assert.equal(first.record.silence.length, 2, 'silence at 15-17 and 35-37');
     assert.equal((await scanner.scanEpisode(clip)).cached, true);
   } finally {
@@ -345,7 +383,7 @@ test('end to end: a scan that runs past its time limit is stopped and reported a
   try {
     const clip = makeClip(ws.dir);
     // A limit this short always expires while ffmpeg is still starting.
-    await assert.rejects(runFfmpeg(FFMPEG, clip, { timeoutMs: 20 }), (e) => e instanceof AppError && e.status === 504);
+    await assert.rejects(runFfmpeg(FFMPEG, listenArgs(clip), { timeoutMs: 20 }), (e) => e instanceof AppError && e.status === 504);
   } finally {
     ws.cleanup();
   }
@@ -357,7 +395,7 @@ test('end to end: cancelling a scan stops ffmpeg and rejects with AbortError', {
     const clip = makeClip(ws.dir);
     const controller = new AbortController();
     setTimeout(() => controller.abort(), 20);
-    await assert.rejects(runFfmpeg(FFMPEG, clip, { signal: controller.signal }), { name: 'AbortError' });
+    await assert.rejects(runFfmpeg(FFMPEG, listenArgs(clip), { signal: controller.signal }), { name: 'AbortError' });
   } finally {
     ws.cleanup();
   }
