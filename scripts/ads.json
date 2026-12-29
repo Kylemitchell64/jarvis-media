@@ -1,5 +1,4 @@
 [
-<<<<<<< HEAD
   {"id": "snooze-xl", "kind": "Gadgets", "style": "tape", "voice": "am_puck", "colors": ["#5a189a", "#ff6d00"], "art": "⏰", "title": "SNOOZE XL", "line": "The alarm clock that gives up", "price": "ONLY $19.99!", "small": "Employment not included", "say": "Tired of waking up? Try Snooze X L! The only alarm clock that takes one look at you, and gives up. Snooze X L. You were going to be late anyway!"},
   {"id": "mega-crumbs", "kind": "Food and drink", "style": "cartoon", "voice": "af_jessica", "colors": ["#d00000", "#ffba08"], "art": "🍟", "title": "MEGA CRUMBS", "line": "All the crumbs. None of the chip.", "price": "NOW 40% DUSTIER!", "small": "Chip shown for size comparison only", "say": "Kids! Why eat the whole bag, just to reach the bottom? New Mega Crumbs are nothing but the bottom! Radical! Mega Crumbs. Tip your head back, and hope."},
   {"id": "beeper-beeper", "kind": "Gadgets", "style": "neon", "voice": "am_michael", "colors": ["#ff2ec4", "#7b2cbf"], "art": "📟", "title": "BEEPER BEEPER", "line": "It pages your pager", "price": "2 PAYMENTS OF $24.95", "small": "Beeper Beeper Beeper sold separately", "say": "Lost your beeper? Beep it! With the all new Beeper Beeper. Lost your Beeper Beeper? Ask about the Beeper Beeper Beeper. Call now. Or page us."},
@@ -47,36 +46,4 @@
   {"id": "piano-diet", "kind": "Health and beauty", "style": "call", "voice": "am_puck", "pace": 1.05, "colors": ["#22577a", "#57cc99"], "art": "🎹", "title": "THE PIANO DIET", "line": "Eat anything you like. Then carry a piano. Upstairs", "price": "ONE UPRIGHT $99", "small": "Piano must be returned upstairs", "say": "Hi, I am Rick, and I lost forty pounds, and one toe. The secret? It is a piano. Carry it up. Carry it down. Eat whatever you want. You will not want anything. Call now!"},
   {"id": "ghost-roommate", "kind": "Clubs and services", "style": "neon", "voice": "bm_george", "colors": ["#80ffdb", "#5390d9"], "art": "👻", "title": "GHOST ROOMMATE", "line": "Pays rent. Never uses the kitchen.", "price": "FIRST HAUNTING FREE", "small": "Doors will open. That is just Kevin.", "say": "Rent too high? Split it, with the dead! Our ghosts are quiet, and tidy, and only cold on one side. Ghost Roommate. Kevin has been in your flat since nineteen oh two. Say hi to Kevin."},
   {"id": "hold-music", "kind": "Movies and TV", "style": "tape", "voice": "af_kore", "colors": ["#2b2d42", "#ef233c"], "art": "🎶", "title": "HOLD MUSIC HITS", "line": "40 songs you waited to hear", "price": "2 CDs OR 1 LONG CALL", "small": "Track 7 is a voice saying sorry", "say": "You loved them on the phone. Now own them! Hold Music Hits! Featuring, Your Call Is Important. And, Still There. And the one that goes, doo doo doo. Order now. Please stay on the line."}
-=======
-  { "id": "snooze-xl", "kind": "Gadgets", "voice": 0, "colors": ["0x5a189a", "0xff6d00"], "title": "SNOOZE XL", "line": "The alarm clock that gives up", "price": "ONLY $19.99!",
-    "small": "Employment not included",
-    "say": "Tired of waking up? Try Snooze X L! The only alarm clock that takes one look at you, and gives up. Snooze X L. You were going to be late anyway!" },
-  { "id": "mega-crumbs", "kind": "Food and drink", "voice": 1, "colors": ["0xd00000", "0xffba08"], "title": "MEGA CRUMBS", "line": "All the crumbs. None of the chip.", "price": "NOW 40% DUSTIER!",
-    "small": "Chip shown for size comparison only",
-    "say": "Kids! Why eat the whole bag, just to reach the bottom? New Mega Crumbs are nothing but the bottom! Radical! Mega Crumbs. Tip your head back, and hope." },
-  { "id": "beeper-beeper", "kind": "Gadgets", "voice": 0, "colors": ["0x003049", "0x2ec4b6"], "title": "BEEPER BEEPER", "line": "It pages your pager", "price": "2 PAYMENTS OF $24.95",
-    "small": "Beeper Beeper Beeper sold separately",
-    "say": "Lost your beeper? Beep it! With the all new Beeper Beeper. Lost your Beeper Beeper? Ask about the Beeper Beeper Beeper. Call now. Or page us." },
-  { "id": "dehydrated-water", "kind": "Food and drink", "voice": 1, "colors": ["0x0077b6", "0x90e0ef"], "title": "AQUA-LESS", "line": "Dehydrated water", "price": "FITS IN ANY POCKET!",
-    "small": "Just add water",
-    "say": "Camping? Hiking? Water is so heavy. Introducing Aqua Less, the world's first dehydrated water. Simply open the packet, add water, and enjoy a refreshing glass of water." },
-  { "id": "rewind-buddy", "kind": "Gadgets", "voice": 0, "colors": ["0x240046", "0xf72585"], "title": "REWIND BUDDY", "line": "He rewinds so you don't have to", "price": "FREE TAPE WITH ORDER!",
-    "small": "Buddy cannot be paused",
-    "say": "Be kind. Buy Rewind! Rewind Buddy sits by your television and rewinds every tape you own. Even the ones you are watching. Thanks, Rewind Buddy! Buddy? Buddy, stop." },
-  { "id": "sock-club", "kind": "Clubs and services", "voice": 1, "colors": ["0x386641", "0xf2e8cf"], "title": "SINGLE SOCK CLUB", "line": "One sock. Every month.", "price": "12 SOCKS A YEAR!",
-    "small": "No two alike. We checked.",
-    "say": "Your dryer eats one sock a month. So we send you one sock a month! It will not match. It will never match. Single Sock Club. You are halfway there." },
-  { "id": "turbo-toast", "kind": "Around the house", "voice": 0, "colors": ["0x9d0208", "0xffd60a"], "title": "TURBO TOAST 3000", "line": "Toast in 0.4 seconds", "price": "$39.95 + EYEBROWS",
-    "small": "Stand back. Further.",
-    "say": "Breakfast is too slow! Get the Turbo Toast three thousand. Bread goes in. Toast comes out. Of the kitchen. Turbo Toast three thousand. Please wear the goggles." },
-  { "id": "dial-a-fact", "kind": "Clubs and services", "voice": 1, "colors": ["0x14213d", "0xfca311"], "title": "DIAL-A-FACT", "line": "One fact. One phone call.", "price": "$3.99 A MINUTE",
-    "small": "Facts may not be true. Kids, ask first.",
-    "say": "Need to know something? Call Dial A Fact! Our operators know nearly one thing each. Did you know, a goose is a bird? You do now. That will be eleven dollars." },
-  { "id": "invisible-umbrella", "kind": "Around the house", "voice": 0, "colors": ["0x3a0ca3", "0x4cc9f0"], "title": "CLEARBRELLA", "line": "The invisible umbrella", "price": "SEE IT TO BELIEVE IT!",
-    "small": "Sold as an empty box",
-    "say": "Umbrellas are ugly. Clearbrella is one hundred percent invisible, and weighs nothing at all. Getting wet? That is how you know it is working. Clearbrella. No refunds." },
-  { "id": "lawn-paint", "kind": "Around the house", "voice": 1, "colors": ["0x007200", "0xccff33"], "title": "GRASS-IN-A-CAN", "line": "Mow never", "price": "BUY 1, PAINT 1!",
-    "small": "Do not apply to dog. Again.",
-    "say": "Is your lawn brown? Dead? Mostly gravel? Spray on Grass In A Can! It is green, it is wet, and it is on your shoes. Grass In A Can. The neighbours will talk." }
->>>>>>> origin/main
 ]
