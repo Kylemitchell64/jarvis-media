@@ -80,7 +80,7 @@ test('computers: a download goes to the chosen computer only, and is managed the
 
   const list = (await laptop.api('/api/computers', { headers: OWNER })).data.computers;
   assert.deepEqual(list.map((/** @type {any} */ c) => [c.id, c.name, c.online]), [['this', 'Laptop', true], ['desktop', 'Desktop', true]]);
-  assert.match(list[1].freeGB, /^\d+\.\d$/);
+  for (const c of list) assert.ok(Number(c.totalGB) >= Number(c.freeGB) && Number(c.freeGB) > 0, `the Library adds up what ${c.name} says`);
 
   assert.equal((await post('/api/library/add', { url: MAGNET, title: 'Big Buck Bunny', computer: 'desktop' })).status, 403, 'only links from a search here');
   await laptop.api('/api/library/search/7/processed', { headers: OWNER });

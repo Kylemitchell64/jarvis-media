@@ -371,4 +371,29 @@ describe('late and missing answers', () => {
     assert.deepEqual(sent, [{ to: 'desk' }, { to: 'drive' }, { auto: true }, { id: 'drive' }]);
     if (process.env.STORAGE_SHOT) await page.screenshot({ path: `${process.env.STORAGE_SHOT}4.png` });
   }));
+
+  it('adds up every connected drive, and leaves out a computer that is off', () => onHome(async (page) => {
+    const den = { id: 'den', name: 'Den', online: true, freeGB: '400.0', totalGB: '500.0', low: false, downloads: true };
+    let computers = [{ id: 'this', name: 'Hall', online: true, freeGB: '40.0', totalGB: '100.0', extraGB: '60.0', extraTotalGB: '200.0', low: false, downloads: true }, den];
+    await play(page, '/api/disk', () => ({ freeGB: '40.0', usedGB: '60.0', totalGB: '100.0', percentUsed: '60', low: false, extraGB: '60.0', extraTotalGB: '200.0' }));
+    await play(page, '/api/computers', () => ({ computers }));
+    await play(page, '/api/computers/den/torrents', () => []);
+    await play(page, '/api/import', () => ({ folder: '', files: [] }));
+    await play(page, '/api/plex/scan', () => ({ success: true }));
+    await openHome(page, preview.url);
+    await openLibrary(page);
+    const card = page.locator('.lib-storage');
+    await card.getByText('500.0 GB free', { exact: true }).waitFor();
+    assert.match(await card.innerText(), /of 800\.0 GB\s+Hall\s+40\.0 of 100\.0 GB free\s+Hall, extra drive\s+60\.0 of 200\.0 GB free\s+Den\s+400\.0 of 500\.0 GB free/);
+    if (process.env.STORAGE_SHOT) { await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: `${process.env.STORAGE_SHOT}7.png` }); }
+    computers = [computers[0], { ...den, online: false }];
+    await page.click('button:has-text("Refresh")');
+    await card.getByText('100.0 GB free', { exact: true }).waitFor();
+    assert.match(await card.innerText(), /of 300\.0 GB[^]*Den\s+off/);
+    computers = [];
+    await play(page, '/api/disk', () => ({ freeGB: '40.0', usedGB: '60.0', totalGB: '100.0', percentUsed: '60', low: false }));
+    await page.click('button:has-text("Refresh")');
+    await card.getByText('of 100.0 GB', { exact: true }).waitFor();
+    assert.equal(await card.locator('.lib-storage-drive').count(), 0, 'one drive needs no list');
+  }));
 });
