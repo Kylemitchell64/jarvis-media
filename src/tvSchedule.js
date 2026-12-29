@@ -24,7 +24,8 @@ const AD_ROUND_SECONDS = 90;
 const MAX_MOVIES_A_DAY = 12;
 /** The share of the library that has to be shown before something comes back. */
 const REMEMBER = 0.6;
-const RECENT_ADS = 0.5;
+/** The share of the ads that has to run before one comes back. Not all, or they would keep the same order. */
+const RECENT_ADS = 0.85;
 /** Ads that are moved into a program that is on come at least this much later, in seconds. */
 const MOVE_AHEAD = 60;
 
@@ -50,8 +51,8 @@ function cleanSettings(given, base = DEFAULTS) {
 
 /**
  * The ads of one showing: at its breaks, or after it when fewer than two are
- * known. In one break no voice is heard twice, and an ad that ran lately only
- * comes back when nothing else is left.
+ * known. In one break no two ads are of the same kind, look alike or have the
+ * same voice, and one that ran lately only comes back when nothing else fits.
  * @param {Program} program @param {number[]} breaks seconds @param {Ad[]} ads @param {string[]} [recent] ids, oldest first @param {() => number} [random]
  * @returns {Pod[]}
  */
@@ -71,7 +72,7 @@ function planAds(program, breaks, ads, recent = [], random = Math.random) {
     let room = left / (places.length - i);
     for (let n = 0; n < queue.length;) {
       const ad = queue[n];
-      if (ad.seconds <= room + 0.5 && !chosen.includes(ad) && !chosen.some((c) => c.voice && c.voice === ad.voice)) {
+      if (ad.seconds <= room + 0.5 && !chosen.includes(ad) && !chosen.some((c) => (c.voice && c.voice === ad.voice) || (c.look && (c.look === ad.look || c.kind === ad.kind)))) {
         chosen.push(ad);
         room -= ad.seconds;
         queue.push(...queue.splice(n, 1));

@@ -282,7 +282,7 @@ test('a stream that does not start leaves nothing running', async () => {
 });
 
 /** @param {number} count @param {number} voices */
-const spots = (count, voices) => Array.from({ length: count }, (_, i) => ({ id: `ad${i}`, seconds: 15, kind: i % 2 ? 'Food' : 'Gadgets', voice: `v${i % voices}` }));
+const spots = (count, voices) => Array.from({ length: count }, (_, i) => ({ id: `ad${i}`, seconds: 15, kind: `k${i % voices}`, voice: `v${i % voices}`, look: `l${i % voices}` }));
 const ADS = spots(20, 10);
 const SLOT = { ...program('a', 1), start: 0, end: 20 * MIN + 90000 };
 
@@ -305,11 +305,32 @@ test('ads: never the same voice twice in one break, and what ran lately waits', 
   for (let seed = 1; seed < 40; seed++) {
     for (const pod of planAds(SLOT, [300, 700], spots(12, 4), [], dice(seed))) assert.equal(new Set(pod.ads.map((a) => a.voice)).size, pod.ads.length);
   }
+  const alike = spots(12, 12).map((a, i) => ({ ...a, look: i % 3 ? 'tape' : `l${i}` }));
+  for (let seed = 1; seed < 40; seed++) assert.ok(planAds(SLOT, [], alike, [], dice(seed))[0].ads.filter((a) => a.look === 'tape').length < 2, 'nor the same look');
   assert.equal(planAds(SLOT, [], spots(10, 2))[0].ads.length, 2, 'a shorter break, sooner than the same voice again');
   const recent = ADS.slice(0, 14).map((a) => a.id);
   assert.ok(planAds(SLOT, [300, 700], ADS, recent, dice()).flatMap((p) => p.ads).every((a) => !recent.includes(a.id)));
-  const own = Array.from({ length: 6 }, (_, i) => ({ id: `own${i}`, seconds: 15, kind: 'Your own', voice: '' }));
+  const own = Array.from({ length: 6 }, (_, i) => ({ id: `own${i}`, seconds: 15, kind: 'Your own', voice: '', look: '' }));
   assert.equal(planAds(SLOT, [], own)[0].ads.length, 6, 'nobody knows who speaks in the ads of the owner');
+});
+
+test('ads: with the real ones, a break has six different kinds, looks and voices, and nothing comes back soon', () => {
+  const real = require('../scripts/ads.json').map((/** @type {any} */ a, /** @type {number} */ i) => ({ id: a.id, seconds: i % 4 ? 15 : 20, kind: a.kind, voice: a.voice, look: a.style }));
+  let time = START;
+  const s = createTvSchedule({ now: () => time, random: dice(9) });
+  /** @type {string[]} */
+  const shown = [];
+  for (let i = 0; i < 300; i++) {
+    const slot = s.pin(s.line(EPISODES, real)[0], i % 3 ? [300, 700] : [], real);
+    for (const pod of slot.pods || []) {
+      for (const key of /** @type {const} */ (['kind', 'voice', 'look'])) assert.equal(new Set(pod.ads.map((a) => a[key])).size, pod.ads.length, key);
+      assert.ok(pod.seconds >= (i % 3 ? 30 : 75), `a break of ${pod.seconds} seconds`);
+      shown.push(...pod.ads.map((a) => a.id));
+    }
+    time = slot.end;
+  }
+  const gaps = shown.map((id, i) => i - shown.lastIndexOf(id, i - 1)).filter((gap, i) => i && shown.indexOf(shown[i]) !== i);
+  assert.ok(Math.min(...gaps) >= 25, `one came back after ${Math.min(...gaps)} others`);
 });
 
 test('the clock says whether the show or an ad is on', () => {
@@ -325,10 +346,10 @@ test('ads follow the settings, and stay as they are once a program has begun', a
   const breaks = { found: [200, 600], saved: async () => breaks.found, scanEpisode: async () => /** @type {any} */ ({}) };
   const live = channel(fakePlex([plexItem('Show', 1), plexItem('Other', 2)]), { ads: { list: async () => ADS }, breaks, converter: converter() });
   await live.begin();
-  live.change({ adsOff: ['Food'] });
+  live.change({ adsOff: ['k1', 'k3'] });
   const before = await live.tune('me');
   assert.deepEqual(before.pods.map((p) => p.at), [200, 600]);
-  assert.ok(before.pods.every((p) => p.ads.every((a) => a.kind === 'Gadgets')));
+  assert.ok(before.pods.every((p) => p.ads.every((a) => a.kind !== 'k1' && a.kind !== 'k3')));
   breaks.found = [100, 900];
   assert.deepEqual((await live.tune('me')).pods, before.pods);
   assert.equal(before.moment.at, 300 - before.pods[0].seconds);
@@ -396,7 +417,7 @@ test('ads: videos of a usable length, named after their file, and read again onl
     const lengthOf = async (/** @type {string} */ _exe, /** @type {string} */ file) => { reads += 1; return /One|Snooze/.test(file) ? 15 : file.includes('long') ? 600 : 0; };
     const ads = createAds({ dir, ffprobe: 'ffprobe', now: () => time, lengthOf });
     const [ad, made, ...rest] = await ads.list();
-    assert.deepEqual({ ...ad, id: '' }, { id: '', seconds: 15, kind: 'Your own', voice: '' });
+    assert.deepEqual({ ...ad, id: '' }, { id: '', seconds: 15, kind: 'Your own', voice: '', look: '' });
     assert.ok(made.kind !== 'Your own' && made.voice, 'the ads that come with Jarvis say what they are');
     assert.equal(rest.length, 0);
     assert.equal(await ads.file(ad.id), path.join(dir, 'One.mp4'));

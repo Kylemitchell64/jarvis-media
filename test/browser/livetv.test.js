@@ -81,12 +81,12 @@ it('fills an ad that does not play with a card, and goes on when its time is ove
   try {
     await markGuideSeen(context, preview.url);
     let tunes = 0;
-    // Two seconds before the end of the ads that follow an episode.
+    // Eight seconds before the end of the ads that follow an episode.
     await page.route('**/api/livetv/tune', async (route) => {
       tunes += 1;
       const answer = await (await route.fetch()).json();
       const pods = [{ at: 1300, seconds: 90, ads: [{ id: 'a'.repeat(12), seconds: 90 }] }];
-      await route.fulfill({ json: tunes > 1 ? answer : { ...answer, id: '', src: '', pods, moment: { at: 1300, pod: 0, into: 88 } } });
+      await route.fulfill({ json: tunes > 1 ? answer : { ...answer, id: '', src: '', pods, moment: { at: 1300, pod: 0, into: 82 } } });
     });
     await openHome(page, preview.url);
     await page.locator('.nav-links').getByRole('button', { name: 'Live TV' }).click();
