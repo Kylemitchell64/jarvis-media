@@ -79,6 +79,22 @@ test('drive health: a USB drive that does not tell its health is no problem, one
   assert.equal((await read()).ok, false);
 });
 
+test('drive health: tells a drive that is only worn from one that loses data', async (t) => {
+  const dir = tempDir(t);
+  const worn = { critical_warning: 4, percentage_used: 119, media_errors: 0, available_spare: 100 };
+  const read = async (/** @type {any} */ log, passed = false) => {
+    fs.writeFileSync(path.join(dir, 'nvme0n1.json'), JSON.stringify({ model_name: 'NVMe SSD', smart_status: { passed }, nvme_smart_health_information_log: log }));
+    return parseReport(await readSmartFiles(dir), 0);
+  };
+  const report = await read(worn);
+  assert.equal(report.disks[0].onlyWorn, true);
+  assert.equal(report.ok, false, 'it is still worth an alert');
+  for (const change of [{ media_errors: 1 }, { available_spare: 99 }, { critical_warning: 5 }, { critical_warning: 12 }, { percentage_used: 80 }, { media_errors: undefined }]) {
+    assert.equal((await read({ ...worn, ...change })).disks[0].onlyWorn, undefined, JSON.stringify(change));
+  }
+  assert.equal((await read({ ...worn, critical_warning: 0 }, true)).disks[0].onlyWorn, undefined);
+});
+
 test('save-smart.sh: reads internal and USB disks, and forgets a USB disk that was pulled out', { skip: process.platform === 'win32' && 'needs a Linux shell' }, (t) => {
   const dir = tempDir(t);
   const out = path.join(dir, 'out');
