@@ -12,7 +12,7 @@ const path = require('node:path');
  * browser plays are used.
  */
 
-/** @type {Map<string, { voice?: string | number, kind?: string }>} */
+/** @type {Map<string, { voice?: string, kind?: string, style?: string }>} */
 const MADE = new Map(require('../scripts/ads.json').map((/** @type {any} */ ad) => [ad.id, ad]));
 /** The kind of an ad the owner added. */
 const OWN_KIND = 'Your own';
@@ -24,7 +24,7 @@ const PROBE_TIMEOUT_MS = 20 * 1000;
 const MIN_SECONDS = 3;
 const MAX_SECONDS = 45;
 
-/** @typedef {{ id: string, seconds: number, kind: string, voice: string }} Ad  voice: '' when nobody known speaks */
+/** @typedef {{ id: string, seconds: number, kind: string, voice: string, look: string }} Ad  voice and look: '' when not known */
 
 /** @param {string} exe @param {string} file @returns {Promise<number>} seconds, 0 when it cannot be read */
 function readLength(exe, file) {
@@ -42,7 +42,7 @@ function readLength(exe, file) {
  * @param {typeof readLength} [deps.lengthOf]
  */
 function createAds({ dir, ffprobe, now = Date.now, lengthOf = readLength }) {
-  /** @type {Map<string, { file: string, stamp: string, seconds: number, kind: string, voice: string }>} */
+  /** @type {Map<string, { file: string, stamp: string, seconds: number, kind: string, voice: string, look: string }>} */
   let known = new Map();
   let readAt = -Infinity;
   /** @type {Promise<void> | null} */
@@ -59,7 +59,7 @@ function createAds({ dir, ffprobe, now = Date.now, lengthOf = readLength }) {
       // Named after the file, so computers with the same files choose the same ads.
       const id = crypto.createHash('sha1').update(name.toLowerCase()).digest('hex').slice(0, 12);
       const made = MADE.get(path.parse(name).name.toLowerCase());
-      const about = { kind: made?.kind || OWN_KIND, voice: String(made?.voice ?? '') };
+      const about = { kind: made?.kind || OWN_KIND, voice: made?.voice || '', look: made?.style || '' };
       const stamp = `${stat.size}|${stat.mtimeMs}`;
       const old = known.get(id);
       next.set(id, old?.stamp === stamp ? old : { file, stamp, ...about, seconds: await lengthOf(String(ffprobe), file) });
@@ -78,7 +78,7 @@ function createAds({ dir, ffprobe, now = Date.now, lengthOf = readLength }) {
     /** @returns {Promise<Ad[]>} */
     async list() {
       await refresh();
-      return [...known].map(([id, a]) => ({ id, seconds: a.seconds, kind: a.kind, voice: a.voice })).filter((a) => a.seconds >= MIN_SECONDS && a.seconds <= MAX_SECONDS);
+      return [...known].map(([id, a]) => ({ id, seconds: a.seconds, kind: a.kind, voice: a.voice, look: a.look })).filter((a) => a.seconds >= MIN_SECONDS && a.seconds <= MAX_SECONDS);
     },
     /** @param {string} id @returns {Promise<string | null>} */
     async file(id) {

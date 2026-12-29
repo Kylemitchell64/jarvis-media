@@ -282,7 +282,7 @@ test('a stream that does not start leaves nothing running', async () => {
 });
 
 /** @param {number} count @param {number} voices */
-const spots = (count, voices) => Array.from({ length: count }, (_, i) => ({ id: `ad${i}`, seconds: 15, kind: i % 2 ? 'Food' : 'Gadgets', voice: `v${i % voices}` }));
+const spots = (count, voices) => Array.from({ length: count }, (_, i) => ({ id: `ad${i}`, seconds: 15, kind: i % 2 ? 'Food' : 'Gadgets', voice: `v${i % voices}`, look: `l${i % voices}` }));
 const ADS = spots(20, 10);
 const SLOT = { ...program('a', 1), start: 0, end: 20 * MIN + 90000 };
 
@@ -305,10 +305,12 @@ test('ads: never the same voice twice in one break, and what ran lately waits', 
   for (let seed = 1; seed < 40; seed++) {
     for (const pod of planAds(SLOT, [300, 700], spots(12, 4), [], dice(seed))) assert.equal(new Set(pod.ads.map((a) => a.voice)).size, pod.ads.length);
   }
+  const alike = spots(12, 12).map((a, i) => ({ ...a, look: i % 3 ? 'tape' : `l${i}` }));
+  for (let seed = 1; seed < 40; seed++) assert.ok(planAds(SLOT, [], alike, [], dice(seed))[0].ads.filter((a) => a.look === 'tape').length < 2, 'nor the same look');
   assert.equal(planAds(SLOT, [], spots(10, 2))[0].ads.length, 2, 'a shorter break, sooner than the same voice again');
   const recent = ADS.slice(0, 14).map((a) => a.id);
   assert.ok(planAds(SLOT, [300, 700], ADS, recent, dice()).flatMap((p) => p.ads).every((a) => !recent.includes(a.id)));
-  const own = Array.from({ length: 6 }, (_, i) => ({ id: `own${i}`, seconds: 15, kind: 'Your own', voice: '' }));
+  const own = Array.from({ length: 6 }, (_, i) => ({ id: `own${i}`, seconds: 15, kind: 'Your own', voice: '', look: '' }));
   assert.equal(planAds(SLOT, [], own)[0].ads.length, 6, 'nobody knows who speaks in the ads of the owner');
 });
 
@@ -396,7 +398,7 @@ test('ads: videos of a usable length, named after their file, and read again onl
     const lengthOf = async (/** @type {string} */ _exe, /** @type {string} */ file) => { reads += 1; return /One|Snooze/.test(file) ? 15 : file.includes('long') ? 600 : 0; };
     const ads = createAds({ dir, ffprobe: 'ffprobe', now: () => time, lengthOf });
     const [ad, made, ...rest] = await ads.list();
-    assert.deepEqual({ ...ad, id: '' }, { id: '', seconds: 15, kind: 'Your own', voice: '' });
+    assert.deepEqual({ ...ad, id: '' }, { id: '', seconds: 15, kind: 'Your own', voice: '', look: '' });
     assert.ok(made.kind !== 'Your own' && made.voice, 'the ads that come with Jarvis say what they are');
     assert.equal(rest.length, 0);
     assert.equal(await ads.file(ad.id), path.join(dir, 'One.mp4'));

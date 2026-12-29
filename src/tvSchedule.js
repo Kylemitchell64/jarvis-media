@@ -50,8 +50,8 @@ function cleanSettings(given, base = DEFAULTS) {
 
 /**
  * The ads of one showing: at its breaks, or after it when fewer than two are
- * known. In one break no voice is heard twice, and an ad that ran lately only
- * comes back when nothing else is left.
+ * known. In one break no voice is heard twice and no two look alike, and an ad
+ * that ran lately only comes back when nothing else is left.
  * @param {Program} program @param {number[]} breaks seconds @param {Ad[]} ads @param {string[]} [recent] ids, oldest first @param {() => number} [random]
  * @returns {Pod[]}
  */
@@ -71,7 +71,7 @@ function planAds(program, breaks, ads, recent = [], random = Math.random) {
     let room = left / (places.length - i);
     for (let n = 0; n < queue.length;) {
       const ad = queue[n];
-      if (ad.seconds <= room + 0.5 && !chosen.includes(ad) && !chosen.some((c) => c.voice && c.voice === ad.voice)) {
+      if (ad.seconds <= room + 0.5 && !chosen.includes(ad) && !chosen.some((c) => (c.voice && c.voice === ad.voice) || (c.look && c.look === ad.look))) {
         chosen.push(ad);
         room -= ad.seconds;
         queue.push(...queue.splice(n, 1));
