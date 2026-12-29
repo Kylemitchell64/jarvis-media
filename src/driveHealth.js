@@ -45,6 +45,13 @@ function runPowerShell() {
 }
 
 /**
+ * Whether the drive only says that it has been written to more than it was built for (bit 2 of the NVMe warning):
+ * no data was ever lost and no spare block is used. Any other complaint, or a number that is missing, is not that.
+ * @param {any} log smartctl's nvme_smart_health_information_log
+ */
+const isOnlyWorn = (log) => log?.critical_warning === 4 && log.percentage_used >= 100 && log.media_errors === 0 && log.available_spare === 100;
+
+/**
  * The saved smartctl answers, in the shape the PowerShell check gives.
  * @param {string} [dir]
  * @param {number} [at]
@@ -70,6 +77,7 @@ async function readSmartFiles(dir = SMART_DIR, at = Date.now()) {
       hoursOn: d.power_on_time?.hours,
       wornPercent: d.endurance_used?.current_percent ?? d.nvme_smart_health_information_log?.percentage_used,
       badSectors: (d.ata_smart_attributes?.table || []).find((/** @type {any} */ a) => a.id === 5)?.raw?.value,
+      onlyWorn: passed === false && isOnlyWorn(d.nvme_smart_health_information_log),
     };
   }));
   return JSON.stringify({ disks, diskEvents7d: 0, predictedFailure7d: 0 });
@@ -78,7 +86,7 @@ async function readSmartFiles(dir = SMART_DIR, at = Date.now()) {
 const runCheck = () => (process.platform === 'win32' ? runPowerShell() : readSmartFiles());
 
 /**
- * @typedef {{ name: string, media: string, health: string, status: string, sizeGB: number, tempC?: number, hoursOn?: number, wornPercent?: number, badSectors?: number, external?: boolean }} Disk
+ * @typedef {{ name: string, media: string, health: string, status: string, sizeGB: number, tempC?: number, hoursOn?: number, wornPercent?: number, badSectors?: number, external?: boolean, onlyWorn?: boolean }} Disk
  * @typedef {{ checkedAt: string, disks: Disk[], diskEvents7d: number, predictedFailure7d: number, ok: boolean }} DriveReport
  */
 
@@ -99,6 +107,7 @@ function parseReport(text, at) {
     status: String(d?.status || ''),
     sizeGB: Number(d?.sizeGB) || 0,
     ...(d?.external === true ? { external: true } : {}),
+    ...(d?.onlyWorn === true ? { onlyWorn: true } : {}),
     // Only what the drive tells.
     ...Object.fromEntries(['tempC', 'hoursOn', 'wornPercent', 'badSectors'].filter((k) => Number.isFinite(d?.[k])).map((k) => [k, d[k]])),
   }));
