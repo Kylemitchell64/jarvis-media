@@ -256,6 +256,54 @@ describe('the remote keeps its place', () => {
     await again;
   }, '?tv=1'));
 
+  it('Settings has the theme on a page of its own, and Back returns to its row', () => onPage(async (page) => {
+    assert.equal(await page.locator('[aria-label="Appearance"]').count(), 0, 'no button of its own in the bar');
+    await page.locator('[aria-label="Settings"]').focus();
+    await page.keyboard.press('Enter');
+    const row = page.locator('.nav-row:has-text("Theme")');
+    await row.waitFor();
+    if (process.env.THEME_SHOT) await page.screenshot({ path: `${process.env.THEME_SHOT}1.png` });
+    await settled(page);
+    await row.focus();
+    await page.keyboard.press('Enter');
+    await page.getByText('Saved on this device').waitFor();
+    await settled(page);
+    assert.match(await here(page), /Cinema/, 'on the theme in use');
+    await page.locator('.theme-option:has-text("Slate")').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.theme-option.active:has-text("Slate")');
+    assert.match(await here(page), /Slate/);
+    assert.match(String(await page.evaluate(() => localStorage.getItem('jarvis.appearance'))), /"theme":"slate"/);
+    if (process.env.THEME_SHOT) await page.screenshot({ path: `${process.env.THEME_SHOT}2.png` });
+    await page.keyboard.press('Escape');
+    await row.waitFor();
+    await settled(page);
+    assert.match(await here(page), /^Theme/);
+  }, '?tv=1'));
+
+  it('Settings is the theme only for somebody who is not the owner', () => onPage(async (page) => {
+    /** @type {string[]} */
+    const asked = [];
+    page.on('request', (r) => { if (/\/api\/(settings|restart|computers|update)$/.test(r.url())) asked.push(r.url()); });
+    await page.route((url) => url.pathname === '/api/me', async (r) => {
+      const me = await (await r.fetch()).json();
+      Object.assign(me, { role: 'member', can: { ...me.can, manage: false } });
+      await r.fulfill(json(me));
+    });
+    const known = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/me');
+    await page.reload();
+    await known;
+    await settled(page);
+    asked.length = 0;
+    await page.locator('[aria-label="Settings"]').click();
+    await page.waitForSelector('.theme-option.active');
+    assert.equal(await page.locator('#settings-title').innerText(), 'Theme');
+    assert.deepEqual([await page.locator('.nav-row:visible').count(), await page.locator('.setting-row:visible').count(), asked], [0, 0, []]);
+    if (process.env.THEME_SHOT) await page.screenshot({ path: `${process.env.THEME_SHOT}3.png` });
+    await page.click('button:text-is("Done")');
+    await page.waitForSelector('[data-layer]', { state: 'detached' });
+  }));
+
   it('beside a button that is gone', () => onPage(async (page) => {
     await page.locator('[aria-label="Settings"]').focus();
     await page.keyboard.press('Enter');
