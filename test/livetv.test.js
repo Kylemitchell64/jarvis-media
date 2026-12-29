@@ -179,6 +179,28 @@ test('Plex converts from the current moment, and a small PC gets a smaller pictu
   assert.ok(other.calls.some((c) => c.includes('1280x720')));
 });
 
+test('a computer that was just switched off does not hold up the channel', async () => {
+  const far = (/** @type {string} */ show, /** @type {number} */ n) => ({ Part: [{ file: `/mnt/jarvis/other/tv/${show}/${n}.mkv` }] });
+  const plex = fakePlex([
+    plexItem('Far', 1, { Media: [far('Far', 1)] }), plexItem('Far', 2, { Media: [far('Far', 2)] }),
+    plexItem('Both', 3, { Media: [far('Both', 3), { Part: [{ file: '/tv/Both/3.mkv' }] }] }),
+  ]);
+  const chip = converter();
+  /** @type {string[]} */
+  const asked = [];
+  const read = (/** @type {string} */ file) => { asked.push(file); return new Promise(() => undefined); };
+  const live = channel(plex, { converter: chip, read, readWaitMs: 20 });
+  const now = (await live.guide()).now;
+  assert.equal(now?.show, 'Far');
+  const on = await live.tune('me');
+  assert.equal(on.slot.show, 'Both');
+  assert.equal(chip.opened[0].file, '/tv/Both/3.mkv', 'its own copy, not the first in the list');
+  assert.equal(asked.length, 1, 'one wait, not one for every file there');
+  assert.deepEqual((await live.options()).titles.map((t) => t.name), ['Both']);
+  live.clock.time += 2 * MIN;
+  assert.equal((await live.options()).titles.length, 2, 'asked again after a while');
+});
+
 test('the graphics chip is used when there is one, and Plex is not bothered', async () => {
   const plex = fakePlex([plexItem('Show', 1)]);
   const chip = converter();

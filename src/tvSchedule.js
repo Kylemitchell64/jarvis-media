@@ -227,7 +227,8 @@ function createTvSchedule({ file, now = Date.now, random = Math.random, logger }
       films = [...films, ...slots.filter((s) => s.movie && s.end <= time - PAST_MS).map((s) => s.start)].filter((at) => at > time - 2 * 24 * HOUR);
       slots = slots.filter((s) => s.end > time - PAST_MS);
       // What is coming but was removed, switched off, or is on a computer that is off now.
-      const begun = slots.filter((s) => s.start <= time);
+      // What has begun stays, but may have to be read from another copy.
+      const begun = slots.filter((s) => s.start <= time).map((s) => ({ ...s, ...(byId.has(s.id) && { key: byId.get(s.id)?.key || s.key, file: byId.get(s.id)?.file || '' }) }));
       const coming = slots.filter((s) => s.start > time && byId.has(s.id)).map((s) => ({ ...s, ...byId.get(s.id) }));
       slots = [...begun, ...coming];
       if (begun.length) chain(begun.length);

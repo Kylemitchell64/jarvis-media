@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const fs = require('node:fs');
 const os = require('node:os');
 const { AppError, UpstreamError } = require('./errors');
 const { createTvSchedule, momentOf } = require('./tvSchedule');
@@ -36,6 +37,13 @@ const SMALL_PC_CORES = 4;
 const SEARCH_AFTER_MS = 45 * 1000;
 const SEARCH_AHEAD = 2;
 const TRANSCODER = '/video/:/transcode/universal';
+/** Files another computer shares (deviceMedia.js). Reading one hangs when that computer was just switched off. */
+const SHARED = /^\/mnt\/jarvis\/([^/]+)\//;
+const READ_WAIT_MS = 4 * 1000;
+/** A computer that did not give its file is left alone this long. */
+const SILENT_MS = 60 * 1000;
+/** Programs passed over in one go before giving up. */
+const PASS_OVER = 5;
 
 /** @typedef {import('./tvSchedule').Program} Program */
 /** @typedef {import('./tvSchedule').Slot} Slot */
@@ -95,8 +103,10 @@ function trimList(list, offset) {
  * @param {() => number} [deps.now]
  * @param {number} [deps.cores]
  * @param {number} [deps.searchAfterMs]
+ * @param {(file: string) => Promise<unknown>} [deps.read] fails when the file cannot be read
+ * @param {number} [deps.readWaitMs]
  */
-function createLiveTv({ plex, isHidden = () => false, ads, breaks, converter, now = Date.now, schedule = createTvSchedule({ now }), cores = os.cpus().length, searchAfterMs = SEARCH_AFTER_MS }) {
+function createLiveTv({ plex, isHidden = () => false, ads, breaks, converter, now = Date.now, schedule = createTvSchedule({ now }), cores = os.cpus().length, searchAfterMs = SEARCH_AFTER_MS, read = (file) => fs.promises.access(file, fs.constants.R_OK), readWaitMs = READ_WAIT_MS }) {
   const small = cores <= SMALL_PC_CORES;
   /** @type {{ at: number, items: any[] } | null} */
   let cache = null;
@@ -108,6 +118,24 @@ function createLiveTv({ plex, isHidden = () => false, ads, breaks, converter, no
   let search = null;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let searchTimer;
+
+  /** Computers that did not give a file, and until when they are passed over. @type {Map<string, number>} */
+  const silent = new Map();
+  /** @param {string} file */
+  const isAway = (file) => (silent.get(SHARED.exec(file)?.[1] || '') || 0) > now() || isHidden([file]);
+
+  /** Jarvis hears only after a while that a computer went off. @param {string} file */
+  async function canRead(file) {
+    const from = SHARED.exec(file)?.[1];
+    if (!from) return true;
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(() => resolve(false), readWaitMs); });
+    const ok = await Promise.race([read(file).then(() => true, () => false), late]);
+    clearTimeout(timer);
+    if (!ok) silent.set(from, now() + SILENT_MS);
+    return ok;
+  }
 
   /** Everything Plex has that this computer can show. @returns {Promise<Program[]>} */
   async function library() {
@@ -125,15 +153,20 @@ function createLiveTv({ plex, isHidden = () => false, ads, breaks, converter, no
       const media = (item.Media || []).filter((/** @type {any} */ m) => !small || m.videoResolution !== '4k');
       if (item.Media?.length && !media.length) continue;
       const files = media.flatMap((/** @type {any} */ m) => m.Part || []).map((/** @type {any} */ p) => String(p.file || '')).filter(Boolean);
-      const p = isHidden(files) ? null : programOf(item);
-      if (p && !found.has(p.id)) found.set(p.id, { ...p, file: files[0] || '' }); // a second copy is not shown twice
+      const here = files.filter((/** @type {string} */ f) => !isAway(f));
+      const p = files.length && !here.length ? null : programOf(item);
+      if (!p) continue;
+      // Its own copy before one that has to come from another computer.
+      const file = here.find((/** @type {string} */ f) => !SHARED.test(f)) || here[0] || '';
+      const known = found.get(p.id); // a second copy is not shown twice
+      if (!known || (SHARED.test(known.file) && file && !SHARED.test(file))) found.set(p.id, { ...p, file });
     }
     return [...found.values()];
   }
 
   async function lineup() {
     const [programs, spots] = await Promise.all([library(), ads ? ads.list() : []]);
-    return { slots: schedule.line(programs, spots), spots };
+    return { slots: schedule.line(programs, spots), spots, programs };
   }
 
   /** Look for breaks in what comes next, while somebody watches. */
@@ -203,12 +236,24 @@ function createLiveTv({ plex, isHidden = () => false, ads, breaks, converter, no
 
   /** What was on at a moment, with its ads fixed. @param {number | undefined} asked */
   async function find(asked) {
-    const { slots, spots } = await lineup();
-    if (!slots.length) throw new AppError(404, 'There is nothing to show yet. Live TV plays the shows in your library; the owner chooses which in Settings.');
+    let { slots, spots, programs } = await lineup();
+    const nothing = () => new AppError(404, 'There is nothing to show yet. Live TV plays the shows in your library; the owner chooses which in Settings.');
+    if (!slots.length) throw nothing();
     let time = Math.min(Number.isFinite(asked) ? Number(asked) : now(), now() + EARLY_MS);
     // Twice: the first one may be about to end.
-    for (let tries = 0; ; tries++) {
+    for (let tries = 0, passed = 0; ; tries++) {
       const on = schedule.at(time) || slots[0];
+      const program = programs.find((p) => p.id === on.id);
+      if (!program || !(await canRead(program.file))) {
+        // It is on a computer that is off: the channel moves on for everybody.
+        if (++passed > PASS_OVER) throw nothing();
+        if (on.start <= now() && on.end > now()) schedule.skip();
+        ({ slots, spots, programs } = await lineup());
+        if (!slots.length) throw nothing();
+        time = now();
+        tries = -1;
+        continue;
+      }
       time = Math.max(time, on.start);
       const slot = on.pods ? on : schedule.pin(on, on.file && breaks ? await breaks.saved(on.file, on.movie) : [], spots);
       if (slot.end - time > SKIP_ENDING_MS || tries) return { slot, pods: slot.pods || [], time };
