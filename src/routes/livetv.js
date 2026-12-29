@@ -9,6 +9,8 @@ const { AppError, UpstreamError } = require('../errors');
 const STREAM_ID = /^jarvis-tv-[0-9a-f]{24}$/;
 const AD_ID = /^[0-9a-f]{12}$/;
 const PIECE = /^\d{1,6}\.ts$/;
+/** Far more than a player that fills its buffer asks for. */
+const PIECES_A_MINUTE = 900;
 
 /**
  * Live TV (see livetv.js) for everyone who may browse. Streams go through here,
@@ -81,7 +83,7 @@ function liveTvRoutes({ liveTv, ads, now = Date.now }) {
     res.set('Cache-Control', 'no-store').type('application/vnd.apple.mpegurl').send(list);
   });
 
-  router.get('/livetv/stream/:id/:file', route(async (req, res) => {
+  router.get('/livetv/stream/:id/:file', rateLimit({ windowMs: 60 * 1000, max: PIECES_A_MINUTE, now }), route(async (req, res) => {
     const file = String(req.params.file);
     if (!PIECE.test(file)) throw new AppError(400, 'Not part of a stream');
     const upstream = await liveTv.piece(streamId(req.params.id), res.locals.user.id, file);
