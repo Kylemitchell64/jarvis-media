@@ -48,11 +48,8 @@
         <button v-if="!isTvApp" class="icon-btn" @click="openConnect" aria-label="Connect apps">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
         </button>
-        <button v-if="can.manage" class="icon-btn" @click="openSettings" aria-label="Settings">
+        <button class="icon-btn" @click="openSettings" aria-label="Settings">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
-        </button>
-        <button class="icon-btn" @click="openAppearance" aria-label="Appearance">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.56-2.5 5.56-5.55C21.96 6.01 17.46 2 12 2z"/></svg>
         </button>
         <button class="icon-btn notif-bell" @click="openNotifications"
           :aria-label="notif.unread ? notif.unread + ' unread notifications' : 'Notifications'">
@@ -1002,66 +999,6 @@
       </section>
     </div>
 
-    <!-- Appearance -->
-    <div class="notif-backdrop" data-layer="5" v-if="look.open" @click.self="goBack">
-      <section class="notif-panel" role="dialog" aria-modal="true" aria-labelledby="look-title">
-        <div class="notif-head">
-          <div>
-            <h3 class="notif-title" id="look-title">Appearance</h3>
-            <div class="panel-sub">Saved on this device</div>
-          </div>
-          <button class="btn btn-ghost btn-sm" @click="goBack" data-autofocus>Done</button>
-        </div>
-        <div class="notif-list" style="padding: 4px 16px 16px">
-          <div class="appearance-section">
-            <div class="appearance-label">Theme</div>
-            <div class="theme-grid" role="radiogroup" aria-label="Theme">
-              <template v-for="t in look.themes" :key="t.id">
-                <button class="theme-option" role="radio" :aria-checked="look.choice.theme === t.id ? 'true' : 'false'"
-                  :class="{ active: look.choice.theme === t.id }" @click="setLook({ theme: t.id })">
-                  <span class="theme-swatch"><span v-for="(c, i) in t.swatch" :key="i" :style="{ background: c }"></span></span>
-                  {{ t.label }}
-                </button>
-              </template>
-            </div>
-          </div>
-          <div class="appearance-section">
-            <div class="appearance-label">Accent</div>
-            <div class="accent-row" role="radiogroup" aria-label="Accent colour">
-              <template v-for="a in look.accents" :key="a.id">
-                <button class="accent-option" role="radio" :aria-label="a.label" :title="a.label"
-                  :aria-checked="look.choice.accent === a.id ? 'true' : 'false'"
-                  :class="{ active: look.choice.accent === a.id, classic: !a.color }"
-                  :style="a.color ? { background: a.color } : null" @click="setLook({ accent: a.id })"></button>
-              </template>
-            </div>
-          </div>
-          <div class="appearance-section">
-            <button class="toggle-row" role="switch" :aria-checked="look.choice.glass ? 'true' : 'false'"
-              :disabled="look.choice.performance" @click="setLook({ glass: !look.choice.glass })">
-              <span>Glass<small>Frosted, see-through bars and panels</small></span>
-              <span class="switch" :class="{ on: look.choice.glass && !look.choice.performance }"></span>
-            </button>
-            <button class="toggle-row" role="switch" :aria-checked="look.choice.performance ? 'true' : 'false'"
-              @click="setLook({ performance: !look.choice.performance })">
-              <span>Performance mode<small>No blur, lighter shadows, the device's own font. Best on older TVs.</small></span>
-              <span class="switch" :class="{ on: look.choice.performance }"></span>
-            </button>
-            <div class="toggle-row" style="cursor: default">
-              <span>Text size</span>
-              <span class="seg" role="radiogroup" aria-label="Text size">
-                <button role="radio" :aria-checked="look.choice.textSize === 'normal' ? 'true' : 'false'" :class="{ active: look.choice.textSize === 'normal' }" @click="setLook({ textSize: 'normal' })">Normal</button>
-                <button role="radio" :aria-checked="look.choice.textSize === 'large' ? 'true' : 'false'" :class="{ active: look.choice.textSize === 'large' }" @click="setLook({ textSize: 'large' })">Large</button>
-              </span>
-            </div>
-          </div>
-          <div class="appearance-section">
-            <button class="btn btn-ghost btn-sm" @click="resetLook">Reset to default</button>
-          </div>
-        </div>
-      </section>
-    </div>
-
     <div class="notif-backdrop" data-layer="3" v-if="storage.open" @click.self="goBack">
       <section class="notif-panel" role="dialog" aria-modal="true" aria-label="Storage">
         <div class="notif-head">
@@ -1074,18 +1011,18 @@
       </section>
     </div>
 
-    <!-- Settings (owner) -->
+    <!-- Settings: the theme for everybody, the rest for the owner -->
     <div class="notif-backdrop" data-layer="5" v-if="settingsPanel.open" @click.self="goBack">
       <section class="notif-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <div class="notif-head">
           <div>
             <h3 class="notif-title" id="settings-title">{{ SETTINGS_PAGES[settingsPanel.page]?.[0] || 'Settings' }}</h3>
-            <div class="panel-sub">For the whole server</div>
+            <div class="panel-sub">{{ settingsPanel.page === 'theme' ? 'Saved on this device' : 'For the whole server' }}</div>
           </div>
-          <button class="btn btn-ghost btn-sm" @click="goBack">{{ settingsPanel.page ? 'Back' : 'Done' }}</button>
+          <button class="btn btn-ghost btn-sm" @click="goBack">{{ settingsPanel.page && can.manage ? 'Back' : 'Done' }}</button>
         </div>
         <div class="notif-list" style="padding: 4px 16px 16px">
-          <div v-if="!settingsPanel.loaded && !settingsPanel.error" class="panel-sub">Loading…</div>
+          <div v-if="!settingsPanel.loaded && !settingsPanel.error && settingsPanel.page !== 'theme'" class="panel-sub">Loading…</div>
           <div v-show="!settingsPanel.page">
             <button v-for="(p, id) in SETTINGS_PAGES" :key="id" class="toggle-row nav-row" :data-autofocus="id === 'storage' ? '' : null" @click="openSettingsPage(id)">
               <span>{{ p[0] }}<small>{{ id === 'status' && serverStatus.alerts?.alerts.length ? serverStatus.alerts.alerts.length + ' to look at' : p[1] }}</small></span>
@@ -1099,6 +1036,53 @@
                   <button class="btn btn-sm" :class="restart.ask === what ? 'btn-danger' : 'btn-ghost'" @click="restartNow(what)">{{ restart.ask === what ? (what === 'jarvis' ? 'Restart Jarvis?' : 'Restart ' + restart.name + '?') : 'Restart' }}</button>
                 </div>
               </template>
+            </div>
+          </div>
+          <div v-if="settingsPanel.page === 'theme'">
+            <div class="appearance-section">
+              <div class="appearance-label">Theme</div>
+              <div class="theme-grid" role="radiogroup" aria-label="Theme">
+                <template v-for="t in look.themes" :key="t.id">
+                  <button class="theme-option" role="radio" :aria-checked="look.choice.theme === t.id ? 'true' : 'false'"
+                    :class="{ active: look.choice.theme === t.id }" :data-autofocus="look.choice.theme === t.id ? '' : null" @click="setLook({ theme: t.id })">
+                    <span class="theme-swatch"><span v-for="(c, i) in t.swatch" :key="i" :style="{ background: c }"></span></span>
+                    {{ t.label }}
+                  </button>
+                </template>
+              </div>
+            </div>
+            <div class="appearance-section">
+              <div class="appearance-label">Accent</div>
+              <div class="accent-row" role="radiogroup" aria-label="Accent colour">
+                <template v-for="a in look.accents" :key="a.id">
+                  <button class="accent-option" role="radio" :aria-label="a.label" :title="a.label"
+                    :aria-checked="look.choice.accent === a.id ? 'true' : 'false'"
+                    :class="{ active: look.choice.accent === a.id, classic: !a.color }"
+                    :style="a.color ? { background: a.color } : null" @click="setLook({ accent: a.id })"></button>
+                </template>
+              </div>
+            </div>
+            <div class="appearance-section">
+              <button class="toggle-row" role="switch" :aria-checked="look.choice.glass ? 'true' : 'false'"
+                :disabled="look.choice.performance" @click="setLook({ glass: !look.choice.glass })">
+                <span>Glass<small>Frosted, see-through bars and panels</small></span>
+                <span class="switch" :class="{ on: look.choice.glass && !look.choice.performance }"></span>
+              </button>
+              <button class="toggle-row" role="switch" :aria-checked="look.choice.performance ? 'true' : 'false'"
+                @click="setLook({ performance: !look.choice.performance })">
+                <span>Performance mode<small>No blur, lighter shadows, the device's own font. Best on older TVs.</small></span>
+                <span class="switch" :class="{ on: look.choice.performance }"></span>
+              </button>
+              <div class="toggle-row" style="cursor: default">
+                <span>Text size</span>
+                <span class="seg" role="radiogroup" aria-label="Text size">
+                  <button role="radio" :aria-checked="look.choice.textSize === 'normal' ? 'true' : 'false'" :class="{ active: look.choice.textSize === 'normal' }" @click="setLook({ textSize: 'normal' })">Normal</button>
+                  <button role="radio" :aria-checked="look.choice.textSize === 'large' ? 'true' : 'false'" :class="{ active: look.choice.textSize === 'large' }" @click="setLook({ textSize: 'large' })">Large</button>
+                </span>
+              </div>
+            </div>
+            <div class="appearance-section">
+              <button class="btn btn-ghost btn-sm" @click="resetLook">Reset to default</button>
             </div>
           </div>
           <template v-if="settingsPanel.loaded">

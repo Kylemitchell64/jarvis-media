@@ -117,14 +117,10 @@ createApp({
     const accessError = ref('');
     const notif = reactive({ open: false, items: [], unread: 0, view: 'notifications' });
 
-    // Appearance: theme.js owns the choices and applies them; this mirrors them for the panel.
+    // Theme: theme.js owns the choices and applies them; this mirrors them for Settings.
     const appearance = window.JarvisAppearance;
-    const look = reactive({ open: false, choice: appearance.get(), themes: appearance.themes, accents: appearance.accents });
+    const look = reactive({ choice: appearance.get(), themes: appearance.themes, accents: appearance.accents });
     appearance.onChange((choice) => { look.choice = { ...choice }; });
-    function openAppearance() {
-      look.open = true;
-      pushLayer();
-    }
     function setLook(changes) { appearance.set(changes); }
 
     // Settings (owner): server numbers that apply at once and are saved to jarvis-config.json.
@@ -233,6 +229,7 @@ createApp({
       storage: ['Storage', 'Drives, backups and free space'],
       downloads: ['Downloads', 'What happens when one is done'],
       devices: ['Devices', 'Your computers running Jarvis'],
+      theme: ['Theme', 'Colors, effects and text size'],
       status: ['Server status', 'Services, crashes and the log'],
     };
     function openSettingsPage(id) {
@@ -273,10 +270,11 @@ createApp({
 
     async function openSettings() {
       settingsPanel.open = true;
-      settingsPanel.page = '';
-      loadRestart();
+      settingsPanel.page = can.value.manage ? '' : 'theme';
       settingsPanel.error = '';
       pushLayer();
+      if (!can.value.manage) return; // the rest is for the owner
+      loadRestart();
       loadServices();
       loadUpdate();
       loadComputers().then(findDevices);
@@ -670,7 +668,7 @@ createApp({
     const homeFailed = computed(() => !!catalogError.value && !trendingMovies.value.length && !loading.trendingMovies);
     const heroHold = ref(false);
     const pageHidden = ref(document.hidden);
-    const sheetOpen = computed(() => !!(liveOn.value || detail.value || libItem.value || trailer.value || del.show || rm.show || notif.open || look.open || settingsPanel.open || storage.open || connectOpen.value || about.open || guide.open));
+    const sheetOpen = computed(() => !!(liveOn.value || detail.value || libItem.value || trailer.value || del.show || rm.show || notif.open || settingsPanel.open || storage.open || connectOpen.value || about.open || guide.open));
     const heroAuto = computed(() => !isTV && !REDUCED_MOTION && !pageHidden.value && !sheetOpen.value && !heroHold.value && heroPool.value.length > 1);
     function heroGo(i) {
       const n = heroPool.value.length;
@@ -1018,10 +1016,9 @@ createApp({
       else if (guide.open) closeGuide();
       else if (about.open) about.open = false;
       else if (connectOpen.value) connectOpen.value = false;
-      else if (settingsPanel.open && settingsPanel.page) settingsPanel.page = '';
+      else if (settingsPanel.open && settingsPanel.page && can.value.manage) settingsPanel.page = '';
       else if (settingsPanel.open) settingsPanel.open = false;
       else if (storage.open) storage.open = false;
-      else if (look.open) look.open = false;
       else if (notif.open) notif.open = false;
       else if (rm.show) closeRemove();
       else if (del.show) cancelDelete();
@@ -2662,7 +2659,7 @@ createApp({
       upcoming, airLabel, recommended, collection, nowPlaying, playingNote, settingsPanel, devices, setupSteps, toggleSetup, findDevices, addDevice, removeDevice, openSettings, SETTINGS_PAGES, openSettingsPage, restart, restartNote, restartNow, saveSettings, toggleStopSharing, activity, showActivity, libraryMatches, imports, pickImport, searchImport, importMovie, serverStatus, SERVICE_NAMES, loadServices, week, showWeek, copyNote, toggleWarningsOnly,
       requests, requestRow, requestLabel, requestButton, titleRequest, askers, toggleRequest, decideRequest, clearRequest,
       me, can, notif, openNotifications, sendTestNotification, timeAgo,
-      look, openAppearance, setLook, resetLook,
+      look, setLook, resetLook,
       connectOpen, connectServices, openConnect, copyAddress, openLink, copied, isTvApp, isAndroid,
       about, openAbout, versionLabel, uptimeText, updateInfo, updateRun, updateShown, updateLine, startUpdate, tvAppVersion, guide, guideBtn, guideSteps, guideStep, guideLast, guideStepBy, guideForward, openGuide,
     };
