@@ -230,11 +230,10 @@ function plexRoutes({ plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileE
     if (!THUMB_PATH.test(thumbPath)) throw new AppError(400, 'Not a poster path');
     const requested = Number.parseInt(String(req.query.w || ''), 10) || THUMB_DEFAULT_WIDTH;
     const width = Math.min(Math.max(requested, THUMB_MIN_WIDTH), THUMB_MAX_WIDTH);
-    // WebP is about half the size of JPEG; Plex makes it when asked.
-    const webp = /\bimage\/webp\b/i.test(String(req.headers.accept || ''));
+    // Always JPEG: Plex crashes when it makes a WebP of a poster in shades of grey (images.js).
     const upstream = await plex.raw(
-      `/photo/:/transcode?width=${width}&height=${Math.round(width * POSTER_ASPECT)}&minSize=1&upscale=1${webp ? '&format=webp' : ''}&url=${encodeURIComponent(thumbPath)}`,
-      { headers: { Accept: webp ? 'image/webp' : 'image/*' } }
+      `/photo/:/transcode?width=${width}&height=${Math.round(width * POSTER_ASPECT)}&minSize=1&upscale=1&url=${encodeURIComponent(thumbPath)}`,
+      { headers: { Accept: 'image/*' } }
     );
     if (!upstream.ok) {
       await upstream.arrayBuffer().catch(() => undefined);
@@ -243,7 +242,6 @@ function plexRoutes({ plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileE
     const type = upstream.headers.get('content-type') || '';
     res.set('Content-Type', type.startsWith('image/') ? type : 'image/jpeg');
     res.set('Cache-Control', `public, max-age=${THUMB_CACHE_SECONDS}, immutable`);
-    res.set('Vary', 'Accept');
     res.send(Buffer.from(await upstream.arrayBuffer()));
   }));
 
