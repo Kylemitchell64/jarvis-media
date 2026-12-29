@@ -228,6 +228,7 @@ createApp({
     const SETTINGS_PAGES = {
       storage: ['Storage', 'Drives, backups and free space'],
       downloads: ['Downloads', 'What happens when one is done'],
+      livetv: ['Live TV', 'Shows, movies and ads on the channel'],
       devices: ['Devices', 'Your computers running Jarvis'],
       theme: ['Theme', 'Colors, effects and text size'],
       status: ['Server status', 'Services, crashes and the log'],
@@ -235,7 +236,10 @@ createApp({
     function openSettingsPage(id) {
       settingsPanel.page = id;
       pushLayer();
-      nextTick(() => document.querySelector('[data-layer] .notif-list')?.scrollTo(0, 0));
+      nextTick(async () => {
+        document.querySelector('[data-layer] .notif-list')?.scrollTo(0, 0);
+        if (id === 'livetv') (window.JarvisLiveTvSettings || (await loadPart('livetv', 'JarvisLiveTv'), window.JarvisLiveTvSettings))(document.getElementById('livetv-settings'));
+      });
     }
 
     // Restarting Jarvis or the computer: the second press does it.

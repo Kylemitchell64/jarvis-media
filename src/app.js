@@ -57,6 +57,8 @@ const { createDeviceFiles } = require('./deviceFiles');
 const { shareRoutes } = require('./routes/share');
 const { setupRoutes } = require('./routes/setup');
 const { createLiveTv } = require('./livetv');
+const { createTvSchedule } = require('./tvSchedule');
+const { createTvStream } = require('./tvStream');
 const { createAds } = require('./ads');
 const { createAdBreakScanner, findFfmpeg } = require('./adbreaks');
 const { liveTvRoutes } = require('./routes/livetv');
@@ -649,7 +651,9 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   const ffmpeg = findFfmpeg();
   const ads = createAds({ dir: path.join(config.dataDir, 'ads'), ffprobe: ffmpeg && ffmpeg.replace(/ffmpeg(?=(\.exe)?$)/, 'ffprobe'), now });
   const breaks = createAdBreakScanner({ ffmpeg, storeFile: path.join(config.dataDir, 'ad-breaks.json'), now, logger });
-  const liveTv = createLiveTv({ plex, isHidden, ads, breaks, now });
+  const tvSchedule = createTvSchedule({ file: path.join(config.dataDir, 'livetv.json'), now, logger });
+  const converter = createTvStream({ ffmpeg, dir: path.join(config.rootDir, 'cache', 'livetv'), logger });
+  const liveTv = createLiveTv({ plex, schedule: tvSchedule, isHidden, ads, breaks, converter, now });
   api.use(liveTvRoutes({ liveTv, ads, now }));
   api.use(system.router);
   api.get('/stack', async (_req, res, next) => {

@@ -16,7 +16,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { AppError } = require('./errors');
 
-const DATA_FILES = ['watchlist.json', 'requests.json', 'notifications.json', 'download-titles.json', 'device-titles.json', 'plex-scanned.json', 'ad-breaks.json'];
+const DATA_FILES = ['watchlist.json', 'requests.json', 'notifications.json', 'download-titles.json', 'device-titles.json', 'plex-scanned.json', 'ad-breaks.json', 'livetv.json'];
 /** One folder per person: My List and the Library choice. */
 const PEOPLE = 'users';
 const PLEX_DATABASES = ['com.plexapp.plugins.library.db', 'com.plexapp.plugins.library.blobs.db'];
