@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { createCaptions, extractArgs, labelOf, readTracks } = require('../src/captions');
+const { createCaptions, labelOf, readTracks } = require('../src/captions');
 const { findFfmpeg } = require('../src/adbreaks');
 const { createShare } = require('../src/share');
 const { startApp, json } = require('./helpers');
@@ -413,7 +413,21 @@ test('captions: real videos, each kind of text track', { skip: needsFfmpeg }, as
   assert.equal(lib.read('Film.en.srt').trim(), CLEAN.trim());
   assert.deepEqual(lib.state.files.map((f) => fs.readFileSync(f)), before, 'the videos are as they were');
   assert.equal((await readTracks(String(ffmpeg), lib.state.files[3]))[0].language, 'spa');
-  assert.ok(extractArgs('x', [{ track: TRACK, to: 'y' }]).includes('-readrate'));
+});
+
+test('captions: a video with long gaps between its captions is read far faster than it plays', { skip: needsFfmpeg }, async (t) => {
+  const lib = library(t, { ffmpeg: String(ffmpeg), run: undefined, tracksOf: undefined });
+  const source = path.join(lib.dir, 'in.srt');
+  const at = (/** @type {number} */ s) => `00:00:${String(s).padStart(2, '0')},000`;
+  fs.writeFileSync(source, Array.from({ length: 12 }, (_, i) => `${i + 1}\n${at(i * 5)} --> ${at(i * 5 + 1)}\n${i ? 'Come in.' : '[door slams]'}\n`).join('\n'));
+  const made = spawnSync(String(ffmpeg), ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=size=64x64:rate=5:duration=60', '-i', source, '-map', '0:v', '-map', '1:s', '-c:v', 'mpeg4', '-c:s', 'srt', '-metadata:s:s:0', 'language=eng', lib.video]);
+  assert.equal(made.status, 0, String(made.stderr));
+  const started = performance.now();
+  await lib.pass();
+  const seconds = (performance.now() - started) / 1000;
+  assert.equal(lib.read('Film.en.srt').match(/Come in\./g)?.length, 11);
+  // ffmpeg 8 needs half a minute when it is told to keep a pace. A slow machine needs a second or two.
+  assert.ok(seconds < 10, `a minute of video took ${seconds.toFixed(1)}s`);
 });
 
 test('captions: the switch is off by default, checked, and kept in the settings', async (t) => {

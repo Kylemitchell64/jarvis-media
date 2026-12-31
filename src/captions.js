@@ -8,7 +8,7 @@
  * to it under a name no player reads. Captions inside a video are taken out into a
  * file beside it when they hold descriptions. The video itself is never written.
  *
- * Taking captions out reads the whole video, so there is one at a time, slowly,
+ * Taking captions out reads the whole video, so there is one at a time,
  * at the lowest priority, and only while nobody watches. When somebody starts, it
  * stops at once and that video begins again later. What was done is remembered in
  * data/captions.json, keyed by file, so nothing is read twice.
@@ -37,8 +37,6 @@ const LOOK_TIMEOUT_MS = 5000;
 const RETRY_MS = 24 * 60 * 60 * 1000;
 const SAVE_MS = 10 * 1000;
 const PROBE_TIMEOUT_MS = 60 * 1000;
-/** A video is read at most this many times faster than it plays, so the drive has time for others. */
-const READ_SPEED = 40;
 /** Captions are far smaller than this. */
 const MAX_BYTES = 5 * 1024 * 1024;
 /** After a delete, the video may take a moment to go. */
@@ -121,11 +119,12 @@ function readTracks(exe, file) {
 }
 
 /**
- * Take tracks out in one reading. Nothing is decoded but text.
+ * Take tracks out in one reading. Nothing is decoded but text. No -readrate: with only
+ * captions to write, ffmpeg 8 then waits out the gaps between them, an hour for a film.
  * @param {string} file @param {{ track: Track, to: string }[]} wanted
  */
 const extractArgs = (file, wanted) => [
-  '-nostdin', '-hide_banner', '-nostats', '-v', 'error', '-y', '-readrate', String(READ_SPEED), '-i', file,
+  '-nostdin', '-hide_banner', '-nostats', '-v', 'error', '-y', '-i', file,
   ...wanted.flatMap(({ track, to }) => ['-map', `0:${track.index}`, '-c:s', TEXT_CODECS[track.codec].codec, '-f', TEXT_CODECS[track.codec].ext, to]),
 ];
 
@@ -493,4 +492,4 @@ function createCaptions({
   };
 }
 
-module.exports = { createCaptions, extractArgs, labelOf, readTracks };
+module.exports = { createCaptions, labelOf, readTracks };

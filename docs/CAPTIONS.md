@@ -35,7 +35,7 @@ Times, order, styling and encoding stay as they were. SRT, WebVTT and ASS/SSA fi
 
 ## While somebody watches
 
-Nothing runs while anything plays in Plex, Jellyfin or Live TV, a pause included, or while another computer reads a file from here. If Jarvis cannot tell, it waits. Taking captions out means reading the whole video once. That happens one video at a time, at the lowest priority and no faster than 40 times playing speed, without decoding picture or sound. When somebody starts to watch, it stops within a few seconds, and that video is begun again later. Files that were done are remembered in `data/captions.json` and not read again unless they change. ffmpeg comes with Jellyfin; without it only caption files are cleaned.
+Nothing runs while anything plays in Plex, Jellyfin or Live TV, a pause included, or while another computer reads a file from here. If Jarvis cannot tell, it waits. Taking captions out means reading the whole video once. That happens one video at a time, at the lowest priority and as fast as the drive allows, without decoding picture or sound. When somebody starts to watch, it stops within a few seconds, and that video is begun again later. Files that were done are remembered in `data/captions.json` and not read again unless they change. ffmpeg comes with Jellyfin; without it only caption files are cleaned.
 
 ## Getting the original back
 
