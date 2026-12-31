@@ -245,3 +245,35 @@ test('linux restore: --only touches that program, and puts the old files back wh
   assert.doesNotMatch(s.calls(), /warp|plex|jellyfin|qbittorrent|jackett/);
   assert.match(s.calls(), /stop jarvis-media\nstart jarvis-media\n[^]*stop jarvis-media\nstart jarvis-media/);
 });
+
+test('linux restore: on a new computer every folder it creates is given to the program that uses it', { skip }, (t) => {
+  const s = server(t);
+  const folder = backUpAndChange(s);
+  fs.rmSync(s.at('var/lib/qbittorrent/qBittorrent'), { recursive: true });
+  const owners = path.join(s.dir, 'owners');
+  s.stub('chown', `echo "$*" >> "${owners}"`);
+  const { code, out } = s.run('restore.sh', folder, '--only', 'qbittorrent');
+  assert.equal(code, 0, out);
+  const given = fs.readFileSync(owners, 'utf8').split('\n');
+  for (const made of ['', '/data', '/data/nova3']) {
+    assert.ok(given.includes(`qbittorrent:qbittorrent ${s.at(`var/lib/qbittorrent/qBittorrent${made}`)}`), made);
+  }
+});
+
+test('linux backup and restore: a linked folder above a file is not followed', { skip }, (t) => {
+  const s = server(t);
+  assert.equal(s.run('backup.sh').code, 0);
+  const folder = path.join(s.backups, s.made()[0]);
+  const data = s.at('var/lib/qbittorrent/qBittorrent/data');
+  const elsewhere = path.join(s.dir, 'elsewhere');
+  fs.renameSync(data, elsewhere);
+  fs.symlinkSync(elsewhere, data);
+  const backup = s.run('backup.sh');
+  assert.equal(backup.code, 1, backup.out);
+  assert.match(backup.result, /is a link or is under one/);
+
+  fs.rmSync(path.join(elsewhere, 'nova3'), { recursive: true });
+  const restore = s.run('restore.sh', folder, '--only', 'qbittorrent');
+  assert.equal(restore.code, 1, restore.out);
+  assert.deepEqual(fs.readdirSync(elsewhere), []);
+});

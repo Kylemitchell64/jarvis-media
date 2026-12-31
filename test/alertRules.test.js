@@ -93,19 +93,21 @@ test('alert rules: a backup older than 3 days, or none since the timer was insta
   assert.match((await readAll(w))['server-backup'].problems[0].description, /newest good one is 3 days old/);
   w.backup.lastOkAt = null;
   assert.match((await readAll(w))['server-backup'].problems[0].description, /no backup yet/);
+  w.backup = null;
+  assert.deepEqual((await readAll(w))['server-backup'].problems, []);
 });
 
-test('server backup: watched only on Linux with the timer installed; reads what the script saved', async (t) => {
+test('server backup: watched only on Linux, once the timer is installed; reads what the script saved', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-status-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const statusFile = path.join(dir, 'status.json');
   const timerFile = path.join(dir, 'jarvis-backup.timer');
   const linux = createServerBackup({ statusFile, timerFile, platform: 'linux' });
-  assert.equal(linux.supported(), false);
-  fs.writeFileSync(timerFile, '');
   assert.equal(linux.supported(), true);
+  assert.equal(await linux.status(), null);
+  fs.writeFileSync(timerFile, '');
   assert.equal(createServerBackup({ statusFile, timerFile, platform: 'win32' }).supported(), false);
-  assert.equal((await linux.status()).lastOkAt, null);
+  assert.equal((await linux.status())?.lastOkAt, null);
   fs.writeFileSync(statusFile, '{"ok":false,"at":9,"lastOkAt":5,"detail":"not enough room"}\n');
   assert.deepEqual(await linux.status(), { ok: false, lastOkAt: 5000, since: 5000, detail: 'not enough room' });
   fs.writeFileSync(statusFile, 'cut off');

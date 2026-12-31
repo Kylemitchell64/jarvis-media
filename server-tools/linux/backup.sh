@@ -108,7 +108,9 @@ DBCOPY=$HERE/backup-db.js
 
 # Root copies these, and the service users can write there: a link could point
 # at any file on the computer.
-no_link() { [ ! -L "$1" ] || fail "$1 is a link, which is not followed"; }
+BASE=$(realpath -- "${R:-/}")
+BASE=${BASE%/}
+no_link() { [ "$(realpath -- "$1")" = "$BASE$(realpath -ms -- "${1#"$R"}")" ] || fail "$1 is a link or is under one, which is not followed"; }
 
 # --- Room --------------------------------------------------------------------
 need=0
@@ -140,7 +142,7 @@ copy_tree() { # <folder> <path in the backup> [tar options]
   mkdir -p "$to"
   set +e
   trap - ERR
-  tar -C "$from" "$@" -cf - . | tar -C "$to" -xf -
+  tar -C "$from" "$@" -cf - . | tar -C "$to" -xf - --no-same-owner --no-same-permissions
   code=("${PIPESTATUS[@]}")
   trap 'fail "stopped at line $LINENO"' ERR
   set -e
@@ -162,9 +164,11 @@ if [ -d "$APP/.git" ]; then
   runuser -u jarvis -- git -C "$APP" bundle create --quiet - --all > "$NEW/code/jarvis.bundle" || fail 'saving the repository failed'
 else
   mkdir "$NEW/code"
+  no_link "$APP/package.json"
+  [ ! -f "$APP/COMMIT" ] || no_link "$APP/COMMIT"
   {
     sed -n 's/.*"version": *"\([^"]*\)".*/version \1/p' "$APP/package.json" | head -n 1
-    [ ! -f "$APP/COMMIT" ] || [ -L "$APP/COMMIT" ] || echo "commit $(head -c 100 "$APP/COMMIT")"
+    [ ! -f "$APP/COMMIT" ] || echo "commit $(head -c 100 "$APP/COMMIT")"
   } > "$NEW/code/version.txt"
 fi
 

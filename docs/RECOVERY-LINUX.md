@@ -58,7 +58,7 @@ Install Linux Mint 22 or later and its updates. Plug in the USB drive, then:
 
 ```bash
 B=/media/<you>/<drive>/jarvis-<date>-<time>
-(cd "$B" && sudo sha256sum --check --quiet manifest.sha256) && echo 'all files match'
+sudo sh -c 'cd "$1" && sha256sum --check --quiet manifest.sha256' sh "$B" && echo 'all files match'
 sudo cat "$B/backup-info.txt" "$B/packages.txt"
 ```
 
@@ -108,7 +108,7 @@ sudo -u jarvis git -C /var/lib/jarvis/app remote set-url origin https://github.c
 sudo install -d -m 700 -o jarvis -g jarvis /var/lib/jarvis/app/data /var/lib/jarvis/app/logs /var/lib/jarvis/config-backup
 ```
 
-If the backup has a `tv-signing` folder, `sudo install -m 600 -o jarvis -g jarvis "$B"/tv-signing/* /var/lib/jarvis/config-backup/`.
+If the backup has a `tv-signing` folder, `sudo sh -c 'install -m 600 -o jarvis -g jarvis "$1"/tv-signing/* /var/lib/jarvis/config-backup/' sh "$B"`.
 
 A backup made without git holds only `code/version.txt`: clone that version from GitHub instead.
 

@@ -69,8 +69,16 @@ verify || finish failed 'the backup is damaged: its files do not match the manif
 TARGETS=()
 OLDS=()
 
+BASE=$(realpath -- "${R:-/}")
+BASE=${BASE%/}
 set_aside() { # <target>
-  local old=''
+  local old='' parent
+  parent=$(dirname "$1")
+  # The service users can write there, and root must not write through a link.
+  if [ "$(realpath -m -- "$parent")" != "$BASE$(realpath -ms -- "${parent#"$R"}")" ]; then
+    say "  $parent is a link or is under one, which is not followed"
+    return 1
+  fi
   if [ -e "$1" ] || [ -L "$1" ]; then
     old=$1.before-restore-$STAMP
     [ ! -e "$old" ] || return 1
@@ -79,14 +87,14 @@ set_aside() { # <target>
   TARGETS+=("$1")
   OLDS+=("$old")
 }
+make_dir() { # <folder> <user>: and every missing one above it, all the user's
+  [ -d "$1" ] && return 0
+  make_dir "$(dirname "$1")" "$2" && mkdir -m 750 "$1" && chown "$2:$2" "$1"
+}
 # put <saved file or folder> <target> <user> <mode>
 put() {
-  local parent
-  parent=$(dirname "$2")
-  if [ ! -d "$parent" ]; then
-    install -d -m 750 "$parent" && chown "$3:$3" "$parent" || return 1
-  fi
   set_aside "$2" || return 1
+  make_dir "$(dirname "$2")" "$3" || return 1
   cp -R --preserve=timestamps "$1" "$2" || return 1
   chown -R "$3:$3" "$2" || return 1
   chmod -R "$4" "$2"
@@ -97,7 +105,7 @@ carry_over() { # <from data> <to data>
   [ -d "$1" ] || return 0
   while IFS= read -r -d '' dir; do
     rel=${dir#"$1"/}
-    mkdir -p "$2/$(dirname "$rel")" && mv "$dir" "$2/$rel" || return 1
+    make_dir "$(dirname "$2/$rel")" jarvis && mv "$dir" "$2/$rel" || return 1
   done < <(find "$1" -type d \( -name kept -o -name tsnet \) -prune -print0)
 }
 roll_back() {

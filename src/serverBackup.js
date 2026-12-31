@@ -26,11 +26,17 @@ const TIMER_FILE = '/etc/systemd/system/jarvis-backup.timer';
  * @param {string} [options.platform]
  */
 function createServerBackup({ statusFile = STATUS_FILE, timerFile = TIMER_FILE, platform = process.platform } = {}) {
-  const supported = () => platform === 'linux' && fs.existsSync(timerFile);
+  const supported = () => platform === 'linux';
 
-  /** @returns {Promise<ServerBackup>} */
+  /** @returns {Promise<ServerBackup | null>} null while the timer is not installed */
   async function status() {
-    const installed = (await fs.promises.stat(timerFile)).mtimeMs;
+    let installed;
+    try {
+      installed = (await fs.promises.stat(timerFile)).mtimeMs;
+    } catch (/** @type {any} */ err) {
+      if (err?.code !== 'ENOENT') throw err;
+      return null;
+    }
     let text;
     try {
       text = await fs.promises.readFile(statusFile, 'utf8');

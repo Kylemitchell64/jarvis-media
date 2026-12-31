@@ -137,7 +137,9 @@ function createAlertRules({ diskWatch, driveHealth, serviceStatus, plex, stack, 
     rules.push({
       id: 'server-backup', name: 'The nightly backup of this server', everyMs: 5 * MINUTE_MS, repeatMs: DAY_MS,
       async read() {
-        const { ok, lastOkAt, since, detail } = await serverBackup.status();
+        const state = await serverBackup.status();
+        if (!state) return { problems: [] };
+        const { ok, lastOkAt, since, detail } = state;
         const late = now() - since > BACKUP_MAX_AGE_MS;
         if (ok && !late) return { problems: [] };
         const age = lastOkAt === null ? 'There is no backup yet.' : `The newest good one is ${Math.floor((now() - lastOkAt) / DAY_MS)} days old.`;
