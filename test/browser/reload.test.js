@@ -67,7 +67,9 @@ describe('reload with a slow app.js', () => {
         await openHome(page, `${preview.url}/${size.query}`);
 
         const runApp = await hold(page, APP_JS);
-        const answerHome = await hold(page, '**/api/home');
+        // Every answer waits, not only /api/home: a row that arrives first (Continue
+        // Watching) pushes the placeholders down, which is not the handover.
+        const answerData = await hold(page, '**/api/**');
         await page.reload({ waitUntil: 'commit' });
         await assertOnlyLoading(page);
         const loading = await places(page);
@@ -78,7 +80,7 @@ describe('reload with a slow app.js', () => {
         await page.waitForSelector('.boot', { state: 'detached' });
         await page.waitForSelector('#app:not([v-cloak])');
         assert.deepEqual(await places(page), loading, 'something moved when the page took over');
-        answerHome();
+        answerData();
         await page.waitForFunction(() => !document.querySelector('.sk-card, .sk-hero'));
         assert.deepEqual(errors, []);
       } finally {
