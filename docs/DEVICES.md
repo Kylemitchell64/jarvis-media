@@ -132,7 +132,8 @@ sudo bash /opt/jarvis-tools/update.sh <full commit>    # that one: the way back 
 - It refuses while something is playing, over local changes or local commits, and while another update runs. Live TV and files streaming to another computer count. A server that cannot say whether something is playing is refused too; `--even-if-down` is for repairing one that does not answer, and changes nothing while it does.
 - Before anything stops, the new version's packages are installed in a folder of their own and it is started on a spare port in trial mode. A failure here leaves the live site alone.
 - Then it stops Jarvis, saves the settings and `data/` (without `data/kept`) in `/var/lib/jarvis-update/backups`, ten kept, switches, starts and waits for `/api/health`. If the new version is not healthy, the old code, packages, settings and data go back by themselves; what the failed one wrote is kept as `failed-state.tar` beside the backup.
-- Cut off halfway (a power cut), the next run finishes the job. A rollback that did not get the settings and data back is finished first, from the same backup.
+- Cut off halfway (a power cut), the next run finishes the job. If Jarvis came up healthy on the code it has, that counts as finished and nothing is rolled back to the older backup.
+- If a rollback cannot put the settings and data back (a full disk), Jarvis is left stopped; free some space and run the command again, which finishes it from the same backup.
 - It ends with one `RESULT:` line, and each update is a line in `logs/deploy.log`. The full output is in `journalctl -u jarvis-update`.
 
 The unit runs the copy in `/opt/jarvis-tools`, which belongs to root, never a script from the live folder that `jarvis` can write to. So a newer updater is not taken by itself: the result says when the repository has another one, and the install command above takes it. The polkit rule lets `jarvis` start that one unit and nothing else.

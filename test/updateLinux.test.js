@@ -245,8 +245,10 @@ test('updater: without a config file the port is the one in .env', { skip }, (t)
 test('updater: a rollback that could not put the data back is finished from the same backup', { skip }, (t) => {
   const s = server(t, { unhealthy: '', migrates: '' });
   s.set('disk-full', '');
-  assert.match(s.update().result, /is not healthy either/);
-  assert.equal(s.live('data/list.json'), null);
+  assert.match(s.update().result, /could not be put back, so Jarvis is left stopped/);
+  assert.match(s.calls(), /stop jarvis-media.service\n$/);
+  assert.equal(s.live('jarvis-config.json'), '{"port":8090}');
+  assert.equal(s.live('data/list.json'), 'new format');
 
   fs.rmSync(path.join(s.stub, 'disk-full'));
   const run = s.update();
@@ -309,6 +311,7 @@ test('updater: cut off halfway, the next run finishes the job', { skip }, (t) =>
   assert.match(s.marker(), new RegExp(`^${s.first} `));
   assert.equal(s.live('logs/deploy-in-progress'), `${s.first}\n`);
 
+  fs.rmSync(path.join(s.stub, 'running'));
   const run = s.update();
   assert.equal(run.code, 0, run.out);
   assert.match(run.out, /The last update was cut off/);
@@ -333,12 +336,30 @@ test('updater: cut off and then unable to prepare, it goes back instead of stayi
   const s = server(t);
   s.set('cut', '');
   assert.equal(s.update().signal, 'SIGKILL');
+  fs.rmSync(path.join(s.stub, 'running'));
   s.set('no-registry', '');
   const run = s.update();
   assert.match(run.result, /was rolled back \(npm ci failed\)\. Back on [0-9a-f]{7} and healthy/, run.out);
   assert.equal(s.head(), s.first);
   assert.equal(s.live('node_modules/installed-for'), '{"version":"1"}\n');
   assert.equal(s.marker(), null);
+});
+
+test('updater: cut off but healthy since, a later failure does not roll newer data back', { skip }, (t) => {
+  const s = server(t);
+  s.set('cut', '');
+  assert.equal(s.update().signal, 'SIGKILL');
+  fs.writeFileSync(path.join(s.app, 'data', 'list.json'), 'written weeks later');
+  const third = s.commit('third', { 'package.json': '{"version":"3"}\n' });
+  s.set('green', JSON.stringify([third, s.next]));
+  s.set('no-registry', '');
+  const run = s.update();
+  assert.match(run.result, /The live site was not changed/, run.out);
+  assert.equal(s.head(), s.next);
+  assert.equal(s.live('data/list.json'), 'written weeks later');
+  assert.equal(s.marker(), null);
+  assert.equal(s.live('logs/deploy-in-progress'), null);
+  assert.ok(!fs.existsSync(path.join(s.root, 'var/lib/jarvis/update-old-modules')));
 });
 
 test('updater: a second run at the same time is refused', { skip }, async (t) => {

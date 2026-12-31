@@ -473,6 +473,12 @@ test('update on Linux: the button refuses while a Live TV screen is on', async (
   assert.ok(fake.calls.includes(START));
 });
 
+test('update on Linux: a copy without git is not told about the updater', async () => {
+  const { update, answers } = makeLinux({ root: checkout({ git: false }) });
+  answers['systemctl show --property=LoadState,ActiveState jarvis-update.service'] = unitSays('not-found', 'inactive');
+  assert.equal((await update.status()).reason, 'not-git');
+});
+
 test('update on Linux: without the unit the page is told that updates are by hand', async () => {
   for (const show of [unitSays('not-found', 'inactive'), failure('ENOENT')]) {
     const { update, calls, asked } = makeLinux({ table: { ...LINUX, [SHOW]: show } });

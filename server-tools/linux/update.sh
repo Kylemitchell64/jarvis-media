@@ -22,6 +22,7 @@ APP=$ROOT/var/lib/jarvis/app
 PREP=$ROOT/var/lib/jarvis/update-new
 TRIAL_DATA=$ROOT/var/lib/jarvis/update-trial-data
 OLD_MODULES=$ROOT/var/lib/jarvis/update-old-modules
+RESTORE=$ROOT/var/lib/jarvis/update-restore
 STATE=$ROOT/var/lib/jarvis-update
 BACKUPS=$STATE/backups
 MARKER=$STATE/deploy-in-progress
@@ -64,7 +65,7 @@ stop_trial() {
 }
 cleanup() {
   stop_trial
-  [ ! -e "$PREP" ] && [ ! -e "$TRIAL_DATA" ] || j rm -rf "$PREP" "$TRIAL_DATA"
+  [ ! -e "$PREP" ] && [ ! -e "$TRIAL_DATA" ] && [ ! -e "$RESTORE" ] || j rm -rf "$PREP" "$TRIAL_DATA" "$RESTORE"
 }
 
 # The port server.js takes: "port" of jarvis-config.json, or PORT of .env when there
@@ -229,11 +230,24 @@ backup() {
   find "$BACKUPS" -mindepth 1 -maxdepth 1 -type d | sort -r | tail -n +$((BACKUPS_KEPT + 1)) | while read -r dir; do rm -rf "$dir"; done
 }
 
+# The backup is unpacked beside the live folder first, and the settings files are
+# renamed into place: the server is never without them, not even after a power cut.
 restore_state() {
   [ -f "$BACKUP/state.tar" ] || return 1
-  [ -f "$BACKUP/failed-state.tar" ] || save_state "$BACKUP/failed-state.tar" || say 'The failed version'"'"'s data could not be kept.'
-  j sh -c 'cd "$1" && rm -rf jarvis-config.json .env stack.json && { [ ! -d data ] || find data -mindepth 1 -maxdepth 1 ! -name kept -exec rm -rf {} +; }' sh "$APP" &&
-    j tar -xpf - -C "$APP" <"$BACKUP/state.tar"
+  save_state "$BACKUP/failed-state.tar" || say 'The failed version'"'"'s data could not be kept.'
+  j rm -rf "$RESTORE" && j mkdir -p "$RESTORE" && j tar -xpf - -C "$RESTORE" <"$BACKUP/state.tar" &&
+    j sh -c 'cd "$1" || exit 1
+      restored=" "
+      for f in jarvis-config.json .env stack.json; do
+        [ -e "$2/$f" ] || continue
+        mv -f "$2/$f" "$f" || exit 1
+        restored="$restored$f "
+      done
+      for f in jarvis-config.json .env stack.json; do
+        case $restored in *" $f "*) ;; *) rm -f "$f" || exit 1 ;; esac
+      done
+      [ ! -d data ] || find data -mindepth 1 -maxdepth 1 ! -name kept -exec rm -rf {} + || exit 1
+      [ ! -d "$2/data" ] || { mkdir -p data && find "$2/data" -mindepth 1 -maxdepth 1 -exec mv -t data {} +; }' sh "$APP" "$RESTORE"
 }
 
 # --- The switch --------------------------------------------------------------
@@ -261,7 +275,9 @@ go_back() {
     j rm -rf "$APP/node_modules" && j mv "$OLD_MODULES" "$APP/node_modules" || ok=no
   fi
   g checkout --quiet --force -B main "$FROM" || ok=no
-  if restore_state; then say "$FROM $BACKUP" >"$MARKER"; else ok=no; fi
+  restore_state ||
+    finish failed rolled-back "$(short "$TO") was rolled back ($1), but the settings and data could not be put back, so Jarvis is left stopped. Free some space if the disk is full, then run sudo bash /opt/jarvis-tools/update.sh. The backup is in $BACKUP"
+  say "$FROM $BACKUP" >"$MARKER"
   PORT=$(live_port)
   systemctl start "$SERVICE" || ok=no
   if [ $ok = yes ] && wait_healthy "$FROM"; then
@@ -312,12 +328,21 @@ main() {
   if [ -f "$MARKER" ]; then
     read -r FROM BACKUP TO <"$MARKER" || true
     if [[ $FROM =~ ^[0-9a-f]{40}$ ]]; then
-      INTERRUPTED=yes
-      say "The last update was cut off, so this one is done in full. Before it: $(short "$FROM")."
       # A checkout cut off halfway leaves a lock and changed files. They are kept in a stash.
       j rm -f "$APP/.git/index.lock"
-      [ -z "$(g status --porcelain)" ] ||
-        g -c user.name=jarvis -c user.email=jarvis@localhost stash push --quiet --include-untracked -m 'left by a cut-off update'
+      running=$(health_commit "$PORT")
+      if [ -z "$TO" ] && [ -n "$running" ] && [[ $(g rev-parse HEAD) == "$running"* ]] && [ -z "$(g status --porcelain || say unknown)" ]; then
+        # What runs now works, and its data is newer than the backup: nothing to go back to.
+        say 'The last update was cut off, but Jarvis is healthy on the code it has, so it counts as finished.'
+        clear_marker
+        j rm -rf "$OLD_MODULES"
+        FROM='' BACKUP=''
+      else
+        INTERRUPTED=yes
+        say "The last update was cut off, so this one is done in full. Before it: $(short "$FROM")."
+        [ -z "$(g status --porcelain)" ] ||
+          g -c user.name=jarvis -c user.email=jarvis@localhost stash push --quiet --include-untracked -m 'left by a cut-off update'
+      fi
     else
       FROM='' BACKUP='' TO=''
     fi

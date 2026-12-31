@@ -285,9 +285,9 @@ function createUpdate({
 
   /** @returns {Promise<Probe>} */
   async function inspect() {
-    if (linux && !(await unit()).installed) return { state: 'unsupported', reason: 'no-updater' };
     // Git's own files, not the server's commit: a ZIP install has none.
     if (!fs.existsSync(path.join(rootDir, '.git'))) return { state: 'unsupported', reason: 'not-git' };
+    if (linux && !(await unit()).installed) return { state: 'unsupported', reason: 'no-updater' };
     let branch;
     try {
       branch = (await git(['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
