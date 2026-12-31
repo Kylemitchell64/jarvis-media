@@ -146,6 +146,8 @@ printf '[Service]\nExecStart=\nExecStart=/opt/jarvis-tools/node/bin/node server.
 sudo systemctl daemon-reload
 ```
 
+The Update button's script and polkit rule are not in the backup. Install them as under [Updating on Linux](DEVICES.md#updating-on-linux).
+
 On a laptop, keep it running with the lid closed:
 
 ```bash
