@@ -251,6 +251,7 @@ test('updater: a rollback that could not put the data back is finished from the 
   assert.equal(s.live('data/list.json'), 'new format');
 
   fs.rmSync(path.join(s.stub, 'disk-full'));
+  fs.writeFileSync(path.join(s.app, 'data', 'list.json'), 'half written');
   const run = s.update();
   assert.match(run.result, /the last rollback was not finished\)\. Back on [0-9a-f]{7} and healthy/, run.out);
   assert.equal(s.head(), s.first);
@@ -258,6 +259,27 @@ test('updater: a rollback that could not put the data back is finished from the 
   assert.equal(s.live('jarvis-config.json'), '{"port":8090}');
   assert.equal(s.backups().length, 1);
   assert.equal(fromTar(path.join(s.backups()[0], 'failed-state.tar'), 'data/list.json'), 'new format');
+  assert.equal(s.marker(), null);
+});
+
+test('updater: a server healthy again after an unfinished rollback keeps its newer data', { skip }, (t) => {
+  const s = server(t, { unhealthy: '', migrates: '' });
+  s.set('disk-full', '');
+  assert.match(s.update().result, /left stopped/);
+  const [kept] = s.backups();
+
+  // A reboot starts the old version, which is used for a while.
+  fs.rmSync(path.join(s.stub, 'disk-full'));
+  s.set('running', s.first.slice(0, 7));
+  fs.writeFileSync(path.join(s.app, 'data', 'list.json'), 'written weeks later');
+  // The backups are named by the second.
+  spawnSync('sleep', ['1']);
+  const run = s.update();
+  assert.ok(run.result.endsWith(`An earlier roll-back did not finish; its backup is kept in ${kept}`), run.out);
+  assert.equal(s.live('data/list.json'), 'written weeks later');
+  assert.equal(s.backups().length, 2);
+  assert.equal(fromTar(path.join(kept, 'state.tar'), 'data/list.json'), 'old format');
+  assert.equal(fromTar(path.join(kept, 'failed-state.tar'), 'data/list.json'), 'new format');
   assert.equal(s.marker(), null);
 });
 

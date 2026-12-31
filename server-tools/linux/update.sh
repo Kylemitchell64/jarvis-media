@@ -37,7 +37,7 @@ HEALTH_ANSWER_SECONDS=60
 BACKUPS_KEPT=10
 GREEN_RUNS_CHECKED=30
 
-FROM='' TO='' TRIAL_PID=''
+FROM='' TO='' NOTE='' TRIAL_PID=''
 
 say() { printf '%s\n' "$*"; }
 short() { printf '%s' "${1:0:7}"; }
@@ -50,10 +50,10 @@ g() { j git -C "$APP" "$@"; }
 # finish <ok|failed> <word for the log> <what happened>
 finish() {
   if [ -d "$APP/logs" ]; then
-    printf '%s %s %s -> %s %s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "$2" "$(short "$FROM")" "$(short "$TO")" "$3" |
+    printf '%s %s %s -> %s %s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "$2" "$(short "$FROM")" "$(short "$TO")" "$3$NOTE" |
       j tee -a "$APP/logs/deploy.log" >/dev/null || say 'logs/deploy.log could not be written.'
   fi
-  say "RESULT: $1 - $3"
+  say "RESULT: $1 - $3$NOTE"
   [ "$1" = ok ] && exit 0
   exit 1
 }
@@ -234,7 +234,7 @@ backup() {
 # renamed into place: the server is never without them, not even after a power cut.
 restore_state() {
   [ -f "$BACKUP/state.tar" ] || return 1
-  save_state "$BACKUP/failed-state.tar" || say 'The failed version'"'"'s data could not be kept.'
+  [ -f "$BACKUP/failed-state.tar" ] || save_state "$BACKUP/failed-state.tar" || say 'The failed version'"'"'s data could not be kept.'
   j rm -rf "$RESTORE" && j mkdir -p "$RESTORE" && j tar -xpf - -C "$RESTORE" <"$BACKUP/state.tar" &&
     j sh -c 'cd "$1" || exit 1
       restored=" "
@@ -330,18 +330,18 @@ main() {
     if [[ $FROM =~ ^[0-9a-f]{40}$ ]]; then
       # A checkout cut off halfway leaves a lock and changed files. They are kept in a stash.
       j rm -f "$APP/.git/index.lock"
-      running=$(health_commit "$PORT")
-      if [ -z "$TO" ] && [ -n "$running" ] && [[ $(g rev-parse HEAD) == "$running"* ]] && [ -z "$(g status --porcelain || say unknown)" ]; then
-        # What runs now works, and its data is newer than the backup: nothing to go back to.
-        say 'The last update was cut off, but Jarvis is healthy on the code it has, so it counts as finished.'
+      [ -z "$(g status --porcelain)" ] ||
+        g -c user.name=jarvis -c user.email=jarvis@localhost stash push --quiet --include-untracked -m 'left by a cut-off update'
+      if [ -n "$(health_commit "$PORT")" ]; then
+        # What runs now works, and its data is newer than any backup: nothing is put back.
+        [ -z "$TO" ] || NOTE=". An earlier roll-back did not finish; its backup is kept in $BACKUP"
+        say 'The last update was cut off, but Jarvis is healthy, so nothing is put back.'
         clear_marker
         j rm -rf "$OLD_MODULES"
-        FROM='' BACKUP=''
+        FROM='' BACKUP='' TO=''
       else
         INTERRUPTED=yes
         say "The last update was cut off, so this one is done in full. Before it: $(short "$FROM")."
-        [ -z "$(g status --porcelain)" ] ||
-          g -c user.name=jarvis -c user.email=jarvis@localhost stash push --quiet --include-untracked -m 'left by a cut-off update'
       fi
     else
       FROM='' BACKUP='' TO=''
