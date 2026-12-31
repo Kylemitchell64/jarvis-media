@@ -113,6 +113,16 @@ const inCapitals = (s) => /\p{Lu}/u.test(s) && !/\p{Ll}/u.test(s);
 const plain = (s) => s.replaceAll(TAG, '').replaceAll(CUT, '').replace(/[’‘]/g, '\'').replace(/\s+/g, ' ').trim();
 
 /**
+ * The text around the styling tags, and the tags: one more piece of text than tags.
+ * @param {string} text
+ */
+function splitTags(text) {
+  const tags = [...text.matchAll(TAGS)];
+  const ends = tags.map((t) => t.index + t[0].length);
+  return { said: [0, ...ends].map((from, i) => text.slice(from, tags[i]?.index)), tags: tags.map((t) => t[0]) };
+}
+
+/**
  * Whether these words name one sound: "door slams", "Ann sighs softly".
  * @param {string} words @param {boolean} loud in capitals without brackets, where less is certain
  */
@@ -179,9 +189,8 @@ function mend(line) {
  */
 function cleanCue(text, capitals) {
   if (text.length > LONGEST_CUE || text.includes(CUT) || text.includes(TAG)) return text;
-  /** @type {string[]} */
-  const tags = [];
-  const start = text.replace(TAGS, (tag) => { tags.push(tag); return TAG; });
+  const { said: around, tags } = splitTags(text);
+  const start = around.join(TAG);
   const words = plain(start);
   if (NOTE.test(words) && /^[♪♫♬\s-]+$/.test(words)) return null;
   if (!capitals && inCapitals(words) && !TALKS.test(words) && namesSounds(words, true)) return null;
@@ -288,12 +297,12 @@ function looksEnglish(text) {
 function cleanText(text, format) {
   let pieces = format === 'ass' ? splitAss(text) : splitTimed(text, format === 'vtt');
   const cues = pieces.filter((p) => p.cue).length;
-  const english = looksEnglish(pieces.filter((p) => p.cue).map((p) => plain(p.text.replace(TAGS, ' ').replace(/\\[Nn]/g, ' '))).join(' '));
+  const english = looksEnglish(pieces.filter((p) => p.cue).map((p) => plain(splitTags(p.text).said.join(' ').replace(/\\[Nn]/g, ' '))).join(' '));
   let removed = 0;
   // Until nothing changes, so that cleaning the result again finds nothing.
   for (let round = 0, again = true; again && round < MAX_ROUNDS; round++) {
     again = false;
-    const said = pieces.filter((p) => p.cue).map((p) => plain(p.text.replace(TAGS, ''))).filter((t) => /\p{L}/u.test(t));
+    const said = pieces.filter((p) => p.cue).map((p) => plain(splitTags(p.text).said.join(''))).filter((t) => /\p{L}/u.test(t));
     const capitals = said.filter(inCapitals).length > said.length * CAPITALS_SHARE;
     /** @type {Piece[]} */
     const kept = [];
