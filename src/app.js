@@ -281,11 +281,13 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     roots: rootsOf(s),
     items: (await plex.json(`/library/sections/${s.key}/all?type=${s.type === 'show' ? 4 : 1}`)).Metadata || [],
   })));
+  // Before a restart or a rewrite of files, Live TV and other computers count too. liveTv and share are created below.
+  const nothingPlaying = async () => !liveTv.watching() && !share.inUse() && idle();
   const ffmpeg = findFfmpeg();
-  // Captions without descriptions of sounds. liveTv and share are created below; this only runs later.
+  // Captions without descriptions of sounds.
   const captions = createCaptions({
     enabled: settings.cleanCaptions, libraries, ffmpeg, logger, now,
-    idle: async () => !liveTv.watching() && !share.inUse() && idle(),
+    idle: nothingPlaying,
     roots: async () => (await mediaSections()).flatMap(rootsOf),
     downloads: async () => (config.takesDownloads ? downloadList() : []),
     scanFolder: (folder, reason) => plexScanner.scanFolder(folder, reason, false),
@@ -512,7 +514,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   api.use(computerRoutes({ computers, share, diskUsage: system.diskUsage, logger }));
   api.use(shareRoutes({ computers, share }));
   api.use(incoming.router);
-  api.use(createRestart({ name: computers.name, idle, logger, ...restartOptions }).router);
+  api.use(createRestart({ name: computers.name, idle: nothingPlaying, logger, ...restartOptions }).router);
   if (!config.mainServer) api.use(backups.router);
   api.use(copyRoutes({ snapshot, keptCopies, computers }));
   api.use(setupRoutes({ rootDir: config.rootDir }));
@@ -535,7 +537,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     logger,
     now,
     request: requestFor('GitHub'),
-    idle,
+    idle: nothingPlaying,
     ...updateOptions,
   });
   api.use(updateRoutes({ update }));

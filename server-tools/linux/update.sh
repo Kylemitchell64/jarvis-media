@@ -4,7 +4,7 @@
 #
 #   sudo bash /opt/jarvis-tools/update.sh                  the newest commit on main that passed CI
 #   sudo bash /opt/jarvis-tools/update.sh <full commit>    that commit (on main and passed CI)
-#   add --even-if-down to repair a server that cannot say whether something is playing
+#   add --even-if-down to repair a server that does not answer
 #
 # Run the installed copy, never the one in the live folder: the user jarvis can
 # write there, and this runs as root. install-updater.sh puts it in place, with
@@ -65,12 +65,23 @@ cleanup() {
   [ ! -e "$PREP" ] && [ ! -e "$TRIAL_DATA" ] || j rm -rf "$PREP" "$TRIAL_DATA"
 }
 
-# The "port" of jarvis-config.json, which only jarvis needs to be able to read.
+# The port server.js takes: "port" of jarvis-config.json, or PORT of .env when there
+# is no config file. Only jarvis needs to be able to read either.
 live_port() {
-  j cat "$APP/jarvis-config.json" 2>/dev/null | python3 -I -c '
+  if j test -e "$APP/jarvis-config.json"; then
+    j cat "$APP/jarvis-config.json" 2>/dev/null | python3 -I -c '
 import json, sys
 try: print(int(json.load(sys.stdin).get("port") or 8090))
 except Exception: print(8090)'
+  else
+    j cat "$APP/.env" 2>/dev/null | python3 -I -c '
+import re, sys
+port = "8090"
+for line in sys.stdin.buffer.read().decode("utf-8-sig", "replace").splitlines():
+    m = re.match(r"\s*(?:export\s+)?PORT\s*=\s*([\x22\x27`]?)\s*(\d+)\s*\1\s*(?:#.*)?$", line)
+    if m: port = m[2]
+print(port)'
+  fi
 }
 
 # The commit /api/health reports on a port; nothing unless the server says it is ok.
@@ -112,14 +123,13 @@ check_playing() {
   plex=$(ask /api/plex/playing items)
   [ "$plex" != yes ] || refuse 'something is playing'
   if [ "${plex:-unknown}" != no ]; then
-    [ "$EVEN_IF_DOWN" = yes ] && return 0
     # A cut-off update can leave a server that does not start: that is what this run repairs.
-    [ "$INTERRUPTED" = yes ] && [ -z "$(health_commit "$PORT")" ] && return 0
+    { [ "$EVEN_IF_DOWN" = yes ] || [ "$INTERRUPTED" = yes ]; } && [ -z "$(health_commit "$PORT")" ] && return 0
     refuse 'Jarvis could not say whether something is playing (--even-if-down repairs a server that is down)'
   fi
-  # The same question as before a restart, which counts Jellyfin too.
+  # The same question as before a restart, which counts Jellyfin, Live TV and shared files too.
   any=$(ask /api/restart watching)
-  [ "$any" != yes ] || refuse 'something is playing, or Jarvis cannot tell'
+  [ "$any" = no ] || refuse 'something is playing, or Jarvis cannot tell'
 }
 
 # The commits of the last green runs of ci.yml on main, from GitHub's public API.
@@ -213,7 +223,7 @@ backup() {
 
 restore_state() {
   [ -f "$BACKUP/state.tar" ] || return 1
-  save_state "$BACKUP/failed-state.tar" || say 'The failed version'"'"'s data could not be kept.'
+  [ -f "$BACKUP/failed-state.tar" ] || save_state "$BACKUP/failed-state.tar" || say 'The failed version'"'"'s data could not be kept.'
   j sh -c 'cd "$1" && rm -rf jarvis-config.json .env stack.json && { [ ! -d data ] || find data -mindepth 1 -maxdepth 1 ! -name kept -exec rm -rf {} +; }' sh "$APP" &&
     j tar -xpf - -C "$APP" <"$BACKUP/state.tar"
 }
@@ -236,12 +246,15 @@ switch_over() {
 go_back() {
   local ok=yes
   say "Update failed ($1). Going back to $(short "$FROM")..."
+  # A third word in the marker: the settings and data are not put back yet.
+  say "$FROM $BACKUP $TO" >"$MARKER" || ok=no
   systemctl stop "$SERVICE" || ok=no
   if j test -d "$OLD_MODULES"; then
     j rm -rf "$APP/node_modules" && j mv "$OLD_MODULES" "$APP/node_modules" || ok=no
   fi
   g checkout --quiet --force -B main "$FROM" || ok=no
-  restore_state || ok=no
+  if restore_state; then say "$FROM $BACKUP" >"$MARKER"; else ok=no; fi
+  PORT=$(live_port)
   systemctl start "$SERVICE" || ok=no
   if [ $ok = yes ] && wait_healthy "$FROM"; then
     clear_marker
@@ -289,7 +302,7 @@ main() {
 
   PORT=$(live_port)
   if [ -f "$MARKER" ]; then
-    read -r FROM BACKUP <"$MARKER" || true
+    read -r FROM BACKUP TO <"$MARKER" || true
     if [[ $FROM =~ ^[0-9a-f]{40}$ ]]; then
       INTERRUPTED=yes
       say "The last update was cut off, so this one is done in full. Before it: $(short "$FROM")."
@@ -298,13 +311,17 @@ main() {
       [ -z "$(g status --porcelain)" ] ||
         g -c user.name=jarvis -c user.email=jarvis@localhost stash push --quiet --include-untracked -m 'left by a cut-off update'
     else
-      FROM='' BACKUP=''
+      FROM='' BACKUP='' TO=''
     fi
   fi
 
   [ -z "$(g status --porcelain || say unknown)" ] || refuse "$APP has uncommitted changes. Commit or discard them first"
   branch=$(g rev-parse --abbrev-ref HEAD)
   [ "$branch" = main ] || refuse "the live copy is on '$branch', and only main is updated"
+  if [ -n "$TO" ]; then
+    check_playing
+    go_back 'the last rollback was not finished'
+  fi
   g fetch --quiet origin main || refuse 'git fetch failed. Is this computer online?'
   head=$(g rev-parse HEAD)
   g merge-base --is-ancestor "$head" origin/main || refuse 'the live copy has commits that are not on main'

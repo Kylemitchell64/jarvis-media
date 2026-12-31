@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { startApp } = require('./helpers');
+const { startApp, json } = require('./helpers');
 const { createUpdate, launchDetached, greenShas, pickTarget, cleanTitle, REFUSALS, CHECK_EVERY_MS } = require('../src/update');
 
 // Made-up commits: 40 hex digits, the shape git prints.
@@ -449,6 +449,28 @@ test('update on Linux: nothing starts while something plays', async () => {
   const { update, calls } = makeLinux({ idle: false });
   await assert.rejects(update.startUpdate(), (/** @type {any} */ err) => err.status === 409 && /playing/.test(err.message));
   assert.ok(!calls.includes(START));
+});
+
+test('update on Linux: the button refuses while a Live TV screen is on', async (t) => {
+  const fake = fakeRun(LINUX);
+  const app = await startApp({
+    rootDir: checkout(),
+    updateOptions: { platform: 'linux', run: fake.run },
+    upstream: ({ url }) => {
+      if (url.host === 'api.github.com') return json({ workflow_runs: [{ head_sha: GREEN }] });
+      return url.pathname === '/status/sessions' ? json({ MediaContainer: {} }) : undefined;
+    },
+  });
+  t.after(app.close);
+  // Turning a real screen on needs a library and a converter.
+  app.services.liveTv.watching = () => true;
+  const refused = await app.api('/api/update', { method: 'POST', headers: WRITE });
+  assert.equal(refused.status, 409);
+  assert.match(refused.data.error, /playing/);
+  assert.ok(!fake.calls.includes(START));
+  app.services.liveTv.watching = () => false;
+  assert.equal((await app.api('/api/update', { method: 'POST', headers: WRITE })).status, 202);
+  assert.ok(fake.calls.includes(START));
 });
 
 test('update on Linux: without the unit the page is told that updates are by hand', async () => {

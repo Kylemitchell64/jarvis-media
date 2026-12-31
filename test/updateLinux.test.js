@@ -9,6 +9,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 const { spawn, spawnSync, execFileSync } = require('node:child_process');
 
 const LINUX_TOOLS = path.join(__dirname, '..', 'server-tools', 'linux');
@@ -18,6 +19,7 @@ const ORIGIN_URL = 'https://github.com/example/jarvis-media';
 
 const STUBS = {
   runuser: '#!/bin/sh\nshift 3\nexec "$@"\n',
+  tar: '#!/bin/sh\n[ "$1" != -xpf ] || [ ! -e "$STUB/disk-full" ] || exit 2\nPATH=/usr/bin:/bin exec tar "$@"\n',
   npm: '#!/bin/sh\n# npm ci --prefix <folder> ...\n[ ! -e "$STUB/no-registry" ] || exit 1\nmkdir -p "$3/node_modules" && cp "$3/package.json" "$3/node_modules/installed-for"\n',
   systemctl: `#!/usr/bin/env node
 const fs = require('node:fs'), path = require('node:path'), { execFileSync } = require('node:child_process');
@@ -43,7 +45,7 @@ if (url.startsWith('https://api.github.com/repos/example/jarvis-media/')) {
   say({ workflow_runs: JSON.parse(read(path.join(stub, 'green'))).map((head_sha) => ({ head_sha })) });
 } else {
   const { port, pathname } = new URL(url);
-  if (port !== '8090') {
+  if (port !== (read(path.join(stub, 'port')) ?? '8090')) {
     const commit = read(path.join(root, 'update-new', 'COMMIT'));
     if (commit === null || fs.existsSync(path.join(root, 'update-new', 'unstartable'))) process.exit(7);
     say({ ok: true, commit: commit.slice(0, 7) });
@@ -102,7 +104,7 @@ function server(t, added = {}) {
 
   git(origin, 'init', '-q', '-b', 'main');
   const first = commit('first', {
-    '.gitignore': 'data/\nlogs/\nnode_modules/\njarvis-config.json\n',
+    '.gitignore': '.env\ndata/\nlogs/\nnode_modules/\njarvis-config.json\n',
     'package.json': '{"version":"1"}\n',
     'server.js': 'setInterval(() => {}, 1000);\n',
     'src/config.js': '// JARVIS_TRIAL\n',
@@ -212,10 +214,12 @@ test('updater: nothing changes while something plays, or when that cannot be ask
   s.set('playing', '{"items":[]}');
   s.set('restart', '{"watching":true}');
   refused(/something is playing, or Jarvis cannot tell/);
-
+  s.set('restart', 'error');
+  refused(/something is playing, or Jarvis cannot tell/);
+  refused(/something is playing, or Jarvis cannot tell/, '--even-if-down');
+  s.set('restart', '{"watching":false}');
   s.set('playing', 'error');
-  assert.equal(s.update('--even-if-down').code, 0);
-  assert.equal(s.head(), s.next);
+  refused(/could not say whether something is playing/, '--even-if-down');
 });
 
 test('updater: a server that is down is updated only with --even-if-down', { skip }, (t) => {
@@ -225,6 +229,33 @@ test('updater: a server that is down is updated only with --even-if-down', { ski
   const run = s.update('--even-if-down');
   assert.equal(run.code, 0, run.out);
   assert.equal(s.head(), s.next);
+});
+
+test('updater: without a config file the port is the one in .env', { skip }, (t) => {
+  const s = server(t);
+  fs.rmSync(path.join(s.app, 'jarvis-config.json'));
+  fs.writeFileSync(path.join(s.app, '.env'), '# PORT=1\nPORT="8095" # moved\n');
+  s.set('port', '8095');
+  const run = s.update();
+  assert.equal(run.code, 0, run.out);
+  assert.equal(s.head(), s.next);
+});
+
+test('updater: a rollback that could not put the data back is finished from the same backup', { skip }, (t) => {
+  const s = server(t, { unhealthy: '', migrates: '' });
+  s.set('disk-full', '');
+  assert.match(s.update().result, /is not healthy either/);
+  assert.equal(s.live('data/list.json'), null);
+
+  fs.rmSync(path.join(s.stub, 'disk-full'));
+  const run = s.update();
+  assert.match(run.result, /the last rollback was not finished\)\. Back on [0-9a-f]{7} and healthy/, run.out);
+  assert.equal(s.head(), s.first);
+  assert.equal(s.live('data/list.json'), 'old format');
+  assert.equal(s.live('jarvis-config.json'), '{"port":8090}');
+  assert.equal(s.backups().length, 1);
+  assert.equal(fromTar(path.join(s.backups()[0], 'failed-state.tar'), 'data/list.json'), 'new format');
+  assert.equal(s.marker(), null);
 });
 
 test('updater: local changes and local commits are left alone', { skip }, (t) => {
@@ -321,10 +352,31 @@ test('updater: installing puts the script, unit and rule in place, and can be ru
   const installed = (/** @type {string} */ file) => path.join(s.root, file);
   assert.equal(fs.readFileSync(installed('opt/jarvis-tools/update.sh'), 'utf8'), fs.readFileSync(UPDATE, 'utf8'));
   assert.equal(fs.statSync(installed('opt/jarvis-tools/update.sh')).mode & 0o777, 0o755);
-  const unit = fs.readFileSync(installed('etc/systemd/system/jarvis-update.service'), 'utf8');
-  assert.match(unit, /^Type=oneshot$/m);
-  assert.match(unit, /^ExecStart=\/bin\/bash \/opt\/jarvis-tools\/update\.sh$/m, 'no arguments, and never the live copy');
-  const rule = fs.readFileSync(installed('etc/polkit-1/rules.d/51-jarvis-update.rules'), 'utf8');
-  assert.match(rule, /'jarvis-update\.service' && action\.lookup\('verb'\) === 'start'/);
+  // As systemd reads it: keys under their section, comments left out.
+  /** @type {Record<string, Record<string, string>>} */
+  const unit = {};
+  let section = '';
+  for (const line of fs.readFileSync(installed('etc/systemd/system/jarvis-update.service'), 'utf8').split('\n')) {
+    const header = /^\[(.+)\]$/.exec(line);
+    const at = line.indexOf('=');
+    if (header) unit[section = header[1]] = {};
+    else if (at > 0 && !/^[#;]/.test(line)) unit[section][line.slice(0, at)] = line.slice(at + 1);
+  }
+  assert.equal(unit.Service.Type, 'oneshot');
+  assert.equal(unit.Service.ExecStart, '/bin/bash /opt/jarvis-tools/update.sh', 'no arguments, and never the live copy');
+
+  // As polkit runs it.
+  /** @type {((action: object, subject: object) => unknown)[]} */
+  const rules = [];
+  vm.runInNewContext(fs.readFileSync(installed('etc/polkit-1/rules.d/51-jarvis-update.rules'), 'utf8'), {
+    polkit: { addRule: (/** @type {(typeof rules)[number]} */ rule) => rules.push(rule), Result: { YES: 'yes' } },
+  });
+  const allowed = (user = 'jarvis', unitName = 'jarvis-update.service', verb = 'start', id = 'org.freedesktop.systemd1.manage-units') =>
+    rules.some((rule) => rule({ id, lookup: (/** @type {string} */ key) => ({ unit: unitName, verb })[key] }, { user }) === 'yes');
+  assert.equal(allowed(), true);
+  assert.equal(allowed('someone'), false);
+  assert.equal(allowed('jarvis', 'jarvis-media.service'), false);
+  assert.equal(allowed('jarvis', 'jarvis-update.service', 'stop'), false);
+  assert.equal(allowed('jarvis', 'jarvis-update.service', 'start', 'org.freedesktop.systemd1.manage-unit-files'), false);
   assert.match(s.calls(), /daemon-reload/);
 });
