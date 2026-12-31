@@ -4,12 +4,13 @@
  * Takes descriptions of sounds and actions ("[door slams]", "(sighs)") out of
  * text captions and leaves what is said. Nothing here touches a file.
  *
- * Losing a spoken word is worse than leaving a description, so whatever could be
- * speech stays:
+ * Losing a spoken word is worse than leaving a description, so what could be
+ * speech stays, except in square brackets, which nearly always hold descriptions:
  * - Text in round brackets goes only when it has the shape of a description:
  *   "(sighs)", "(door slams)". Asides and whole sentences stay.
- * - Text in square brackets goes, unless it reads like speech ("[Stop crying.]")
- *   or has no words ("[12]").
+ * - Text in square brackets goes, unless it is easily told to be speech
+ *   ("[Stop crying.]") or has no words ("[12]"). A rare spoken or on-screen line
+ *   in them can go too.
  * - Without brackets only a caption in capitals that ends in the name of a sound
  *   goes ("DOORBELL CHIMES"), and only in a file that is not in capitals itself.
  * - Speaker labels ("NAME:") stay. One goes only when all it introduced went.

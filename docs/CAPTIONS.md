@@ -12,12 +12,12 @@ It covers the films and shows Plex lists: what is there already, and each new do
 
 ## What goes and what stays
 
-Losing a spoken word is worse than leaving a description, so when it is not clear, the text stays.
+Losing a spoken word is worse than leaving a description, so when it is not clear, the text stays. The exception is short text in square brackets. It is taken to be a description, because that is what those brackets are nearly always for, so a rare spoken or on-screen line in them can go. The original file, or the track inside the video, still has it.
 
 | | |
 |---|---|
 | Text in `( )` | Goes only when it has the shape of a description: `(sighs)`, `(door slams)`, `(Ann begins humming)`, `(Ann and Ben laughing)`. Whole sentences (`(He cries every night.)`), short replies (`(Hello)`) and asides (`(a lot)`) stay |
-| Text in `[ ]` | Goes, also over two lines or beside speech. Stays when it reads like speech (`[Stop crying.]`, `[Hello]`, `[The door is open]`, `[Call the police]`) or has no words (`[12]`) |
+| Text in `[ ]` | Goes, also over two lines or beside speech. Stays when it is easily told to be speech (`[Stop crying.]`, `[Hello]`, `[The door is open]`, `[Call the police]`) or has no words (`[12]`) |
 | Descriptions without brackets | Go only when the whole caption is in capitals and ends in a sound (`DOORBELL CHIMES`), in a file that is not all capitals. Commands, titles and things stay (`STOP SINGING`, `KEEPER OF THE RINGS`, `WEDDING RINGS`). In ordinary writing they cannot be told from speech, so they stay |
 | Speaker labels (`ANN:`) | Stay. One goes when all it introduced went |
 | Lyrics (`♪ … ♪`) | Stay. Notes without words go |
@@ -39,6 +39,8 @@ Nothing runs while anything plays in Plex, Jellyfin or Live TV, a pause included
 
 ## Getting the original back
 
-The original of a cleaned file is beside it as `<name>.jarvis-original`. Players do not see it. Rename it to the old name, over the cleaned file, and Jarvis leaves it alone from then on. A file Jarvis made for a video can simply be deleted; it is not made again unless the video changes. Turning the switch off stops the work and changes nothing back.
+The original of a cleaned file is beside it as `<name>.jarvis-original`. Players do not see it. Rename it to the old name, over the cleaned file, and Jarvis leaves it alone from then on, as long as the title stays where it is. A file Jarvis made for a video can simply be deleted; it is not made again unless the video changes or moves. Turning the switch off stops the work and changes nothing back.
 
 When a title is deleted in Jarvis, the originals and the files Jarvis made for it go too.
+
+**A title moved to another drive is treated as new.** A caption file you put back may be cleaned again there, and one you deleted may be made again. A file Jarvis made before the move counts as yours after it: it is not replaced when the video changes, and may stay behind when the title is deleted.
