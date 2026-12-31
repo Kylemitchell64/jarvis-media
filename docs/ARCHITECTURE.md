@@ -8,7 +8,7 @@ server.js ── src/app.js (createApp)
    guards: hostGuard → securityHeaders → express.json → originGuard → rate limit
    ├─ routes/catalog.js    /api/home, trending, popular, search, details, discover, now-playing, top-rated ─► src/tmdb.js ─► TMDB
    ├─ routes/downloads.js  /api/qbt/*, /api/library/*                                                ─► src/qbt.js  ─► qBittorrent :8080
-   ├─ routes/plex.js       /api/plex/library, owned, home, thumb, show, delete                             ─► src/plex.js ─► Plex :32400
+   ├─ routes/plex.js       /api/plex/library, owned, home, thumb, show, delete                       ─► src/plex.js ─► Plex :32400
    ├─ routes/jellyfin.js   /api/jellyfin/library, thumb, item (read only)                            ─► src/jellyfin.js ─► Jellyfin :8096
    └─ routes/system.js     /api/health, disk, notify/test, watchlist, tv   and   /tv.apk
    static: public/ (index.html, app.js, nav.js, style.css), /vendor/vue.js from node_modules
