@@ -14,7 +14,7 @@ const POLL_ATTEMPTS = 20;
 const SETTLE_POLLS = 4;
 const CALL_TIMEOUT_MS = 4000;
 const CONTROLLER_ID = 'jarvis-media';
-/** Any other state is someone watching or listening. */
+/** A session in any other state is someone watching or listening. */
 const IDLE_STATES = ['paused', 'stopped'];
 
 /** @param {unknown} value an address as Plex or a request gives it @returns {string} '' when it cannot tell devices apart */
@@ -91,8 +91,9 @@ function createPlexPlayer({ plex, baseUrl, sleep, interfaces = os.networkInterfa
    * Wait for the player at one of `addresses` and leave it showing the title.
    * Only a player Plex reports as local is chosen. Playback is never started
    * from here: a player that already has the title open is left as it is, one
-   * playing something else is not interrupted, and an idle one is taken to the
-   * title's page.
+   * playing something else from this server is not interrupted, and any other
+   * is taken to the title's page. Only this server's sessions are read, so a
+   * player playing from another source looks idle.
    *
    * @param {object} ask
    * @param {string} ask.key digits only

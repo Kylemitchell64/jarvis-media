@@ -29,7 +29,7 @@ Naming trap: `/api/library/*` is the qBittorrent search/add API. The Plex librar
 | `home.js` | The home screen's rows (`HOME_ROWS`) and `loadHomeRows`, used by `/api/home` and the warmup |
 | `warmup.js` | Refreshes the home rows every 12 minutes (inside the 15-minute TTL) and puts their posters on disk, starting 5 s after launch |
 | `plex.js` | Plex client. Holds the token (registry or `PLEX_TOKEN`); it is sent as a header only |
-| `plexPlayer.js` | Brings the Plex app on one TV to a title, with companion commands through the local Plex server. Picks a local player by the TV's address, does nothing when that is not clear, and never interrupts one that is playing |
+| `plexPlayer.js` | Brings the Plex app on one TV to a title, with companion commands through the local Plex server. Picks a local player by the TV's address, does nothing when that is not clear, and leaves alone one that is playing from this server. Playback from another source (a shared server, Plex's own streaming titles) is not detected, so such a player looks idle |
 | `plexEvents.js` | Plex's event stream (`/:/eventsource/notifications`). While connected, the library and home caches live 10 minutes and drop on each change; while down, 60 seconds as before. Reconnects with backoff; 90 s of silence counts as down. `/api/health` reports it as `features.plexEvents` |
 | `library.js` | Pure functions turning Plex answers into the library, the "owned" map, and home cards |
 | `jellyfin.js` | Jellyfin client. Also reads the library a page at a time (only the fields the Library needs) and serves posters; the key is sent as a header only |

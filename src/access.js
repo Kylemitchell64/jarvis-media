@@ -99,7 +99,8 @@ const RULES = [
   { methods: ['GET'], path: /^\/plex\/(library|owned|home|thumb|upcoming|recommendations)$/, roles: ['owner', 'member', 'agent'] },
   { methods: ['GET'], path: /^\/plex\/playable\/[^/]+$/, roles: ['owner', 'member'] },
   // At most, a member can open a title page on a TV in the house that is not
-  // playing anything (a paused title is stopped first).
+  // playing from this Plex server (a paused title is stopped first). Playback
+  // from another source is not detected.
   { methods: ['POST'], path: /^\/plex\/show$/, roles: ['owner', 'member'] },
   // The same library from Jellyfin, for people who chose it. Read only: deleting stays Plex's.
   { methods: ['GET'], path: /^\/jellyfin\/(library|thumb)$/, roles: ['owner', 'member', 'agent'] },
