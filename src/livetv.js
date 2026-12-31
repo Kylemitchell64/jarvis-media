@@ -358,6 +358,9 @@ function createLiveTv({ plex, isHidden = () => false, ads, breaks, converter, no
     /** @param {unknown} changes */
     change: (changes) => schedule.change(changes),
 
+    /** Whether a screen is on. */
+    watching: () => screens.size + tuning > 0,
+
     sweep,
     start() {
       converter?.clean().catch(() => undefined);

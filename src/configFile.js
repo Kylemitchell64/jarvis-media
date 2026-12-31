@@ -64,6 +64,7 @@ function readConfigFile(rootDir) {
     LOW_DISK_GB: str(c.disk?.lowDiskGB),
     SEED_REMOVE_MINUTES: str(c.downloads?.seedRemoveMinutes),
     STOP_SEEDING_WHEN_DONE: typeof c.downloads?.stopSeedingWhenDone === 'boolean' ? String(c.downloads.stopSeedingWhenDone) : undefined,
+    CLEAN_CAPTIONS: typeof c.captions?.removeDescriptions === 'boolean' ? String(c.captions.removeDescriptions) : undefined,
     TV_DOWNLOAD_FOLDER: c.downloads?.tvFolder ? expand(c.downloads.tvFolder) : undefined,
     FIRST_DRIVE_FOLDER: c.downloads?.firstDrive?.folder ? expand(c.downloads.firstDrive.folder) : undefined,
     FIRST_DRIVE_KEEP_GB: str(c.downloads?.firstDrive?.keepFreeGB),

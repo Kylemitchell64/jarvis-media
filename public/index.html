@@ -1106,6 +1106,13 @@
                 <span class="setting-input"><input type="number" min="0" max="525600" step="1" v-model.number="settingsPanel.seedRemoveMinutes" aria-label="Minutes"> min</span>
               </label>
             </div>
+            <div class="appearance-section" v-if="!health?.mainServer" v-show="settingsPanel.page === 'downloads'">
+              <div class="appearance-label">Captions</div>
+              <button class="toggle-row" role="switch" :aria-checked="settingsPanel.cleanCaptions ? 'true' : 'false'" @click="toggleCaptions">
+                <span>Only what is said<small>Takes descriptions like [door slams] out of English captions, for the whole library, while nobody watches. Originals are kept. {{ settingsPanel.captionStatus }}</small></span>
+                <span class="switch" :class="{ on: settingsPanel.cleanCaptions }"></span>
+              </button>
+            </div>
             <div class="appearance-section" v-show="/storage|downloads/.test(settingsPanel.page)">
               <button class="btn btn-white btn-sm" @click="saveSettings" :disabled="settingsPanel.saving">{{ settingsPanel.saving ? 'Saving…' : 'Save' }}</button>
             </div>

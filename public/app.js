@@ -124,7 +124,7 @@ createApp({
     function setLook(changes) { appearance.set(changes); }
 
     // Settings (owner): server numbers that apply at once and are saved to jarvis-config.json.
-    const settingsPanel = reactive({ open: false, page: '', loaded: false, saving: false, error: '', lowDiskGB: 10, seedRemoveMinutes: 30, stopSeedingWhenDone: false });
+    const settingsPanel = reactive({ open: false, page: '', loaded: false, saving: false, error: '' }); // and what /api/settings answers
     // Services: the connections health checks, the programs the stack keeps running, the log.
     const serverStatus = reactive({ programs: [], log: [], crashes: [], drives: [], pc: null, alerts: null, copies: [], warningsOnly: true, loading: false });
     const SERVICE_NAMES = { tmdb: 'TMDB', plex: 'Plex', qbt: 'qBittorrent', jellyfin: 'Jellyfin' };
@@ -422,8 +422,8 @@ createApp({
       loadUpdate();
     }
 
-    // Update available (owner): the server checks GitHub for a newer green commit on main.
-    // Shown in Settings and beside the version in About; the button starts the same deploy the PC runs by hand.
+    // Update available (owner): a newer green commit on main. Shown in Settings and
+    // About; the button starts the same deploy the PC runs by hand.
     const updateInfo = reactive({ state: '', reason: '', current: '', target: '', behind: 0, titles: [], canStart: false });
     const updateRun = reactive({ busy: false, watching: false, message: '' });
     const UPDATE_POLL_MS = 5000;
@@ -584,11 +584,10 @@ createApp({
     }
 
     // --- Matching qBittorrent torrents to a title ---
-    // Release names start with the title and usually carry the year:
-    // "Sinners.2025.1080p.WEB-DL..." belongs to Sinners (2025), not Sinners (1990).
+    // Release names start with the title and usually carry the year, which tells two films of one name apart.
     const normName = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
       .replace(/&/g, ' and ').replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
-    // What may follow a show's title. Any other word makes it another show: "Dark Matter S01" is not Dark.
+    // What may follow a show's title. Any other word makes it another show.
     const AFTER_SHOW = /^((the )?(complete|final)\b|s\d|e\d|\d|(season|series|ep|part|vol|us|uk|web|multi|dual|uncut|proper)\b|blu|hd|dvd|$)/;
 
     function torrentMatches(t, item, type) {
@@ -630,9 +629,9 @@ createApp({
       if (!connected) return total ? `No seeds connected yet (${total} exist)` : 'No seeds found';
       return `${connected} seed${connected === 1 ? '' : 's'}${total > connected ? ` (of ${total})` : ''} · ${peers} peer${peers === 1 ? '' : 's'}`;
     }
-    // A site's seed count says how many seeds exist, not how many this PC can
-    // reach (behind a VPN without port forwarding, only some). Once a download
-    // has had time to connect, say plainly when that leaves it slow.
+    // A site counts the seeds that exist; behind a VPN without port forwarding
+    // this PC reaches only some. Once a download has had time to connect, say
+    // when that leaves it slow.
     const SLOW_CHECK_AFTER_SEC = 120;
     const SLOW_MIN_TOTAL_SEEDS = 10;
     const SLOW_REACHABLE_SHARE = 0.3;
@@ -761,8 +760,7 @@ createApp({
     // Movies: hide anything below 1080p while a 1080p or 4K release exists. When
     // none does yet (a new movie), say so, and keep the lower ones behind a tap.
     const isHigh = (r) => r.quality?.resolution === '1080p' || r.quality?.resolution === '4K';
-    // Only once every site has answered: the fastest site often sends its
-    // lower-quality copies first, which flashed the banner for a moment.
+    // Only once every site has answered: the fastest often sends its lower-quality copies first.
     const lowQualityMovie = computed(() => detail.value?.media_type === 'movie' && !sources.loading && !sources.more
       && sources.results.length > 0 && !sources.results.some(isHigh));
     // A season search: full-season packs first; single episodes only on request,
@@ -807,9 +805,8 @@ createApp({
     // (the real file sizes are only known once the torrent is added).
     const isPack = (r) => sources.season !== null && r.eps && r.eps.season === sources.season && !r.eps.episodes.length;
     const partialPack = (r) => isPack(r) && sources.want.length > 0 && sources.total > 0;
-    // For a title first made in another language (anime, mostly), a release
-    // that names no audio could be the original only or carry a dub: say so,
-    // rather than leave it looking the same as a plain English release.
+    // For a title first made in another language, a release that names no audio
+    // may hold only the original or a dub: say so.
     const audioUnstated = (r) => !r.quality.audio && !r.quality.language
       && !!detail.value?.original_language && detail.value.original_language !== 'en';
     const shownSizeGB = (r) => {
@@ -846,7 +843,7 @@ createApp({
       return `No 1080p release of ${name} on the search sources Jarvis can reach right now. A better copy may exist on sites that aren't available, so try again in a few days.`;
     });
 
-    // Case, accents and punctuation don't matter: "its always" finds "It's Always Sunny".
+    // Case, accents and punctuation don't matter.
     const foldTitle = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
       .replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); // "It's" -> "its", not "it s"
 
@@ -1955,6 +1952,19 @@ createApp({
       settingsPanel.stopSeedingWhenDone = !!health.value?.stopSeedingWhenDone;
     }
 
+    async function toggleCaptions() {
+      settingsPanel.error = '';
+      try {
+        const res = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cleanCaptions: !settingsPanel.cleanCaptions }) });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Could not save');
+        settingsPanel.cleanCaptions = data.cleanCaptions;
+        settingsPanel.captionStatus = '';
+      } catch (err) {
+        settingsPanel.error = err.message;
+      }
+    }
+
     async function refreshLibrary() {
       if (library.loading) return;
       library.loading = true; // disables Refresh right away, so a double tap cannot scan twice
@@ -2202,7 +2212,7 @@ createApp({
       }
     }
 
-    // A failed search used to close the panel silently; say why instead.
+    // Say why a search failed.
     function searchErrorText(err) {
       const msg = err && err.message ? err.message : '';
       if (/qbittorrent/i.test(msg)) {
@@ -2286,10 +2296,8 @@ createApp({
           }
 
           const stopped = statusIsStopped(statusData);
-          // Sites answer at very different speeds (some in ~1 s, others up to
-          // ~25 s), so show what has arrived but keep collecting until every
-          // site has answered or the time runs out, instead of stopping at the
-          // first handful (which used to mean one site only).
+          // Sites answer in 1 to 25 s: show what has arrived, but keep collecting
+          // until every site has answered or the time runs out.
           if (sources.results.length) sources.loading = false;
           sources.more = !stopped;
           if (stopped) {
@@ -2672,7 +2680,7 @@ createApp({
       liveOn, watchLive, computers, takers, downloadTo, computerName, canAdd, computersOff,
       busy, torrentsState, openTorrent, askDeleteTorrent, refreshLibrary, removeTorrent, autoRemoveText, resultTorrent,
       rm, confirmRemove, togglePause, torrentPaused, seedsText, slowText,
-      upcoming, airLabel, recommended, collection, nowPlaying, playingNote, settingsPanel, devices, setupSteps, toggleSetup, findDevices, addDevice, removeDevice, openSettings, SETTINGS_PAGES, openSettingsPage, restart, restartNote, restartNow, saveSettings, toggleStopSharing, activity, showActivity, libraryMatches, imports, pickImport, searchImport, importMovie, serverStatus, SERVICE_NAMES, loadServices, week, showWeek, copyNote, toggleWarningsOnly,
+      upcoming, airLabel, recommended, collection, nowPlaying, playingNote, settingsPanel, devices, setupSteps, toggleSetup, findDevices, addDevice, removeDevice, openSettings, SETTINGS_PAGES, openSettingsPage, restart, restartNote, restartNow, saveSettings, toggleStopSharing, toggleCaptions, activity, showActivity, libraryMatches, imports, pickImport, searchImport, importMovie, serverStatus, SERVICE_NAMES, loadServices, week, showWeek, copyNote, toggleWarningsOnly,
       requests, requestRow, requestLabel, requestButton, titleRequest, askers, toggleRequest, decideRequest, clearRequest,
       me, can, notif, openNotifications, sendTestNotification, timeAgo,
       look, setLook, resetLook,

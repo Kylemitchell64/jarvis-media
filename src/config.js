@@ -39,6 +39,7 @@ const MIN_PIN_LENGTH = 4;
  * @property {number} lowDiskGB
  * @property {boolean} stopSeedingWhenDone Stop sharing a download as soon as it finishes (else share until seedRemoveMinutes)
  * @property {number} seedRemoveMinutes Remove finished torrents from qBittorrent (files kept) this long after they finish; 0 = never
+ * @property {boolean} cleanCaptions Take descriptions of sounds and actions out of captions (captions.js)
  * @property {{ type: 'movie' | 'show', paths: string[] }[]} mediaFolders This computer's library folders, for one without Plex; empty means "ask Plex"
  * @property {string} mainServer On a contributor, the main server's address: no Plex or Jellyfin is used here. Empty on the main server
  * @property {string} firstDriveFolder A folder on an extra drive (with "movies" and "tv" in it) that finished downloads are moved to; empty means none
@@ -229,6 +230,7 @@ function loadConfig(env = process.env, options = {}) {
     lowDiskGB,
     seedRemoveMinutes,
     stopSeedingWhenDone: /^(1|true|yes)$/i.test(text('STOP_SEEDING_WHEN_DONE')),
+    cleanCaptions: /^(1|true|yes)$/i.test(text('CLEAN_CAPTIONS')),
     takesDownloads: !/^(0|false|no)$/i.test(text('TAKES_DOWNLOADS')),
     mediaFolders,
     mainServer,

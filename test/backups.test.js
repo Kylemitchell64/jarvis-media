@@ -280,6 +280,20 @@ test('storage: to this computer\'s own disk too, and then nothing leaves it', as
   assert.deepEqual([list(own), list(tv), s.deleted], [['e1.en.srt', 'e1.mkv', 'e2.mkv', 'e3.mkv'], ['e1.en.srt', 'e1.mkv', 'e3.mkv'], []]);
 });
 
+test('storage: the original of a cleaned caption file goes along here, and is not offered to another computer', async (t) => {
+  const { s, make, list, own, season } = setUp(t);
+  const kept = 'e1.en.srt.jarvis-original';
+  fs.writeFileSync(path.join(own, season, kept), 'as it was');
+  s.inPlex = ['e1.mkv'];
+  const mover = make();
+  await afterWatching(mover, 'desk');
+  await mover.check();
+  assert.equal(s.sent.some((f) => f.includes(kept)), false);
+  await mover.useDrive('drive');
+  for (let i = 0; i < 3; i++) await mover.check();
+  assert.deepEqual([list(own), list(path.join(own, '..', 'ssd', 'tv'))], [['e2.mkv'], ['e1.en.srt', kept, 'e1.mkv']]);
+});
+
 test('storage: what the first version kept still counts', async (t) => {
   const { s, make, list, own, tv } = setUp(t);
   s.inPlex = ['e1.mkv'];

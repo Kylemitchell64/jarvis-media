@@ -40,6 +40,7 @@ function startBackgroundJobs({ config, services, crashFile, logger }) {
     services.deviceMedia.start(); // titles of a computer that is off leave the libraries, and come back with it
     services.liveTv.start(); // stops converting for screens that went away
     services.backups.start(); // watched titles that were chosen go to another drive
+    services.captions.start(); // takes descriptions out of captions, while nobody watches (off until the owner turns it on)
     services.warmup.start(); // home rows and their posters are ready before anyone opens the page
   }
   services.diskWatch.start(); // records free space, for the forecast
