@@ -14,9 +14,47 @@
   <!-- Applies the saved theme before first paint, and loads the web font unless performance mode is on. -->
   <script src="/theme.js"></script>
   <link rel="stylesheet" href="/style.css">
+  <!-- Marks a TV before first paint, so the loading screen has the TV's layout. -->
+  <script src="/nav.js"></script>
+  <script src="/boot.js"></script>
 </head>
 <body>
-  <div id="app">
+  <div id="app" v-cloak>
+    <!-- What shows until app.js has run: the home screen's own placeholders. Keep them
+         the same as the ones below, so nothing moves when the page takes over.
+         v-if="false" takes it out once Vue renders. boot.js handles a failed load. -->
+    <div class="boot" v-if="false">
+      <div class="header"><button type="button" class="logo" disabled>JARVIS <span>MEDIA</span></button></div>
+      <div class="boot-loading">
+        <section class="hero">
+          <div class="hero-content sk-hero">
+            <div aria-hidden="true"><div class="sk sk-h1"></div><div class="sk sk-line"></div><div class="sk sk-line short"></div></div>
+            <span class="sk-sr" role="status">Loading the home screen…</span>
+          </div>
+        </section>
+        <div class="content">
+        <div class="row-section">
+          <div class="row-header"><h2 class="row-title">Trending Movies</h2></div>
+          <div class="row-scroll" aria-hidden="true"><div class="sk sk-card"></div><div class="sk sk-card"></div><div class="sk sk-card"></div><div class="sk sk-card"></div><div class="sk sk-card"></div><div class="sk sk-card"></div></div>
+        </div>
+        <div class="row-section">
+          <div class="row-header"><h2 class="row-title">Trending TV Shows</h2></div>
+          <div class="row-scroll" aria-hidden="true"><div class="sk sk-card"></div><div class="sk sk-card"></div><div class="sk sk-card"></div><div class="sk sk-card"></div><div class="sk sk-card"></div><div class="sk sk-card"></div></div>
+        </div>
+        <div class="row-section">
+          <div class="row-header"><h2 class="row-title">Popular Movies</h2></div>
+          <div class="row-scroll" aria-hidden="true"><div class="sk sk-card"></div><div class="sk sk-card"></div><div class="sk sk-card"></div><div class="sk sk-card"></div><div class="sk sk-card"></div><div class="sk sk-card"></div></div>
+        </div>
+        </div>
+      </div>
+      <div class="content content-no-hero boot-failed">
+        <div class="empty state" role="alert">
+          <div class="state-title">Jarvis didn't load</div>
+          <p class="state-text">Part of the page did not arrive. Check the connection, then try again.</p>
+          <button type="button" class="btn btn-accent btn-sm boot-retry">Try again</button>
+        </div>
+      </div>
+    </div>
     <a class="skip-link" href="#content">Skip to content</a>
     <!-- Header -->
     <header class="header" :class="{ scrolled: scrolled }">
@@ -1340,7 +1378,6 @@
   </div>
 
   <script src="/vendor/vue.js"></script>
-  <script src="/nav.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

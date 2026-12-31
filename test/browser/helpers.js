@@ -98,10 +98,10 @@ function collectErrors(page, { allowServerErrors = false, expected } = {}) {
  * Opens a fresh page (own context, so storage is empty) at the given size.
  *
  * @param {import('playwright-core').Browser} browser
- * @param {{ width: number, height: number }} size
+ * @param {{ width: number, height: number, hasTouch?: boolean }} size
  */
-async function newPage(browser, { width, height }) {
-  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+async function newPage(browser, { width, height, hasTouch }) {
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, hasTouch });
   context.setDefaultTimeout(WAIT_MS);
   const page = await context.newPage();
   page.setDefaultTimeout(WAIT_MS);
