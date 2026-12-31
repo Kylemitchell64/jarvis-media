@@ -113,6 +113,7 @@ Edit the file, then run `scripts\restart.ps1`, or just run Setup again.
 | `qbittorrent.host` / `port` / `webUiUser` / `webUiPassword` | `localhost` / `8080` / made by Setup | qBittorrent's Web UI |
 | `plex.host` / `port` / `token` | `127.0.0.1` / `32400` / *(read from Windows)* | Plex; the token is only needed if Plex runs under another Windows user |
 | `disk.mediaDrive` / `lowDiskGB` | this drive / `10` | Free-space display and low-space alert |
+| `captions.removeDescriptions` | `false` | Take descriptions of sounds and actions out of English captions. Also in Settings, Downloads ([details](docs/CAPTIONS.md)) |
 | `allowedHosts` | `[]` | Extra names the site may be opened by |
 | `stack.services` | qBittorrent + Plex | Programs Jarvis starts and keeps running (`scripts\configure-stack.ps1`) |
 

@@ -51,6 +51,7 @@ const { createShare, MOUNTS } = require('./share');
 const { createDeviceMedia } = require('./deviceMedia');
 const { createFirstDrive } = require('./firstDrive');
 const { createBackups, OWN, DRIVE } = require('./backups');
+const { createCaptions } = require('./captions');
 const { createIncoming } = require('./incoming');
 const { createRestart } = require('./restart');
 const { createDeviceFiles } = require('./deviceFiles');
@@ -121,7 +122,7 @@ const TMDB_CACHE_ENTRIES = 800;
  * @param {ReturnType<typeof createTailnet>} [deps.tailnet] fake Tailscale status for tests
  * @param {Partial<Pick<Parameters<typeof createUpdate>[0], 'rootDir' | 'run' | 'launch' | 'isAlive'>>} [deps.updateOptions] git, gh and the deploy script; faked by tests and the preview
  */
-function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileExists, statfs, machineName, stackOptions, driveHealthRun, vpnCheck, plexDir, lookup, tailnet = createTailnet(), updateOptions = {}, restartOptions = {}, recycleBin = createRecycleBin({ logger, sleep, now }) }) {
+function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileExists, statfs, machineName, stackOptions, driveHealthRun, vpnCheck, plexDir, lookup, tailnet = createTailnet(), updateOptions = {}, restartOptions = {}, recycleBin: bin = createRecycleBin({ logger, sleep, now }) }) {
   /** @param {string} service */
   // A trial copy contacts no upstream service at all (see http.js).
   const requestFor = (service) => createRequest({ service, fetchImpl, sleep, trial: config.trial });
@@ -188,6 +189,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     onFolder: (folder) => {
       jellyfin.folderChanged(folder).catch((e) => logger?.warn('Jellyfin did not take a folder change', { error: String(e?.message || e) }));
       jellyfinMatcher.afterScan();
+      captions.wake();
     },
     onAll: () => {
       jellyfin.scanAll().catch((e) => logger?.warn('Jellyfin did not start a scan', { error: String(e?.message || e) }));
@@ -266,6 +268,39 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   // Whether nobody is watching. Not known counts as watching.
   const idle = () => Promise.all([plex.json('/status/sessions').then((mc) => (mc.Metadata || []).length > 0), jellyfin.playing()])
     .then((watching) => !watching.some(Boolean), () => false);
+  const downloadList = async () => {
+    const list = await qbt.call('/api/v2/torrents/info');
+    if (!Array.isArray(list)) throw new Error('qBittorrent did not say what it has');
+    return list;
+  };
+  const mediaSections = async () => ((await plex.json('/library/sections')).Directory || []).filter((/** @type {any} */ s) => /^(movie|show)$/.test(s.type) && /^\d+$/.test(String(s.key)));
+  const rootsOf = (/** @type {any} */ s) => (s.Location || []).map((/** @type {any} */ l) => String(l.path));
+  /** Every film and episode Plex lists, by library. */
+  const libraries = async () => Promise.all((await mediaSections()).map(async (/** @type {any} */ s) => ({
+    kind: /** @type {'movie' | 'tv'} */ (s.type === 'show' ? 'tv' : 'movie'),
+    roots: rootsOf(s),
+    items: (await plex.json(`/library/sections/${s.key}/all?type=${s.type === 'show' ? 4 : 1}`)).Metadata || [],
+  })));
+  const ffmpeg = findFfmpeg();
+  // Captions without descriptions of sounds. liveTv and share are created below; this only runs later.
+  const captions = createCaptions({
+    enabled: settings.cleanCaptions, libraries, ffmpeg, logger, now,
+    idle: async () => !liveTv.watching() && !share.inUse() && idle(),
+    roots: async () => (await mediaSections()).flatMap(rootsOf),
+    downloads: async () => (config.takesDownloads ? downloadList() : []),
+    scanFolder: (folder, reason) => plexScanner.scanFolder(folder, reason),
+    dataFile: path.join(config.dataDir, 'captions.json'),
+    workDir: path.join(config.rootDir, 'cache', 'captions'),
+  });
+  // What Jarvis put beside videos goes with them.
+  const tidyCaptions = (/** @type {string[]} */ paths) => captions.deleted(paths).catch((e) => logger?.warn('could not tidy up captions after a delete', { error: String(e?.message || e) }));
+  // Every delete from the page ends here.
+  const recycleBin = {
+    purge: async (/** @type {string[]} */ paths, /** @type {{ since?: number } | undefined} */ options = undefined) => {
+      await tidyCaptions(paths);
+      return bin.purge(paths, options);
+    },
+  };
   // Where titles are stored, and copying watched ones to another drive.
   const backups = createBackups({
     logger, now, notify: (text) => { notifier.send(text).catch(() => false); },
@@ -284,20 +319,10 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
       return list;
     },
     placeOf: (file) => (firstDrive.holds(file) ? DRIVE : /^\/mnt\/jarvis\/([a-z0-9-]+)\//.exec(file)?.[1] || OWN),
-    downloads: async () => {
-      const list = await qbt.call('/api/v2/torrents/info');
-      if (!Array.isArray(list)) throw new Error('qBittorrent did not say what it has');
-      return list;
-    },
+    downloads: downloadList,
     idle,
-    libraries: async () => {
-      const sections = ((await plex.json('/library/sections')).Directory || []).filter((/** @type {any} */ s) => /^(movie|show)$/.test(s.type) && /^\d+$/.test(String(s.key)));
-      return Promise.all(sections.map(async (/** @type {any} */ s) => ({
-        kind: /** @type {'movie' | 'tv'} */ (s.type === 'show' ? 'tv' : 'movie'),
-        roots: (s.Location || []).map((/** @type {any} */ l) => String(l.path)),
-        items: (await plex.json(`/library/sections/${s.key}/all?type=${s.type === 'show' ? 4 : 1}`)).Metadata || [],
-      })));
-    },
+    libraries,
+    onDeleted: tidyCaptions,
     watchedElsewhere: () => jellyfin.watchedFiles().catch(() => null),
     send: async (id, { file, ...what }) => {
       const from = await share.pathOf(file);
@@ -564,13 +589,18 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     }
   });
   // The Settings panel (owner): numbers that apply at once and are saved to jarvis-config.json.
-  api.get('/settings', (_req, res) => {
-    res.json({ ...settings.get(), stopSeedingWhenDone: seeding.stopWhenDone });
+  api.get('/settings', async (_req, res, next) => {
+    try {
+      res.json({ ...settings.get(), stopSeedingWhenDone: seeding.stopWhenDone, captionStatus: await captions.status() });
+    } catch (err) {
+      next(err);
+    }
   });
   api.put('/settings', (req, res, next) => {
     try {
       const body = req.body && typeof req.body === 'object' ? req.body : {};
       const { values, saved } = settings.set(body);
+      if (body.cleanCaptions === true) captions.wake(true);
       res.json({ ...values, stopSeedingWhenDone: seeding.stopWhenDone, saved });
     } catch (err) {
       next(err);
@@ -648,7 +678,6 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   // Before system.router: its /jellyfin/:type/:id (Play in Jellyfin on a title page) would also match /jellyfin/item/:id.
   api.use(jellyfinApi.router);
   api.use(plexApi.router);
-  const ffmpeg = findFfmpeg();
   const ads = createAds({ dir: path.join(config.dataDir, 'ads'), ffprobe: ffmpeg && ffmpeg.replace(/ffmpeg(?=(\.exe)?$)/, 'ffprobe'), now });
   const breaks = createAdBreakScanner({ ffmpeg, storeFile: path.join(config.dataDir, 'ad-breaks.json'), now, logger });
   const tvSchedule = createTvSchedule({ file: path.join(config.dataDir, 'livetv.json'), now, logger });
@@ -679,7 +708,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     notifier, logger, now,
     file: path.join(config.dataDir, 'alerts.json'),
   });
-  return { app, services: { tmdb, qbt, plex, notifier, access, audit, diskWatch, driveHealth, audioProbe, alerts, history, keptCopies, warmup, plexEvents, pinGuard, stack, plexScanner, deviceMedia, deviceFiles, liveTv, jellyfinMatcher, seedCleanup, seeding, firstDrive, backups, sourceHealth, update, diskUsage: system.diskUsage, flushDownloads: downloads.flush } };
+  return { app, services: { tmdb, qbt, plex, notifier, access, audit, diskWatch, driveHealth, audioProbe, alerts, history, keptCopies, warmup, plexEvents, pinGuard, stack, plexScanner, deviceMedia, deviceFiles, liveTv, jellyfinMatcher, captions, seedCleanup, seeding, firstDrive, backups, sourceHealth, update, diskUsage: system.diskUsage, flushDownloads: downloads.flush } };
 }
 
 module.exports = { createApp };

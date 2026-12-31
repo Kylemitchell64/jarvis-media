@@ -13,6 +13,10 @@ const { AppError } = require('./errors');
 
 const SHARED_FILE = /\.(mkv|mp4|m4v|avi|mov|wmv|mpg|mpeg|ts|m2ts|webm|srt|ass|ssa|sub|idx|vtt)$/i;
 const SUBTITLE = /\.(srt|ass|ssa|sub|idx|vtt)$/i;
+/** A caption file as it was before captions.js cleaned it. Players and Plex go by the ending, so none reads it. */
+const KEPT = /\.jarvis-original(-\d+)?$/;
+/** Another computer reading a file is most likely playing it, and asks for the next piece within this time. */
+const READING_MS = 2 * 60 * 1000;
 const FOLDERS_MS = 60 * 1000;
 /** Where other computers' folders are mounted. Sharing them again would go round in circles. */
 const MOUNTS = /^\/(mnt|media)\/jarvis\//;
@@ -35,6 +39,8 @@ const notShared = () => new AppError(404, 'Not found');
 function createShare({ sections, now = Date.now }) {
   /** @type {{ at: number, folders: Map<string, string> } | null} */
   let known = null;
+  let reading = 0;
+  let readAt = -Infinity;
 
   /** Share name (movies, tv, movies-2) to folder. The last answer is kept while Plex is down. */
   async function folders() {
@@ -113,6 +119,17 @@ function createShare({ sections, now = Date.now }) {
       return null;
     },
 
+    /** Another computer began to read a file. @returns {() => void} for when it ends */
+    read() {
+      reading += 1;
+      return () => {
+        reading -= 1;
+        readAt = now();
+      };
+    },
+    /** Whether one may be playing something from here. */
+    inUse: () => reading > 0 || now() - readAt < READING_MS,
+
     /** Where to read a file from. @param {string[]} parts */
     async file(parts) {
       const { root, inside, stat } = await locate(parts);
@@ -141,7 +158,7 @@ function createShare({ sections, now = Date.now }) {
         const stem = `${path.parse(full).name}.`;
         try {
           await fs.rm(full, { force: true });
-          for (const name of await fs.readdir(dir)) if (name.startsWith(stem) && SUBTITLE.test(name)) await fs.rm(path.join(dir, name), { force: true });
+          for (const name of await fs.readdir(dir)) if (name.startsWith(stem) && SUBTITLE.test(name.replace(KEPT, ''))) await fs.rm(path.join(dir, name), { force: true });
         } catch {
           throw new AppError(409, `"${path.basename(full)}" could not be deleted. It may be open in a player or still downloading.`);
         }
@@ -153,4 +170,4 @@ function createShare({ sections, now = Date.now }) {
   };
 }
 
-module.exports = { createShare, MOUNTS, SHARED_FILE, safeName };
+module.exports = { createShare, MOUNTS, KEPT, SHARED_FILE, safeName };

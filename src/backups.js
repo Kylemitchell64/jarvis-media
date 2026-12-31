@@ -25,6 +25,7 @@ const { AppError } = require('./errors');
 const { sizeOf, copyChecked, writeChecked } = require('./fileCopy');
 const { replaceFile, setAside } = require('./replaceFile');
 const { route } = require('./security');
+const { KEPT } = require('./share');
 
 const CHECK_INTERVAL_MS = 60 * 1000;
 /** How long a file that could not be copied is left alone. */
@@ -74,6 +75,7 @@ const versions = (item) => (item.deletedAt ? [] : (item.Media || []).filter((/**
  * @param {(key: string) => Promise<Response>} deps.deleteItem
  * @param {(folder: string, reason: string) => Promise<unknown>} deps.scanFolder
  * @param {string} deps.dataFile
+ * @param {(files: string[]) => Promise<unknown>} [deps.onDeleted] videos left this computer's own disk
  * @param {(text: string) => void} [deps.notify] tell the owner
  * @param {() => number} [deps.now]
  * @param {(ms: number) => Promise<unknown>} [deps.sleep]
@@ -82,7 +84,7 @@ const versions = (item) => (item.deletedAt ? [] : (item.Media || []).filter((/**
  * @param {number} [deps.testBytes]
  */
 function createBackups({
-  places, placeOf, downloads, idle, libraries, watchedElsewhere, send, deleteItem, scanFolder, dataFile, notify, now = Date.now, logger, copy = copyChecked, testBytes = TEST_BYTES,
+  places, placeOf, downloads, idle, libraries, watchedElsewhere, send, deleteItem, scanFolder, dataFile, onDeleted, notify, now = Date.now, logger, copy = copyChecked, testBytes = TEST_BYTES,
   sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref(); }),
 }) {
   /** By Plex's lasting id. @type {Record<string, Chosen>} */
@@ -174,7 +176,7 @@ function createBackups({
       out.push({ from: file, to, rest });
       const stem = `${path.basename(file, path.extname(file))}.`;
       for (const name of await fsp.readdir(path.dirname(file)).catch(() => /** @type {string[]} */ ([]))) {
-        if (!name.startsWith(stem) || !SUBTITLE.test(name)) continue;
+        if (!name.startsWith(stem) || !SUBTITLE.test(place.how === 'network' ? name : name.replace(KEPT, ''))) continue; // other computers take only what they share
         const beside = path.join(path.dirname(rest), name);
         const goes = place.how === 'network' ? farKey(place.id, library.kind, beside) : path.join(base, beside);
         if (!made[goes] && (place.how === 'network' || await sizeOf(goes) === null)) out.push({ from: path.join(path.dirname(file), name), to: goes, rest: beside });
@@ -245,8 +247,9 @@ function createBackups({
       const res = await deleteItem(`${item.ratingKey}/media/${media.id}`);
       await res.arrayBuffer().catch(() => undefined);
       if (!res.ok) throw new Error(`Plex answered HTTP ${res.status}`);
-      const beside = Object.values(made).map((m) => m.from).filter((f) => SUBTITLE.test(f) && files.some((v) => f.startsWith(`${v.slice(0, -path.extname(v).length)}.`)));
+      const beside = Object.values(made).map((m) => m.from).filter((f) => SUBTITLE.test(f.replace(KEPT, '')) && files.some((v) => f.startsWith(`${v.slice(0, -path.extname(v).length)}.`)));
       for (const f of beside) await fsp.rm(f, { force: true });
+      await onDeleted?.(files);
       for (const f of files) {
         const root = library.roots.find((r) => isIn(f, r));
         if (root) await clearFolders(f, root);

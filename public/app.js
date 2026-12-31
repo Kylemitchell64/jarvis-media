@@ -124,7 +124,7 @@ createApp({
     function setLook(changes) { appearance.set(changes); }
 
     // Settings (owner): server numbers that apply at once and are saved to jarvis-config.json.
-    const settingsPanel = reactive({ open: false, page: '', loaded: false, saving: false, error: '', lowDiskGB: 10, seedRemoveMinutes: 30, stopSeedingWhenDone: false });
+    const settingsPanel = reactive({ open: false, page: '', loaded: false, saving: false, error: '', lowDiskGB: 10, seedRemoveMinutes: 30, stopSeedingWhenDone: false, cleanCaptions: false, captionStatus: '' });
     // Services: the connections health checks, the programs the stack keeps running, the log.
     const serverStatus = reactive({ programs: [], log: [], crashes: [], drives: [], pc: null, alerts: null, copies: [], warningsOnly: true, loading: false });
     const SERVICE_NAMES = { tmdb: 'TMDB', plex: 'Plex', qbt: 'qBittorrent', jellyfin: 'Jellyfin' };
@@ -1955,6 +1955,19 @@ createApp({
       settingsPanel.stopSeedingWhenDone = !!health.value?.stopSeedingWhenDone;
     }
 
+    async function toggleCaptions() {
+      settingsPanel.error = '';
+      try {
+        const res = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cleanCaptions: !settingsPanel.cleanCaptions }) });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Could not save');
+        settingsPanel.cleanCaptions = data.cleanCaptions;
+        settingsPanel.captionStatus = '';
+      } catch (err) {
+        settingsPanel.error = err.message;
+      }
+    }
+
     async function refreshLibrary() {
       if (library.loading) return;
       library.loading = true; // disables Refresh right away, so a double tap cannot scan twice
@@ -2672,7 +2685,7 @@ createApp({
       liveOn, watchLive, computers, takers, downloadTo, computerName, canAdd, computersOff,
       busy, torrentsState, openTorrent, askDeleteTorrent, refreshLibrary, removeTorrent, autoRemoveText, resultTorrent,
       rm, confirmRemove, togglePause, torrentPaused, seedsText, slowText,
-      upcoming, airLabel, recommended, collection, nowPlaying, playingNote, settingsPanel, devices, setupSteps, toggleSetup, findDevices, addDevice, removeDevice, openSettings, SETTINGS_PAGES, openSettingsPage, restart, restartNote, restartNow, saveSettings, toggleStopSharing, activity, showActivity, libraryMatches, imports, pickImport, searchImport, importMovie, serverStatus, SERVICE_NAMES, loadServices, week, showWeek, copyNote, toggleWarningsOnly,
+      upcoming, airLabel, recommended, collection, nowPlaying, playingNote, settingsPanel, devices, setupSteps, toggleSetup, findDevices, addDevice, removeDevice, openSettings, SETTINGS_PAGES, openSettingsPage, restart, restartNote, restartNow, saveSettings, toggleStopSharing, toggleCaptions, activity, showActivity, libraryMatches, imports, pickImport, searchImport, importMovie, serverStatus, SERVICE_NAMES, loadServices, week, showWeek, copyNote, toggleWarningsOnly,
       requests, requestRow, requestLabel, requestButton, titleRequest, askers, toggleRequest, decideRequest, clearRequest,
       me, can, notif, openNotifications, sendTestNotification, timeAgo,
       look, setLook, resetLook,

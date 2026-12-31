@@ -83,7 +83,7 @@ const saving = new Map();
 /**
  * replaceFile without holding up the server. Saves of one file go in order.
  * @param {string} file
- * @param {string} text
+ * @param {string | Buffer} text
  * @returns {Promise<void>}
  */
 function saveFile(file, text) {
