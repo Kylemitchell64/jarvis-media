@@ -436,6 +436,12 @@ createApp({
       const n = updateInfo.behind;
       return `Update available: ${n} change${n === 1 ? '' : 's'} on main.`;
     });
+    // Why this computer offers no update, for the two reasons its owner can act on.
+    const UPDATE_NOTES = {
+      'local-changes': 'Updates wait until this folder has no local changes.',
+      'no-updater': 'Updates are done by hand: see docs/DEVICES.md.',
+    };
+    const updateNote = computed(() => (updateInfo.state === 'unsupported' && UPDATE_NOTES[updateInfo.reason]) || '');
     async function loadUpdate() {
       if (!can.value.manage) return;
       try {
@@ -2685,7 +2691,7 @@ createApp({
       me, can, notif, openNotifications, sendTestNotification, timeAgo,
       look, setLook, resetLook,
       connectOpen, connectServices, openConnect, copyAddress, openLink, copied, isTvApp, isAndroid,
-      about, openAbout, versionLabel, uptimeText, updateInfo, updateRun, updateShown, updateLine, startUpdate, tvAppVersion, guide, guideBtn, guideSteps, guideStep, guideLast, guideStepBy, guideForward, openGuide,
+      about, openAbout, versionLabel, uptimeText, updateInfo, updateRun, updateShown, updateLine, updateNote, startUpdate, tvAppVersion, guide, guideBtn, guideSteps, guideStep, guideLast, guideStepBy, guideForward, openGuide,
     };
   },
 }).mount('#app');
