@@ -36,13 +36,15 @@ async function hold(page, pattern) {
   return release;
 }
 
-/** Where the first of each placeholder is on screen. @param {import('playwright-core').Page} page */
+/** Where the first of each placeholder, and any text in it, is on screen. @param {import('playwright-core').Page} page */
 function places(page) {
   return page.evaluate((selectors) => selectors.map((selector) => {
     const found = [...document.querySelectorAll(selector)].find((el) => el.getClientRects().length > 0);
     if (!found) return `${selector}: not on screen`;
-    const r = found.getBoundingClientRect();
-    return `${selector}: ${[r.left, r.top, r.width, r.height].map(Math.round).join(' ')}`;
+    const text = document.createRange();
+    text.selectNodeContents(found);
+    const boxes = [found.getBoundingClientRect(), text.getBoundingClientRect()];
+    return `${selector}: ${boxes.flatMap((r) => [r.left, r.top, r.width, r.height]).map(Math.round).join(' ')}`;
   }), PLACEHOLDERS);
 }
 
@@ -56,7 +58,7 @@ async function assertOnlyLoading(page) {
 }
 
 describe('reload with a slow app.js', () => {
-  for (const size of SIZES) {
+  for (const size of [...SIZES, { name: '820-touch', width: 820, height: 1180, query: '', hasTouch: true }]) {
     it(`goes from placeholders to the page at ${size.name}`, async () => {
       const { context, page } = await newPage(browser, size);
       try {
