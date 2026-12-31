@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up this Jarvis server
+[Service]
+Type=oneshot
+# The server is small: everything else comes first.
+Nice=19
+IOSchedulingClass=idle
+CPUWeight=idle
+ExecStart=/opt/jarvis-tools/backup.sh
+TimeoutStartSec=6h

@@ -1,5 +1,7 @@
 # Recovery: rebuild this server on another PC
 
+A main server on Linux is backed up and rebuilt differently: [RECOVERY-LINUX.md](RECOVERY-LINUX.md).
+
 For an agent (and the owner beside it) with a new Windows PC and the drive `scripts\backup.ps1` wrote. On that drive this file is `CLAUDE.md`, inside `JarvisBackup`. Paths below that start with `BACKUP\` mean that folder.
 
 The result: Jarvis Media, Plex, qBittorrent, Jellyfin and go links as they were, at the same Tailscale addresses. If another computer runs Jarvis too, it has its own identity: never restore this backup onto it. The media is not in the backup; `BACKUP\media-list.txt` says what there was.

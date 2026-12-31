@@ -18,6 +18,7 @@ const { createAudit } = require('./audit');
 const { createDiskWatch } = require('./diskWatch');
 const { createAlerts } = require('./alerts');
 const { createAlertRules } = require('./alertRules');
+const { createServerBackup } = require('./serverBackup');
 const { PinGuard } = require('./pinGuard');
 const { AppError } = require('./errors');
 const { hostGuard, originGuard, securityHeaders, rateLimit, errorHandler, hostnameOf } = require('./security');
@@ -708,7 +709,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     historyFile: path.join(config.dataDir, 'disk-history.json'),
   });
   const alerts = createAlerts({
-    rules: createAlertRules({ diskWatch, driveHealth, serviceStatus: system.services, plex, stack, vpn, computers, tailnet, keptCopies, lowDiskGB: settings.lowDiskGB, now }),
+    rules: createAlertRules({ diskWatch, driveHealth, serviceStatus: system.services, plex, stack, vpn, computers, tailnet, keptCopies, serverBackup: createServerBackup(), lowDiskGB: settings.lowDiskGB, now }),
     notifier, logger, now,
     file: path.join(config.dataDir, 'alerts.json'),
   });

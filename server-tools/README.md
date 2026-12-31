@@ -9,6 +9,7 @@ Optional programs that run beside Jarvis. Nothing here is needed for browsing, t
 | `install-warp.ps1` | Sends downloads and searches through Cloudflare WARP |
 | `check-tool-versions.ps1` | Says which pinned tools are behind; `-Update` moves the pins |
 | `linux/` | systemd units, the updater for a Linux server (`update.sh`, `install-updater.sh`), and the setup script for a spare Linux computer ([docs/DEVICES.md](../docs/DEVICES.md)) |
+| `linux/backup.sh`, `linux/restore.sh` | Back up a Linux main server every night, and put a backup back ([docs/RECOVERY-LINUX.md](../docs/RECOVERY-LINUX.md)) |
 
 ## Pinned tool versions
 

@@ -1188,7 +1188,7 @@
             <div v-if="updateShown" class="panel-sub" role="status" aria-live="polite">{{ updateLine }}</div>
             <div v-if="updateShown && updateInfo.state === 'available' && updateInfo.titles.length" class="panel-sub" style="margin-top: 4px">{{ updateInfo.titles.join(' · ') }}</div>
             <div v-if="updateInfo.state === 'unsupported' && updateInfo.reason === 'local-changes'" class="panel-sub">Updates wait until this folder has no local changes.</div>
-            <div v-if="updateInfo.state === 'unsupported' && updateInfo.reason === 'no-updater'" class="panel-sub">Updates on this computer are done by hand. See docs/DEVICES.md, Updating on Linux.</div>
+            <div v-if="updateInfo.state === 'unsupported' && updateInfo.reason === 'no-updater'" class="panel-sub">Updates are done by hand: see docs/DEVICES.md.</div>
             <button v-if="updateInfo.canStart" class="btn btn-white btn-sm" style="margin-top: 8px" @click="startUpdate" :disabled="updateRun.busy">{{ updateRun.busy ? 'Starting…' : 'Update now' }}</button>
             <div v-if="updateRun.message" class="panel-sub" role="alert" style="color: var(--red, #f87171); margin-top: 8px">{{ updateRun.message }}</div>
           </div>
