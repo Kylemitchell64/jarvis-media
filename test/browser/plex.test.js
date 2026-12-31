@@ -16,8 +16,9 @@ before(async () => { browser = await launchBrowser(); preview = await startTestP
 after(async () => { await browser.close(); await preview.close(); });
 
 /**
- * The first movie of the Library, open, with `/api/plex/playable` answering `link`.
- * @param {{ userAgent?: string, link: object, setUp?: () => void }} options
+ * The first movie of the Library, open, with `/api/plex/playable` answering
+ * `link`, or not answering when it is null.
+ * @param {{ userAgent?: string, link: object | null, setUp?: () => void }} options
  * @param {(page: import('playwright-core').Page) => Promise<void>} run
  */
 async function onTitle({ userAgent, link, setUp }, run) {
@@ -27,7 +28,7 @@ async function onTitle({ userAgent, link, setUp }, run) {
     await markGuideSeen(context, preview.url);
     if (setUp) await context.addInitScript(setUp);
     const page = await context.newPage();
-    await page.route((url) => url.pathname.startsWith('/api/plex/playable/'), (r) => r.fulfill({ json: link }));
+    await page.route((url) => url.pathname.startsWith('/api/plex/playable/'), (r) => (link ? r.fulfill({ json: link }) : r.abort()));
     await openHome(page, preview.url);
     await page.click('.nav-link:has-text("Library")');
     await page.click('.lib-card');
@@ -77,5 +78,30 @@ describe('Play in Plex', () => {
       assert.deepEqual(await page.evaluate(() => /** @type {any} */ (window).opened), ['preview', '100']);
       assert.deepEqual(asked.addresses, ['192.0.2.20']);
       assert.match(asked.key, /^\d+$/);
+    }));
+
+  it('says Jarvis did not answer on the phone, not that the title has no link', () => onTitle(
+    { userAgent: PHONE_UA, link: null },
+    async (page) => {
+      await page.click('button:has-text("Play in Plex")');
+      await page.waitForSelector('.toast:has-text("Jarvis did not answer")');
+      assert.equal(await page.locator('#plex-note-title').count(), 0);
+    }));
+
+  it('hands the TV nothing when Jarvis did not answer', () => onTitle(
+    {
+      link: null,
+      setUp: () => {
+        const tv = /** @type {any} */ (window);
+        tv.JarvisTVBridge = { openPlex: () => { tv.opened = true; }, version: () => 'test' };
+      },
+    },
+    async (page) => {
+      let followedUp = false;
+      await page.route((url) => url.pathname === '/api/plex/show', (r) => { followedUp = true; return r.abort(); });
+      await page.click('button:has-text("Play in Plex")');
+      await page.waitForSelector('.toast:has-text("Jarvis did not answer")');
+      assert.equal(await page.evaluate(() => /** @type {any} */ (window).opened), undefined);
+      assert.equal(followedUp, false);
     }));
 });

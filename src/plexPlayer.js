@@ -14,6 +14,8 @@ const POLL_ATTEMPTS = 20;
 const SETTLE_POLLS = 4;
 const CALL_TIMEOUT_MS = 4000;
 const CONTROLLER_ID = 'jarvis-media';
+/** Any other state is someone watching or listening. */
+const IDLE_STATES = ['paused', 'stopped'];
 
 /** @param {unknown} value an address as Plex or a request gives it @returns {string} '' when it cannot tell devices apart */
 function deviceAddress(value) {
@@ -87,15 +89,17 @@ function createPlexPlayer({ plex, baseUrl, sleep, interfaces = os.networkInterfa
 
   /**
    * Wait for the player at one of `addresses` and leave it showing the title.
-   * Playback is never started from here: a player that already plays the title
-   * is left as it is, any other is taken to the title's page.
+   * Only a player Plex reports as local is chosen. Playback is never started
+   * from here: a player that already has the title open is left as it is, one
+   * playing something else is not interrupted, and an idle one is taken to the
+   * title's page.
    *
    * @param {object} ask
    * @param {string} ask.key digits only
    * @param {string} ask.machineId of the server the key belongs to
    * @param {string[]} ask.addresses the device that asked
    * @param {string} ask.device who is asking, so a newer ask replaces this one
-   * @returns {Promise<{ opened: boolean, how?: 'playing' | 'shown', reason?: 'not-found' | 'unclear' | 'refused' | 'replaced' }>}
+   * @returns {Promise<{ opened: boolean, how?: 'playing' | 'shown', reason?: 'not-found' | 'unclear' | 'busy' | 'refused' | 'replaced' }>}
    */
   async function show({ key, machineId, addresses, device }) {
     const mine = new Set(addresses.map(deviceAddress).filter(Boolean));
@@ -110,11 +114,14 @@ function createPlexPlayer({ plex, baseUrl, sleep, interfaces = os.networkInterfa
       if (attempt) await sleep(POLL_MS);
       if (latest.get(device) !== turn) return { opened: false, reason: 'replaced' };
       const [clients, sessions] = await Promise.all([read('/clients'), read('/status/sessions')]);
-      const playing = sessions?.Metadata || [];
+      // Without the sessions there is no telling whether a player is busy.
+      if (!sessions) continue;
+      const playing = sessions.Metadata || [];
+      const local = playing.map((/** @type {any} */ s) => s.Player || {}).filter((/** @type {any} */ p) => p.local === true && !p.relayed);
 
       /** @type {Map<string, string>} machineIdentifier to address */
       const found = new Map();
-      for (const player of [...(clients?.Server || []), ...playing.map((/** @type {any} */ s) => s.Player || {})]) {
+      for (const player of [...(clients?.Server || []), ...local]) {
         const address = [player.address, player.host].map(deviceAddress).find((a) => mine.has(a));
         if (address && player.machineIdentifier) found.set(String(player.machineIdentifier), address);
       }
@@ -130,7 +137,8 @@ function createPlexPlayer({ plex, baseUrl, sleep, interfaces = os.networkInterfa
       }
       polls += 1;
       if (polls <= SETTLE_POLLS && attempt < POLL_ATTEMPTS - 1) continue;
-      // A title's page does not come up over a player that is busy with another one.
+      if (own.some((/** @type {any} */ s) => !IDLE_STATES.includes(s.Player.state))) return { opened: false, reason: 'busy' };
+      // A title's page does not come up over a player that still has another one open.
       if (own.length && !stopped) {
         stopped = true;
         await send(target, 'playback/stop', { type: 'video' });

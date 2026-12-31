@@ -2,12 +2,13 @@
 
 const express = require('express');
 const fsp = require('node:fs/promises');
-const { isIP } = require('node:net');
+const { isIPv4 } = require('node:net');
 const { TtlCache } = require('../cache');
 const { buildLibrary, buildOwned, filesOf, airedEpisodeCount, toHomeCards } = require('../library');
 const { route } = require('../security');
 const { AppError, UpstreamError } = require('../errors');
 const { createPlexPlayer } = require('../plexPlayer');
+const { isPrivateIp } = require('../linkSafety');
 
 // Without Plex's event stream these short lifetimes are how changes made in
 // Plex itself show up; with it, every change drops the cache at once.
@@ -38,6 +39,7 @@ const PLEX_SLUG = /^[a-z0-9-]{1,200}$/i;
 const NOT_OPENED = {
   'not-found': 'the Plex app on this TV did not show up as a player',
   unclear: 'more than one Plex player could be this TV',
+  busy: 'something is playing on that TV',
   refused: 'the Plex app on this TV did not take the command',
 };
 
@@ -347,8 +349,8 @@ function plexRoutes({ plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileE
   router.post('/plex/show', route(async (req, res) => {
     const key = itemKey(req.body?.key);
     const reported = req.body?.addresses ?? [];
-    if (!Array.isArray(reported) || reported.length > MAX_ADDRESSES || !reported.every((a) => typeof a === 'string' && isIP(a))) {
-      throw new AppError(400, 'Not a list of addresses');
+    if (!Array.isArray(reported) || reported.length > MAX_ADDRESSES || !reported.every((a) => typeof a === 'string' && isIPv4(a) && isPrivateIp(a))) {
+      throw new AppError(400, 'Not a list of home network addresses');
     }
     const [item, id] = await Promise.all([libraryItem(key), getMachineId()]);
     const device = String(res.locals.user?.clientKey || req.ip);
@@ -356,7 +358,7 @@ function plexRoutes({ plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileE
     if (result.opened || result.reason === 'replaced') return res.json(result);
     const title = item.grandparentTitle ? `${item.grandparentTitle}: ${item.title}` : item.title;
     // A TV app from before it reported its addresses can usually not be told apart.
-    const hint = reported.length ? '' : '. Updating the Jarvis TV app may help';
+    const hint = reported.length || result.reason === 'busy' ? '' : '. Updating the Jarvis TV app may help';
     res.json({ ...result, message: `Could not open ${title} in Plex: ${NOT_OPENED[result.reason || 'not-found']}${hint}` });
   }));
 

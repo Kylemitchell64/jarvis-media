@@ -549,7 +549,7 @@ createApp({
       try { localStorage.setItem(guideKey(), '1'); } catch { /* blocked: it may show again */ }
     }
 
-    /** How long "Play in Plex" waits for Jarvis before going by what the page has. */
+    /** How long "Play in Plex" waits for Jarvis to answer. */
     const PLEX_LINK_MS = 4000;
     /** Shown when the phone app cannot be sent to a title. */
     const plexNote = reactive({ show: false, web: '' });
@@ -1442,19 +1442,6 @@ createApp({
       }
     }
 
-    // Open a Plex item in the Plex app (TV) or Plex's web player (phone, computer).
-    /** The Plex slug for a library key, from data the page already has. */
-    function plexSlugFor(key) {
-      const k = String(key);
-      for (const m of [...Object.values(owned.movies), ...library.movies]) {
-        if (m.key === k && m.slug) return { kind: 'movie', slug: m.slug };
-      }
-      for (const s of [...Object.values(owned.shows), ...library.shows]) {
-        if (s.key === k && s.slug) return { kind: 'show', slug: s.slug };
-      }
-      return null;
-    }
-
     /** What Plex says about a title when "Play in Plex" is pressed; null when Jarvis did not answer. */
     async function plexLink(key) {
       let res;
@@ -1463,8 +1450,8 @@ createApp({
       } catch {
         return null;
       }
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Could not open that title in Plex');
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || 'Could not open that title in Plex');
       return data;
     }
 
@@ -1513,6 +1500,8 @@ createApp({
           return showToast(err.message);
         }
       }
+      // The TV needs the key to play and the phone app the title's page: both come from Jarvis.
+      if (!link && (window.JarvisTVBridge || android)) return showToast('Jarvis did not answer, so Plex was not opened. Try again.');
       const machineId = link?.machineId || known;
       if (!machineId) return showToast('Plex is not connected');
       if (window.JarvisTVBridge) {
@@ -1520,7 +1509,7 @@ createApp({
         // playable ("This format isn't supported"): hand it the next episode.
         // It ignores the link when it is already running, so the server follows up.
         showOnTv(key);
-        return window.JarvisTVBridge.openPlex(machineId, String(link?.key || key));
+        return window.JarvisTVBridge.openPlex(machineId, String(link.key));
       }
       const web = webPage(machineId);
       if (android) {
@@ -1528,15 +1517,13 @@ createApp({
         // on Android TV) but opens watch.plex.tv links at that title, with Play
         // for your own copy. Chrome falls back to the website when the app is
         // not installed.
-        const found = plexSlugFor(key);
-        const titlePage = link?.watch || (found ? `${found.kind}/${found.slug}` : '');
-        if (!titlePage) {
+        if (!link.watch) {
           plexNote.web = web;
           plexNote.show = true;
           pushLayer();
           return;
         }
-        const path = titlePage.split('/').map(encodeURIComponent).join('/');
+        const path = link.watch.split('/').map(encodeURIComponent).join('/');
         location.href = `intent://watch.plex.tv/${path}#Intent;scheme=https;package=com.plexapp.android;S.browser_fallback_url=${encodeURIComponent(web)};end`;
         return;
       }
