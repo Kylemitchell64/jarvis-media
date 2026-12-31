@@ -52,6 +52,7 @@ if (url.startsWith('https://api.github.com/repos/example/jarvis-media/')) {
   } else {
     const commit = read(path.join(stub, 'running'));
     if (commit === null) process.exit(7);
+    if (pathname === '/api/health' && fs.existsSync(path.join(stub, 'slow'))) process.exit(28);
     if (pathname === '/api/health') say({ ok: !fs.existsSync(path.join(root, 'app', 'unhealthy')), commit });
     else {
       const answer = read(path.join(stub, pathname === '/api/plex/playing' ? 'playing' : 'restart'));
@@ -256,6 +257,24 @@ test('updater: a rollback that could not put the data back is finished from the 
   assert.equal(s.backups().length, 1);
   assert.equal(fromTar(path.join(s.backups()[0], 'failed-state.tar'), 'data/list.json'), 'new format');
   assert.equal(s.marker(), null);
+});
+
+test('updater: a server that is slow to answer is not taken for one that is down', { skip }, (t) => {
+  const s = server(t);
+  s.set('slow', '');
+  s.set('playing', 'error');
+  assert.match(s.update('--even-if-down').result, /could not say whether something is playing/);
+  assert.equal(s.head(), s.first);
+  assert.equal(s.calls(), '');
+});
+
+test('updater: a config file saved with a byte order mark still gives its port', { skip }, (t) => {
+  const s = server(t);
+  fs.writeFileSync(path.join(s.app, 'jarvis-config.json'), '\ufeff{"port":8095}');
+  s.set('port', '8095');
+  const run = s.update();
+  assert.equal(run.code, 0, run.out);
+  assert.equal(s.head(), s.next);
 });
 
 test('updater: local changes and local commits are left alone', { skip }, (t) => {

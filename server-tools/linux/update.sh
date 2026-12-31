@@ -31,6 +31,8 @@ SELF=${BASH_SOURCE[0]}
 # A slow start has taken about 2 minutes; rolling back over that would undo a good update.
 HEALTH_SECONDS=${JARVIS_HEALTH_SECONDS:-180}
 TRIAL_SECONDS=${JARVIS_TRIAL_SECONDS:-120}
+# /api/health waits on Plex, which can take most of a minute to give up.
+HEALTH_ANSWER_SECONDS=60
 BACKUPS_KEPT=10
 GREEN_RUNS_CHECKED=30
 
@@ -71,7 +73,7 @@ live_port() {
   if j test -e "$APP/jarvis-config.json"; then
     j cat "$APP/jarvis-config.json" 2>/dev/null | python3 -I -c '
 import json, sys
-try: print(int(json.load(sys.stdin).get("port") or 8090))
+try: print(int(json.loads(sys.stdin.buffer.read().decode("utf-8-sig")).get("port") or 8090))
 except Exception: print(8090)'
   else
     j cat "$APP/.env" 2>/dev/null | python3 -I -c '
@@ -86,12 +88,18 @@ print(port)'
 
 # The commit /api/health reports on a port; nothing unless the server says it is ok.
 health_commit() {
-  curl -sf --max-time 5 "http://127.0.0.1:$1/api/health" 2>/dev/null | python3 -I -c '
+  curl -sf --max-time "$HEALTH_ANSWER_SECONDS" "http://127.0.0.1:$1/api/health" 2>/dev/null | python3 -I -c '
 import json, sys
 try:
     h = json.load(sys.stdin)
     if h.get("ok") is True: print(h.get("commit") or "")
 except Exception: pass'
+}
+
+# The connection is refused. A server that is only slow to answer is not down.
+server_down() {
+  curl -s --max-time 5 "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1
+  [ $? = 7 ]
 }
 
 # wait_healthy <commit>: the live server answers, and it is this commit.
@@ -124,7 +132,7 @@ check_playing() {
   [ "$plex" != yes ] || refuse 'something is playing'
   if [ "${plex:-unknown}" != no ]; then
     # A cut-off update can leave a server that does not start: that is what this run repairs.
-    { [ "$EVEN_IF_DOWN" = yes ] || [ "$INTERRUPTED" = yes ]; } && [ -z "$(health_commit "$PORT")" ] && return 0
+    { [ "$EVEN_IF_DOWN" = yes ] || [ "$INTERRUPTED" = yes ]; } && server_down && return 0
     refuse 'Jarvis could not say whether something is playing (--even-if-down repairs a server that is down)'
   fi
   # The same question as before a restart, which counts Jellyfin, Live TV and shared files too.
