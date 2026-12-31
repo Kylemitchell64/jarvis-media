@@ -97,6 +97,7 @@ it('fills an ad that does not play with a card, and goes on when its time is ove
     assert.equal(tunes, 2);
     assert.equal(await page.locator('.live-ads').count(), 0);
   } finally {
+    await page.unrouteAll({ behavior: 'wait' }); // a mocked answer may still be on its way
     await context.close();
   }
 });
@@ -145,6 +146,7 @@ it('the banner: opened by the remote, never by the stream, with the ads on the l
     await page.locator('.live-snow').waitFor();
     await skipped;
   } finally {
+    await page.unrouteAll({ behavior: 'wait' }); // a mocked answer may still be on its way
     await context.close();
   }
 });
