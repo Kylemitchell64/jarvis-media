@@ -281,6 +281,13 @@ describe('the remote keeps its place', () => {
     assert.match(await here(page), /^Theme/);
   }, '?tv=1'));
 
+  it('Settings says that updates are done by hand where there is no updater', () => onPage(async (page) => {
+    await page.route((url) => url.pathname === '/api/update', (r) => r.fulfill(json({ state: 'unsupported', reason: 'no-updater', titles: [], canStart: false })));
+    await page.locator('[aria-label="Settings"]').click();
+    await page.waitForSelector('.panel-sub:has-text("done by hand")');
+    assert.equal(await page.locator('button:text-is("Update now")').count(), 0);
+  }));
+
   it('Settings is the theme only for somebody who is not the owner', () => onPage(async (page) => {
     /** @type {string[]} */
     const asked = [];

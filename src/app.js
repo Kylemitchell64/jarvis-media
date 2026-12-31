@@ -121,7 +121,7 @@ const TMDB_CACHE_ENTRIES = 800;
  * @param {string} [deps.plexDir] where Plex's databases are, for tests
  * @param {(host: string) => Promise<string[]>} [deps.lookup] fake name lookup for tests
  * @param {ReturnType<typeof createTailnet>} [deps.tailnet] fake Tailscale status for tests
- * @param {Partial<Pick<Parameters<typeof createUpdate>[0], 'rootDir' | 'run' | 'launch' | 'isAlive'>>} [deps.updateOptions] git, gh and the deploy script; faked by tests and the preview
+ * @param {Partial<Pick<Parameters<typeof createUpdate>[0], 'rootDir' | 'run' | 'launch' | 'isAlive' | 'platform' | 'request' | 'idle'>>} [deps.updateOptions] git, gh and the deploy script (on Linux, systemctl); faked by tests and the preview
  */
 function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileExists, statfs, machineName, stackOptions, driveHealthRun, vpnCheck, plexDir, lookup, tailnet = createTailnet(), updateOptions = {}, restartOptions = {}, recycleBin: bin = createRecycleBin({ logger, sleep, now }) }) {
   /** @param {string} service */
@@ -282,11 +282,13 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     roots: rootsOf(s),
     items: (await plex.json(`/library/sections/${s.key}/all?type=${s.type === 'show' ? 4 : 1}`)).Metadata || [],
   })));
+  // Before a restart or a rewrite of files, Live TV and other computers count too. liveTv and share are created below.
+  const nothingPlaying = async () => !liveTv.watching() && !share.inUse() && idle();
   const ffmpeg = findFfmpeg();
-  // Captions without descriptions of sounds. liveTv and share are created below; this only runs later.
+  // Captions without descriptions of sounds.
   const captions = createCaptions({
     enabled: settings.cleanCaptions, libraries, ffmpeg, logger, now,
-    idle: async () => !liveTv.watching() && !share.inUse() && idle(),
+    idle: nothingPlaying,
     roots: async () => (await mediaSections()).flatMap(rootsOf),
     downloads: async () => (config.takesDownloads ? downloadList() : []),
     scanFolder: (folder, reason) => plexScanner.scanFolder(folder, reason, false),
@@ -513,7 +515,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   api.use(computerRoutes({ computers, share, diskUsage: system.diskUsage, logger }));
   api.use(shareRoutes({ computers, share }));
   api.use(incoming.router);
-  api.use(createRestart({ name: computers.name, idle, logger, ...restartOptions }).router);
+  api.use(createRestart({ name: computers.name, idle: nothingPlaying, logger, ...restartOptions }).router);
   if (!config.mainServer) api.use(backups.router);
   api.use(copyRoutes({ snapshot, keptCopies, computers }));
   api.use(setupRoutes({ rootDir: config.rootDir }));
@@ -527,7 +529,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     logger,
   });
   api.use(importRoutes({ importFolder }));
-  // "Update available" (owner): the same check as scripts\update.ps1, and the button that runs it.
+  // "Update available" (owner): the same check as the update script, and the button that runs it.
   const update = createUpdate({
     rootDir: config.rootDir,
     dataDir: config.dataDir,
@@ -535,6 +537,8 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     runningCommit: config.commit,
     logger,
     now,
+    request: requestFor('GitHub'),
+    idle: nothingPlaying,
     ...updateOptions,
   });
   api.use(updateRoutes({ update }));

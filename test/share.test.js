@@ -84,6 +84,20 @@ test('share: another computer lists the library and reads a part of a file', asy
   assert.equal((await list(`${href}film.mkv`, '0')).status, 207);
 });
 
+test('share: a file being read by another computer counts as somebody watching', async (t) => {
+  const files = media(t);
+  const app = await startApp({
+    env: { ...TAILNET, MEDIA_FOLDERS: JSON.stringify({ movies: [files.movies] }) },
+    lookup: async () => [LAPTOP],
+    upstream: ({ url }) => (url.pathname === '/status/sessions' ? json({ MediaContainer: {} }) : undefined),
+  });
+  t.after(() => app.close());
+  const watching = async () => (await app.api('/api/restart', { headers: via('100.64.0.9') })).data.watching;
+  assert.equal(await watching(), false);
+  await app.api(`/api/share/movies/${encodeURIComponent(files.title)}/film.mkv`, { headers: via(LAPTOP) });
+  assert.equal(await watching(), true);
+});
+
 test('share: nothing outside the library, and nothing but video and subtitles', async (t) => {
   const { raw, list, title, movies, dir } = await sharing(t);
   const folder = `/api/share/movies/${encodeURIComponent(title)}`;

@@ -424,7 +424,7 @@ createApp({
 
     // Update available (owner): a newer green commit on main. Shown in Settings and
     // About; the button starts the same deploy the PC runs by hand.
-    const updateInfo = reactive({ state: '', reason: '', current: '', target: '', behind: 0, titles: [], canStart: false });
+    const updateInfo = reactive({ state: '', reason: '', current: '', target: '', behind: 0, titles: [], canStart: false, log: '' });
     const updateRun = reactive({ busy: false, watching: false, message: '' });
     const UPDATE_POLL_MS = 5000;
     // A deploy takes a minute or two, or several when packages changed; past this, say so instead of waiting on.
@@ -436,6 +436,12 @@ createApp({
       const n = updateInfo.behind;
       return `Update available: ${n} change${n === 1 ? '' : 's'} on main.`;
     });
+    // Why this computer offers no update, for the two reasons its owner can act on.
+    const UPDATE_NOTES = {
+      'local-changes': 'Updates wait until this folder has no local changes.',
+      'no-updater': 'Updates are done by hand: see docs/DEVICES.md.',
+    };
+    const updateNote = computed(() => (updateInfo.state === 'unsupported' && UPDATE_NOTES[updateInfo.reason]) || '');
     async function loadUpdate() {
       if (!can.value.manage) return;
       try {
@@ -473,7 +479,7 @@ createApp({
       updateTimer = setInterval(async () => {
         if (Date.now() - started > UPDATE_GIVE_UP_MS) {
           stopWatching();
-          updateRun.message = 'This is taking longer than a few minutes. Check logs\\update.log on the PC.';
+          updateRun.message = `This is taking longer than a few minutes. Check ${updateInfo.log}.`;
           return;
         }
         let data;
@@ -491,7 +497,7 @@ createApp({
         Object.assign(updateInfo, data);
         if (data.state !== 'updating') {
           stopWatching();
-          updateRun.message = 'The update did not go through. Jarvis is still on the previous version; see logs\\update.log.';
+          updateRun.message = `The update did not go through. Jarvis is still on the previous version; see ${updateInfo.log}.`;
         }
       }, UPDATE_POLL_MS);
     }
@@ -2685,7 +2691,7 @@ createApp({
       me, can, notif, openNotifications, sendTestNotification, timeAgo,
       look, setLook, resetLook,
       connectOpen, connectServices, openConnect, copyAddress, openLink, copied, isTvApp, isAndroid,
-      about, openAbout, versionLabel, uptimeText, updateInfo, updateRun, updateShown, updateLine, startUpdate, tvAppVersion, guide, guideBtn, guideSteps, guideStep, guideLast, guideStepBy, guideForward, openGuide,
+      about, openAbout, versionLabel, uptimeText, updateInfo, updateRun, updateShown, updateLine, updateNote, startUpdate, tvAppVersion, guide, guideBtn, guideSteps, guideStep, guideLast, guideStepBy, guideForward, openGuide,
     };
   },
 }).mount('#app');
