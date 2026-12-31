@@ -713,6 +713,17 @@
     </div>
 
     <!-- Detail Modal -->
+    <div class="confirm-backdrop" data-layer="4" v-if="plexNote.show" @click.self="goBack">
+      <div class="confirm-box" role="dialog" aria-modal="true" aria-labelledby="plex-note-title">
+        <h3 class="confirm-title" id="plex-note-title">Can't open this in the Plex app</h3>
+        <p class="confirm-text">Plex has no link to this title for its phone app, usually because it has not been matched. Its web page still opens it.</p>
+        <div class="confirm-actions">
+          <button type="button" class="btn btn-ghost" @click="goBack">Close</button>
+          <a class="btn btn-white" data-autofocus :href="plexNote.web" target="_blank" rel="noopener">Open Plex's web page</a>
+        </div>
+      </div>
+    </div>
+
     <div class="detail-backdrop" data-layer="1" v-if="detail" @click.self="goBack">
       <div class="detail-modal" role="dialog" aria-modal="true" :aria-label="detail.title || detail.name">
         <div class="detail-hero" :style="{ backgroundImage: 'url(' + backdrop(detail.backdrop_path) + ')' }">

@@ -8,7 +8,7 @@ server.js ── src/app.js (createApp)
    guards: hostGuard → securityHeaders → express.json → originGuard → rate limit
    ├─ routes/catalog.js    /api/home, trending, popular, search, details, discover, now-playing, top-rated ─► src/tmdb.js ─► TMDB
    ├─ routes/downloads.js  /api/qbt/*, /api/library/*                                                ─► src/qbt.js  ─► qBittorrent :8080
-   ├─ routes/plex.js       /api/plex/library, owned, home, thumb, delete                             ─► src/plex.js ─► Plex :32400
+   ├─ routes/plex.js       /api/plex/library, owned, home, thumb, show, delete                             ─► src/plex.js ─► Plex :32400
    ├─ routes/jellyfin.js   /api/jellyfin/library, thumb, item (read only)                            ─► src/jellyfin.js ─► Jellyfin :8096
    └─ routes/system.js     /api/health, disk, notify/test, watchlist, tv   and   /tv.apk
    static: public/ (index.html, app.js, nav.js, style.css), /vendor/vue.js from node_modules
@@ -29,6 +29,7 @@ Naming trap: `/api/library/*` is the qBittorrent search/add API. The Plex librar
 | `home.js` | The home screen's rows (`HOME_ROWS`) and `loadHomeRows`, used by `/api/home` and the warmup |
 | `warmup.js` | Refreshes the home rows every 12 minutes (inside the 15-minute TTL) and puts their posters on disk, starting 5 s after launch |
 | `plex.js` | Plex client. Holds the token (registry or `PLEX_TOKEN`); it is sent as a header only |
+| `plexPlayer.js` | Brings the Plex app on one TV to a title, with companion commands through the local Plex server. Picks the player by the TV's address and does nothing when that is not clear |
 | `plexEvents.js` | Plex's event stream (`/:/eventsource/notifications`). While connected, the library and home caches live 10 minutes and drop on each change; while down, 60 seconds as before. Reconnects with backoff; 90 s of silence counts as down. `/api/health` reports it as `features.plexEvents` |
 | `library.js` | Pure functions turning Plex answers into the library, the "owned" map, and home cards |
 | `jellyfin.js` | Jellyfin client. Also reads the library a page at a time (only the fields the Library needs) and serves posters; the key is sent as a header only |
@@ -92,7 +93,7 @@ Vue 3 without a build step: `index.html` is the template, `app.js` the logic, `n
 
 ## TV app (`android-tv/`)
 
-A single-activity WebView shell (plain Java, no libraries). It loads `<server>/?tv=1`, forwards Back to `JarvisNav.back()`, exposes `JarvisTVBridge.openPlex(machineId, ratingKey)`, and shows a native screen to change the server address when the page cannot load. Only the configured server may be loaded in the WebView. Built by `.github/workflows/tv-app.yml`; published to the `tv-latest` release from `main`.
+A single-activity WebView shell (plain Java, no libraries). It loads `<server>/?tv=1`, forwards Back to `JarvisNav.back()`, exposes `JarvisTVBridge.openPlex(machineId, ratingKey)`, sets `window.JarvisTVAddresses` on the page (Plex ignores that link when it is already running, so the server then finds the TV's Plex player by address and opens the title there: `src/plexPlayer.js`), and shows a native screen to change the server address when the page cannot load. Only the configured server may be loaded in the WebView. Built by `.github/workflows/tv-app.yml`; published to the `tv-latest` release from `main`.
 
 ## Desktop tray app (`desktop/`)
 

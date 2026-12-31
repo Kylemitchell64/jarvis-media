@@ -2,10 +2,12 @@
 
 const express = require('express');
 const fsp = require('node:fs/promises');
+const { isIP } = require('node:net');
 const { TtlCache } = require('../cache');
 const { buildLibrary, buildOwned, filesOf, airedEpisodeCount, toHomeCards } = require('../library');
 const { route } = require('../security');
 const { AppError, UpstreamError } = require('../errors');
+const { createPlexPlayer } = require('../plexPlayer');
 
 // Without Plex's event stream these short lifetimes are how changes made in
 // Plex itself show up; with it, every change drops the cache at once.
@@ -29,6 +31,15 @@ const THUMB_CACHE_SECONDS = 7 * 24 * 60 * 60; // the path carries a version numb
 const POSTER_ASPECT = 1.5;
 const FILE_CHECK_ATTEMPTS = 10;
 const FILE_CHECK_INTERVAL_MS = 300;
+/** More than a TV's network interfaces come to. */
+const MAX_ADDRESSES = 8;
+const PLEX_SLUG = /^[a-z0-9-]{1,200}$/i;
+/** Why a TV was not brought to the title, as said to the person at it. */
+const NOT_OPENED = {
+  'not-found': 'the Plex app on this TV did not show up as a player',
+  unclear: 'more than one Plex player could be this TV',
+  refused: 'the Plex app on this TV did not take the command',
+};
 
 /** @param {string} file */
 const defaultFileExists = (file) => fsp.access(file).then(() => true, () => false);
@@ -49,10 +60,12 @@ const defaultFileExists = (file) => fsp.access(file).then(() => true, () => fals
  * @param {(files: string[]) => boolean} [deps.isHidden] files on a computer that is off
  * @param {ReturnType<typeof import('../deviceFiles').createDeviceFiles>} [deps.deviceFiles]
  * @param {() => boolean} [deps.live] whether Plex's event stream is connected
+ * @param {string} deps.plexBaseUrl
  */
-function plexRoutes({ plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileExists = defaultFileExists, recycleBin, deviceFiles, isHidden, live = () => false }) {
+function plexRoutes({ plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileExists = defaultFileExists, recycleBin, deviceFiles, isHidden, live = () => false, plexBaseUrl }) {
   const router = express.Router();
   const wait = sleep ?? ((/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const player = createPlexPlayer({ plex, baseUrl: plexBaseUrl, sleep: wait });
   /** @type {TtlCache<any>} */
   const homeCache = new TtlCache({ maxEntries: 4, now });
 
@@ -263,29 +276,88 @@ function plexRoutes({ plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileE
     }
   }
 
+  /** @param {unknown} value @returns {string} a library key, digits only */
+  function itemKey(value) {
+    const key = String(value ?? '');
+    if (!/^\d{1,12}$/.test(key)) throw new AppError(400, 'Missing item key');
+    return key;
+  }
+
+  /** @param {string} key @param {string} [query] @returns {Promise<any>} */
+  async function libraryItem(key, query = '') {
+    const answer = await plex.raw(`/library/metadata/${key}${query}`);
+    let item;
+    if (answer.ok) item = ((await answer.json())?.MediaContainer?.Metadata || [])[0];
+    else await answer.arrayBuffer().catch(() => undefined);
+    if (item) return item;
+    if (answer.ok || answer.status === 404) throw new AppError(404, 'That item is no longer in the Plex library');
+    throw new UpstreamError('Plex', `Plex answered with an error (HTTP ${answer.status})`);
+  }
+
+  /**
+   * The title's page on watch.plex.tv, which the Plex phone app opens at the
+   * title. '' when Plex has no name for it there (an unmatched file).
+   * @param {any} item @returns {Promise<string>}
+   */
+  async function watchPath(item) {
+    const named = (/** @type {unknown} */ slug) => (typeof slug === 'string' && PLEX_SLUG.test(slug) ? slug : '');
+    if (item.type === 'movie' || item.type === 'show') return named(item.slug) && `${item.type}/${item.slug}`;
+    const episode = item.type === 'episode';
+    if (!episode && item.type !== 'season') return '';
+    const season = episode ? item.parentIndex : item.index;
+    const showKey = String((episode ? item.grandparentRatingKey : item.parentRatingKey) ?? '');
+    let slug = named(episode ? item.grandparentSlug : item.parentSlug);
+    if (!slug && /^\d{1,12}$/.test(showKey)) slug = named((await libraryItem(showKey).catch(() => null))?.slug);
+    if (!slug || !Number.isInteger(season) || (episode && !Number.isInteger(item.index))) return '';
+    return `show/${slug}/season/${season}${episode ? `/episode/${item.index}` : ''}`;
+  }
+
   /**
    * What "Play in Plex" should start for a library item. A movie or episode is
    * itself; a show or season can't be played as such (the Plex TV app says
    * "This format isn't supported"), so it's the next episode: the one in
    * Continue Watching, else the first unwatched, else the first.
+   * @param {string} key @param {any} item
    */
-  router.get('/plex/playable/:key', route(async (req, res) => {
-    const key = String(req.params.key || '');
-    if (!/^\d{1,12}$/.test(key)) throw new AppError(400, 'Missing item key');
-    const item = ((await plex.json(`/library/metadata/${key}?includeOnDeck=1`)).Metadata || [])[0];
-    if (!item) throw new AppError(404, 'That item is no longer in the Plex library');
-    if (item.type !== 'show' && item.type !== 'season') return res.json({ key, type: item.type });
+  async function playable(key, item) {
+    if (item.type !== 'show' && item.type !== 'season') return { key, type: item.type };
     // Plex sends OnDeck.Metadata as a single object here (a list elsewhere).
     const deck = item.OnDeck?.Metadata;
     const onDeck = Array.isArray(deck) ? deck[0] : deck;
-    if (item.type === 'show' && onDeck?.ratingKey) return res.json({ key: String(onDeck.ratingKey), type: 'episode', title: onDeck.title });
+    if (item.type === 'show' && onDeck?.ratingKey) return { key: String(onDeck.ratingKey), type: 'episode', title: onDeck.title };
     // Specials (season 0) are never the place to start, unless they're all there is.
     const all = (await plex.json(`/library/metadata/${key}/allLeaves`)).Metadata || [];
     const leaves = all.filter((/** @type {any} */ e) => Number(e.parentIndex) !== 0);
     const pool = leaves.length ? leaves : all;
     const next = pool.find((/** @type {any} */ e) => !Number(e.viewCount)) || pool[0];
-    if (!next) return res.json({ key, type: item.type });
-    res.json({ key: String(next.ratingKey), type: 'episode', title: next.title });
+    if (!next) return { key, type: item.type };
+    return { key: String(next.ratingKey), type: 'episode', title: next.title };
+  }
+
+  // Everything the page needs when "Play in Plex" is pressed. The machineId and
+  // the keys come from the same server, the one asked here.
+  router.get('/plex/playable/:key', route(async (req, res) => {
+    const key = itemKey(req.params.key);
+    const item = await libraryItem(key, '?includeOnDeck=1');
+    const [start, watch, id] = await Promise.all([playable(key, item), watchPath(item), getMachineId().catch(() => '')]);
+    res.json({ ...start, machineId: id, watch });
+  }));
+
+  // The TV app has just opened Plex: bring the player on that TV to the title.
+  router.post('/plex/show', route(async (req, res) => {
+    const key = itemKey(req.body?.key);
+    const reported = req.body?.addresses ?? [];
+    if (!Array.isArray(reported) || reported.length > MAX_ADDRESSES || !reported.every((a) => typeof a === 'string' && isIP(a))) {
+      throw new AppError(400, 'Not a list of addresses');
+    }
+    const [item, id] = await Promise.all([libraryItem(key), getMachineId()]);
+    const device = String(res.locals.user?.clientKey || req.ip);
+    const result = await player.show({ key, machineId: id, addresses: [device, ...reported], device });
+    if (result.opened || result.reason === 'replaced') return res.json(result);
+    const title = item.grandparentTitle ? `${item.grandparentTitle}: ${item.title}` : item.title;
+    // A TV app from before it reported its addresses can usually not be told apart.
+    const hint = reported.length ? '' : '. Updating the Jarvis TV app may help';
+    res.json({ ...result, message: `Could not open ${title} in Plex: ${NOT_OPENED[result.reason || 'not-found']}${hint}` });
   }));
 
   /** @param {Response} answer Plex's, to a delete */

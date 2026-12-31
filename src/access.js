@@ -98,6 +98,8 @@ const RULES = [
   { methods: ['GET'], path: /^\/collection\/\d+$/, roles: ['owner', 'member', 'agent'] },
   { methods: ['GET'], path: /^\/plex\/(library|owned|home|thumb|upcoming|recommendations)$/, roles: ['owner', 'member', 'agent'] },
   { methods: ['GET'], path: /^\/plex\/playable\/[^/]+$/, roles: ['owner', 'member'] },
+  // Brings the Plex app on the caller's own TV to a title.
+  { methods: ['POST'], path: /^\/plex\/show$/, roles: ['owner', 'member'] },
   // The same library from Jellyfin, for people who chose it. Read only: deleting stays Plex's.
   { methods: ['GET'], path: /^\/jellyfin\/(library|thumb)$/, roles: ['owner', 'member', 'agent'] },
   { methods: ['GET'], path: /^\/jellyfin\/item\/[^/]+$/, roles: ['owner', 'member'] },

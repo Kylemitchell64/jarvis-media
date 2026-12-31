@@ -71,6 +71,8 @@ public class MainActivity extends Activity {
     private static final String PREFS = "jarvis";
     private static final String PREF_SERVER_URL = "server_url";
     private static final String PLEX_PACKAGE = "com.plexapp.android";
+    /** As many addresses as the server takes. */
+    private static final int MAX_ADDRESSES = 8;
     private static final int BACKGROUND = Color.rgb(10, 10, 10);
     private static final int ACCENT = Color.rgb(99, 102, 241);
     /** Show the setup screen instead of a black window if the page hasn't loaded by then. */
@@ -136,6 +138,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         webView.onResume();
+        tellAddresses();
     }
 
     @Override
@@ -340,6 +343,7 @@ public class MainActivity extends Activity {
                 if (!loadFailed) {
                     showWeb();
                     searchedThisLaunch = false;
+                    tellAddresses();
                 }
             }
         });
@@ -460,6 +464,30 @@ public class MainActivity extends Activity {
                     else if (which == 2) connect();
                 })
                 .show();
+    }
+
+    /**
+     * Put the TV's addresses on the Jarvis page, for the server to tell which
+     * Plex player is this TV. Set on the page rather than offered by the bridge,
+     * which an embedded frame could ask too.
+     */
+    private void tellAddresses() {
+        String current = webView.getUrl();
+        if (current == null || !current.startsWith(serverUrl())) return;
+        StringBuilder list = new StringBuilder();
+        int count = 0;
+        try {
+            for (NetworkInterface nif : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!nif.isUp() || nif.isLoopback()) continue;
+                for (InetAddress address : Collections.list(nif.getInetAddresses())) {
+                    if (!(address instanceof Inet4Address) || count == MAX_ADDRESSES) continue;
+                    list.append(count++ == 0 ? "\"" : ",\"").append(address.getHostAddress()).append('"');
+                }
+            }
+        } catch (Exception ignored) {
+            // No network information: the server goes by where the page's requests come from.
+        }
+        webView.evaluateJavascript("window.JarvisTVAddresses=[" + list + "]", null);
     }
 
     // --- bridge exposed to the page as window.JarvisTVBridge ---

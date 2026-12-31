@@ -6,7 +6,6 @@ A line is removed once it is released. To report a problem or suggest something,
 
 ## Now: fixes
 
-- **Play in Plex opens the title.** On the TV and on phones it should land on that movie or show, not wherever Plex was last.
 - **Search opens on the first press.** On the TV the search box and keyboard need a second press today.
 - **The remote goes where you expect.** Moving down from search should land on the first result, and other pages with odd jumps get the same care.
 - **No visual glitches** when scrolling fast on the TV.
