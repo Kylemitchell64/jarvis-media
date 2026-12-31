@@ -134,7 +134,7 @@ sudo bash /opt/jarvis-tools/update.sh <full commit>    # that one: the way back 
 - Then it stops Jarvis, saves the settings and `data/` (without `data/kept`) in `/var/lib/jarvis-update/backups`, ten kept, switches, starts and waits for `/api/health`. If the new version is not healthy, the old code, packages, settings and data go back by themselves; what the failed one wrote is kept as `failed-state.tar` beside the backup.
 - Cut off halfway (a power cut), the next run finishes the job. If Jarvis is healthy when that run starts, no settings or data are put back from an older backup, also after a rollback that did not finish: the result says so and names the backup that was kept.
 - If a rollback cannot put the settings and data back (a full disk), Jarvis is left stopped; free some space and run the command again, which finishes it from the same backup, as long as Jarvis still does not answer.
-- It ends with one `RESULT:` line, and each update is a line in `logs/deploy.log`. The full output is in `journalctl -u jarvis-update`.
+- It ends with one `RESULT:` line, and each update is a line in `logs/deploy.log`. The full output of a run started by the button is in `journalctl -u jarvis-update`; a run by hand prints it in the terminal.
 
 The unit runs the copy in `/opt/jarvis-tools`, which belongs to root, never a script from the live folder that `jarvis` can write to. So a newer updater is not taken by itself: the result says when the repository has another one, and the install command above takes it. The polkit rule lets `jarvis` start that one unit and nothing else.
 
