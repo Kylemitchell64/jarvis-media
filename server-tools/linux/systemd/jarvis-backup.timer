@@ -1,0 +1,9 @@
+[Unit]
+Description=Back up this Jarvis server every night
+[Timer]
+OnCalendar=*-*-* 03:30
+RandomizedDelaySec=15min
+# A night the computer was off is made up at the next start.
+Persistent=true
+[Install]
+WantedBy=timers.target

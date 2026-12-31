@@ -2,7 +2,11 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { createAlertRules } = require('../src/alertRules');
+const { createServerBackup } = require('../src/serverBackup');
 const { startApp, json } = require('./helpers');
 
 /** Everything fine; a test changes what it is about. */
@@ -18,6 +22,7 @@ function healthy() {
     tailnet: /** @type {any[]} */ ([{ host: 'desk.example.ts.net', online: true }]),
     theirs: /** @type {any} */ ([]),
     copy: { id: 'desk', name: 'Desk', last: /** @type {number | null} */ (0), count: 7, damaged: 0, outdated: false, missing: [], late: false },
+    backup: /** @type {any} */ ({ ok: true, lastOkAt: 0, since: 0, detail: '' }),
     clock: 0,
   };
 }
@@ -38,6 +43,7 @@ const rulesFor = (w) => createAlertRules({
   }),
   tailnet: { status: async () => ({ computers: w.tailnet }) },
   keptCopies: { report: async () => [w.copy] },
+  serverBackup: { supported: () => true, status: async () => w.backup },
   lowDiskGB: () => 10,
   now: () => w.clock,
 });
@@ -65,6 +71,7 @@ test('alert rules: each problem names the thing, says what was measured, and is 
     ['tunnel', (w) => { w.vpn = 'off'; w.programs[2].state = 'failed'; }, /never go around it/],
     ['copy', (w) => { w.copy.late = true; w.copy.last = null; }, /no copy yet, though Desk has been on/],
     ['copy', (w) => { w.copy.damaged = 1; }, /1 of the kept copies/],
+    ['server-backup', (w) => { w.backup.ok = false; w.backup.detail = 'not enough room'; }, /failed: not enough room\. The newest good one is 0 days old/],
     ['drive', (w) => { Object.assign(w.drive, { ok: false, predictedFailure7d: 2, disks: [{ name: 'NVMe', health: 'Warning', status: 'Predictive Failure' }] }); }, /NVMe \(Warning, Predictive Failure\).*2 times this week.*Back up/],
   ]);
   for (const [rule, breakIt, says] of cases) {
@@ -75,6 +82,36 @@ test('alert rules: each problem names the thing, says what was measured, and is 
     assert.match(found[0][1].problems[0].description, says);
     assert.ok(found[0][1].problems[0].summary);
   }
+});
+
+test('alert rules: a backup older than 3 days, or none since the timer was installed, is reported', async () => {
+  const w = healthy();
+  w.clock = 3 * 24 * 60 * 60 * 1000;
+  w.drive.checkedAt = new Date(w.clock).toISOString();
+  assert.deepEqual((await readAll(w))['server-backup'].problems, []);
+  w.clock += 60 * 60 * 1000;
+  assert.match((await readAll(w))['server-backup'].problems[0].description, /newest good one is 3 days old/);
+  w.backup.lastOkAt = null;
+  assert.match((await readAll(w))['server-backup'].problems[0].description, /no backup yet/);
+  w.backup = null;
+  assert.deepEqual((await readAll(w))['server-backup'].problems, []);
+});
+
+test('server backup: watched only on Linux, once the timer is installed; reads what the script saved', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-status-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const statusFile = path.join(dir, 'status.json');
+  const timerFile = path.join(dir, 'jarvis-backup.timer');
+  const linux = createServerBackup({ statusFile, timerFile, platform: 'linux' });
+  assert.equal(linux.supported(), true);
+  assert.equal(await linux.status(), null);
+  fs.writeFileSync(timerFile, '');
+  assert.equal(createServerBackup({ statusFile, timerFile, platform: 'win32' }).supported(), false);
+  assert.equal((await linux.status())?.lastOkAt, null);
+  fs.writeFileSync(statusFile, '{"ok":false,"at":9,"lastOkAt":5,"detail":"not enough room"}\n');
+  assert.deepEqual(await linux.status(), { ok: false, lastOkAt: 5000, since: 5000, detail: 'not enough room' });
+  fs.writeFileSync(statusFile, 'cut off');
+  await assert.rejects(linux.status());
 });
 
 test('alert rules: no forecast while the drive is already low, and no "fixed" either', async () => {
