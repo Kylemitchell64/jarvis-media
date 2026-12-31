@@ -112,11 +112,11 @@ If the backup has a `tv-signing` folder, `sudo sh -c 'install -m 600 -o jarvis -
 
 A backup made without git holds only `code/version.txt`: clone that version from GitHub instead.
 
-Install Node.js into `/opt/jarvis-tools/node`: the version and checksum pinned at the top of `server-tools/linux/setup-spare.sh`, from nodejs.org. Then:
+Install Node.js into `/opt/jarvis-tools/node`: the version and checksum pinned at the top of `server-tools/linux/setup-spare.sh` (read it with `sudo less /var/lib/jarvis/app/server-tools/linux/setup-spare.sh`), from nodejs.org. Then:
 
 ```bash
 app=/var/lib/jarvis/app; tools=/opt/jarvis-tools
-(cd $app && sudo -u jarvis env HOME=/var/lib/jarvis PATH=$tools/node/bin:/usr/bin:/bin npm ci --omit=dev)
+sudo -u jarvis env HOME=/var/lib/jarvis PATH=$tools/node/bin:/usr/bin:/bin sh -c 'cd /var/lib/jarvis/app && npm ci --omit=dev'
 sudo install -m 755 $app/server-tools/linux/{save-smart.sh,search-python,jarvis-devices.py,backup.sh,restore.sh} $tools/
 sudo install -m 644 $app/scripts/backup-db.js $tools/
 for k in tunnel jarvis; do
@@ -180,7 +180,7 @@ sudo systemctl enable --now jarvis-warp jarvis-flaresolverr jarvis-jackett jarvi
   Never use Funnel, and never publish qBittorrent.
 - **OWNER:** open Plex at `http://localhost:32400/web`, sign in and claim the server. If the media folders moved, add each new folder to its library, then remove the old one.
 
-The TV app's file and go links' own server are not part of this: copy the APK from the latest GitHub build to `/var/lib/jarvis/app/tv/jarvis-tv.apk`. The saved links are in `data/golinks`.
+The TV app's file and go links' own server are not part of this: download the APK from the latest GitHub build and, from the folder it is in, run `sudo install -D -m 644 jarvis-tv.apk /var/lib/jarvis/app/tv/jarvis-tv.apk`. The saved links are in `data/golinks`.
 
 ### 8. Check
 
