@@ -424,7 +424,7 @@ createApp({
 
     // Update available (owner): a newer green commit on main. Shown in Settings and
     // About; the button starts the same deploy the PC runs by hand.
-    const updateInfo = reactive({ state: '', reason: '', current: '', target: '', behind: 0, titles: [], canStart: false });
+    const updateInfo = reactive({ state: '', reason: '', current: '', target: '', behind: 0, titles: [], canStart: false, log: '' });
     const updateRun = reactive({ busy: false, watching: false, message: '' });
     const UPDATE_POLL_MS = 5000;
     // A deploy takes a minute or two, or several when packages changed; past this, say so instead of waiting on.
@@ -473,7 +473,7 @@ createApp({
       updateTimer = setInterval(async () => {
         if (Date.now() - started > UPDATE_GIVE_UP_MS) {
           stopWatching();
-          updateRun.message = 'This is taking longer than a few minutes. Check logs\\update.log on the PC.';
+          updateRun.message = `This is taking longer than a few minutes. Check ${updateInfo.log}.`;
           return;
         }
         let data;
@@ -491,7 +491,7 @@ createApp({
         Object.assign(updateInfo, data);
         if (data.state !== 'updating') {
           stopWatching();
-          updateRun.message = 'The update did not go through. Jarvis is still on the previous version; see logs\\update.log.';
+          updateRun.message = `The update did not go through. Jarvis is still on the previous version; see ${updateInfo.log}.`;
         }
       }, UPDATE_POLL_MS);
     }

@@ -1,0 +1,10 @@
+# Started by the Update button (polkit/51-jarvis-update.rules) or by hand. Not enabled: nothing runs it on its own.
+[Unit]
+Description=Update Jarvis Media
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+# The installed copy, which belongs to root. Never one in the live folder.
+ExecStart=/bin/bash /opt/jarvis-tools/update.sh
+TimeoutStartSec=20min

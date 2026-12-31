@@ -105,6 +105,7 @@ function makeUpdate(root, { table = GOOD, launch, runningCommit = 'abc1234' } = 
     runningCommit,
     logger: /** @type {any} */ (logger),
     now: () => clock.now,
+    platform: 'win32',
     run: fake.run,
     launch: (file, args, options) => {
       launches.push({ file, args, options });
@@ -312,7 +313,7 @@ test('update routes: the owner sees the offer, members and access tokens are ref
   const app = await startApp({
     env: TAILNET,
     rootDir: root,
-    updateOptions: { run: fake.run, launch: (...args) => (launched.push(args), 4242) },
+    updateOptions: { platform: 'win32', run: fake.run, launch: (...args) => (launched.push(args), 4242) },
   });
   t.after(app.close);
 
@@ -340,7 +341,7 @@ test('update routes: a start from another site is refused, and the body cannot c
   const launched = [];
   const app = await startApp({
     rootDir: root,
-    updateOptions: { run: fake.run, launch: (_file, args) => (launched.push({ args }), 4242), isAlive: () => true },
+    updateOptions: { platform: 'win32', run: fake.run, launch: (_file, args) => (launched.push({ args }), 4242), isAlive: () => true },
   });
   t.after(app.close);
 
@@ -358,7 +359,7 @@ test('update routes: a start from another site is refused, and the body cannot c
 });
 
 test('update routes: a ZIP install shows no offer and refuses to start, with a plain message', async (t) => {
-  const app = await startApp({ updateOptions: { run: fakeRun(GOOD).run, launch: () => 4242 } });
+  const app = await startApp({ updateOptions: { platform: 'win32', run: fakeRun(GOOD).run, launch: () => 4242 } });
   t.after(app.close);
   const s = await app.api('/api/update');
   assert.equal(s.status, 200);
@@ -373,13 +374,100 @@ test('update routes: a failed check never breaks the page', async (t) => {
   const root = checkout();
   const app = await startApp({
     rootDir: root,
-    updateOptions: { run: fakeRun({ ...GOOD, 'git fetch --quiet origin main': failure('ENOTFOUND') }).run, launch: () => 4242 },
+    updateOptions: { platform: 'win32', run: fakeRun({ ...GOOD, 'git fetch --quiet origin main': failure('ENOTFOUND') }).run, launch: () => 4242 },
   });
   t.after(app.close);
   const s = await app.api('/api/update');
   assert.equal(s.status, 200);
   assert.equal(s.data.state, 'unknown');
   assert.equal((await app.api('/api/health')).status, 200);
+});
+
+// --- Linux ------------------------------------------------------------------
+
+const SHOW = 'systemctl show --property=LoadState,ActiveState jarvis-update.service';
+const START = 'systemctl start --no-block jarvis-update.service';
+const unitSays = (/** @type {string} */ load, /** @type {string} */ active) => `LoadState=${load}\nActiveState=${active}\n`;
+const GIT_ONLY = Object.fromEntries(Object.entries(GOOD).filter(([command]) => !command.startsWith('gh ')));
+const LINUX = {
+  ...GIT_ONLY,
+  'git config --get remote.origin.url': 'https://github.com/example/jarvis-media.git\n',
+  [SHOW]: unitSays('loaded', 'inactive'),
+  [START]: '',
+};
+
+/** @param {{ table?: Record<string, string | Error>, idle?: boolean, root?: string }} [options] */
+function makeLinux({ table = LINUX, idle = true, root = checkout() } = {}) {
+  const answers = { ...table };
+  const fake = fakeRun(answers);
+  /** @type {string[]} */
+  const asked = [];
+  const clock = { now: 1_700_000_000_000 };
+  const update = createUpdate({
+    rootDir: root,
+    dataDir: path.join(root, 'data'),
+    logFile: path.join(root, 'logs', 'update.log'),
+    runningCommit: 'abc1234',
+    logger: /** @type {any} */ ({ debug() {}, info() {}, warn() {}, error() {} }),
+    platform: 'linux',
+    now: () => clock.now,
+    run: fake.run,
+    launch: () => { throw new Error('Linux starts the unit, never a script'); },
+    idle: async () => idle,
+    request: /** @type {any} */ (async (/** @type {string} */ url) => {
+      asked.push(url);
+      return Response.json({ workflow_runs: [{ head_sha: GREEN }, { head_sha: OLDER }] });
+    }),
+  });
+  return { update, answers, calls: fake.calls, asked, clock };
+}
+
+test('update on Linux: the green runs come from GitHub\'s public API, without gh', async () => {
+  const { update, asked, calls } = makeLinux();
+  const s = await update.status();
+  assert.equal(s.state, 'available');
+  assert.equal(s.target, GREEN.slice(0, 7));
+  assert.equal(s.log, 'logs/deploy.log on the server');
+  assert.deepEqual(asked, ['https://api.github.com/repos/example/jarvis-media/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=30']);
+  assert.ok(!calls.some((c) => c.startsWith('gh ')));
+});
+
+test('update on Linux: the button starts the fixed unit, and the unit says when it runs', async () => {
+  const { update, answers, calls, clock } = makeLinux();
+  assert.equal((await update.startUpdate()).state, 'updating');
+  assert.deepEqual(calls.filter((c) => c.startsWith('systemctl start')), [START]);
+  await assert.rejects(update.startUpdate(), /already running/);
+
+  clock.now += 60 * 1000;
+  answers[SHOW] = unitSays('loaded', 'activating');
+  assert.equal((await update.status()).state, 'updating', 'a restarted server asks the unit');
+  answers[SHOW] = unitSays('loaded', 'failed');
+  assert.equal((await update.status()).state, 'available');
+});
+
+test('update on Linux: nothing starts while something plays', async () => {
+  const { update, calls } = makeLinux({ idle: false });
+  await assert.rejects(update.startUpdate(), (/** @type {any} */ err) => err.status === 409 && /playing/.test(err.message));
+  assert.ok(!calls.includes(START));
+});
+
+test('update on Linux: without the unit the page is told that updates are by hand', async () => {
+  for (const show of [unitSays('not-found', 'inactive'), failure('ENOENT')]) {
+    const { update, calls, asked } = makeLinux({ table: { ...LINUX, [SHOW]: show } });
+    const s = await update.status();
+    assert.equal(s.state, 'unsupported');
+    assert.equal(s.reason, 'no-updater');
+    await assert.rejects(update.startUpdate(), (/** @type {any} */ err) => err.message === REFUSALS['no-updater']);
+    assert.ok(!calls.includes(START));
+    assert.deepEqual(asked, []);
+  }
+});
+
+test('update on Windows: the same answers as before, and systemd is never asked', async () => {
+  const { update, calls } = makeUpdate(checkout());
+  const s = await update.startUpdate();
+  assert.equal(s.log, 'logs\\update.log on the PC');
+  assert.ok(!calls.some((c) => c.startsWith('systemctl')));
 });
 
 // The other tests fake the launch. PowerShell exits at once when it is started

@@ -7,8 +7,8 @@ const { AppError } = require('./errors');
 const { replaceFile } = require('./replaceFile');
 
 /**
- * The owner's "Update available": the same question scripts\update.ps1 asks
- * before it deploys. The target is the newest commit on main that CI has
+ * The owner's "Update available": the same question scripts\update.ps1 (on
+ * Linux, server-tools/linux/update.sh) asks before it deploys. The target is the newest commit on main that CI has
  * passed (the last green ci.yml runs, read with gh). This copy can be updated
  * only as a git checkout of main with no local changes. Nothing else is
  * contacted: git talks to origin and gh to GitHub, as the script does.
@@ -18,6 +18,11 @@ const { replaceFile } = require('./replaceFile');
  * so it runs detached in a hidden window and writes to logs\update.log. A
  * small record in data\ says that it is running, so a restarted server still
  * knows, and the page can wait for it.
+ *
+ * On Linux there is no gh: the green runs are read from GitHub's public API,
+ * and starting an update means starting the fixed unit jarvis-update.service,
+ * which server-tools/linux/install-updater.sh installs and which runs the
+ * root-owned copy of the updater. The unit says whether it is running.
  */
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -30,6 +35,11 @@ const WAIT_FOR_CHECK_MS = 20 * 1000;
 const GREEN_RUNS_CHECKED = 30;
 const TITLES_SHOWN = 5;
 const TITLE_MAX_CHARS = 120;
+const UNIT = 'jarvis-update.service';
+/** systemd may not show a queued start at once. */
+const QUEUED_MS = 15 * 1000;
+const UNIT_BUSY = new Set(['activating', 'active', 'reloading', 'deactivating']);
+const GITHUB_REPO = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?$/;
 /** A run still going after this long has failed or hung: stop calling it running. */
 const RUN_MAX_MS = 20 * 60 * 1000;
 const LOCAL_GIT_TIMEOUT_MS = 15 * 1000;
@@ -45,12 +55,13 @@ const REFUSALS = {
   'not-git': 'This copy was not installed with git, so it cannot update itself. Download the newest ZIP and run Setup.cmd again.',
   'other-branch': 'This copy is not on main, so it cannot update itself.',
   'local-changes': 'This folder has uncommitted changes. Commit or discard them first.',
+  'no-updater': 'Updates on this computer are done by hand. See docs/DEVICES.md, Updating on Linux.',
 };
 
 /**
  * @typedef {object} Probe What the last check found
  * @property {'current' | 'available' | 'unknown' | 'unsupported'} state
- * @property {string} [reason] why unsupported: not-git, other-branch or local-changes
+ * @property {string} [reason] why unsupported: not-git, other-branch, local-changes or no-updater
  * @property {string} [target] full sha of the newest green commit on main
  * @property {number} [behind] how many commits the target is ahead
  * @property {string[]} [titles] the first few commit titles of those commits
@@ -156,8 +167,17 @@ function waitFor(promise, ms) {
  * @param {RunCommand} [deps.run] git and gh; a fake in tests
  * @param {LaunchDetached} [deps.launch] starts the script; a fake in tests
  * @param {(pid: number) => boolean} [deps.isAlive]
+ * @param {NodeJS.Platform} [deps.platform]
+ * @param {ReturnType<typeof import('./http').createRequest>} [deps.request] GitHub's API, on Linux
+ * @param {() => Promise<boolean>} [deps.idle] whether nobody is watching; asked before a start on Linux
  */
-function createUpdate({ rootDir, dataDir, logFile, runningCommit, logger, now = Date.now, run = runCommand, launch = launchDetached, isAlive = processAlive }) {
+function createUpdate({
+  rootDir, dataDir, logFile, runningCommit, logger, now = Date.now, run = runCommand, launch = launchDetached, isAlive = processAlive,
+  platform = process.platform, request, idle,
+}) {
+  const linux = platform === 'linux';
+  /** When this server last queued the unit (Linux). */
+  let queuedAt = 0;
   const runFile = path.join(dataDir, 'update-run.json');
   const markerFile = path.join(rootDir, 'logs', 'deploy-in-progress');
   /** @type {{ pid: number, startedAt: number } | null} */
@@ -209,9 +229,46 @@ function createUpdate({ rootDir, dataDir, logFile, runningCommit, logger, now = 
     }
   }
 
-  function runningNow() {
+  /** @returns {Promise<{ installed: boolean, busy: boolean }>} */
+  async function unit() {
+    try {
+      const out = await run('systemctl', ['show', '--property=LoadState,ActiveState', UNIT], { cwd: rootDir, timeoutMs: LOCAL_GIT_TIMEOUT_MS });
+      const value = (/** @type {string} */ name) => new RegExp(`^${name}=(.*)$`, 'm').exec(out)?.[1].trim() ?? '';
+      return { installed: value('LoadState') === 'loaded', busy: UNIT_BUSY.has(value('ActiveState')) };
+    } catch {
+      return { installed: false, busy: false };
+    }
+  }
+
+  /** @returns {Promise<{ running: boolean, startedAt: number }>} startedAt is 0 when not known */
+  async function runState() {
+    if (linux) {
+      const running = (queuedAt > 0 && now() - queuedAt < QUEUED_MS) || (await unit()).busy;
+      return { running, startedAt: running ? queuedAt : 0 };
+    }
     const record = started ?? readRun();
-    return !!record && now() - record.startedAt < RUN_MAX_MS && isAlive(record.pid);
+    const running = !!record && now() - record.startedAt < RUN_MAX_MS && isAlive(record.pid);
+    return { running, startedAt: running && record ? record.startedAt : 0 };
+  }
+
+  /** The commits of the last green ci.yml runs on main. @returns {Promise<Set<string>>} */
+  async function greenRuns() {
+    if (!linux) {
+      return greenShas(JSON.parse(await run('gh', [
+        'run', 'list', '--workflow', 'ci.yml', '--branch', 'main', '--status', 'success',
+        '--limit', String(GREEN_RUNS_CHECKED), '--json', 'headSha',
+      ], { cwd: rootDir, timeoutMs: GH_TIMEOUT_MS })));
+    }
+    // The repository this copy came from, so a fork asks about itself.
+    const slug = GITHUB_REPO.exec((await git(['config', '--get', 'remote.origin.url'])).trim())?.[1];
+    if (!slug || !request) throw new Error('the origin is not on GitHub');
+    const res = await request(
+      `https://api.github.com/repos/${slug}/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=${GREEN_RUNS_CHECKED}`,
+      { headers: { accept: 'application/vnd.github+json', 'user-agent': 'jarvis-media' }, timeoutMs: GH_TIMEOUT_MS },
+    );
+    if (!res.ok) throw Object.assign(new Error('GitHub did not answer'), { code: res.status });
+    const body = /** @type {any} */ (await res.json());
+    return greenShas(Array.isArray(body?.workflow_runs) ? body.workflow_runs.map((/** @type {any} */ r) => ({ headSha: r?.head_sha })) : null);
   }
 
   /** @param {string} older @param {string} newer */
@@ -228,6 +285,7 @@ function createUpdate({ rootDir, dataDir, logFile, runningCommit, logger, now = 
 
   /** @returns {Promise<Probe>} */
   async function inspect() {
+    if (linux && !(await unit()).installed) return { state: 'unsupported', reason: 'no-updater' };
     // Git's own files, not the server's commit: a ZIP install has none.
     if (!fs.existsSync(path.join(rootDir, '.git'))) return { state: 'unsupported', reason: 'not-git' };
     let branch;
@@ -244,11 +302,8 @@ function createUpdate({ rootDir, dataDir, logFile, runningCommit, logger, now = 
     if ((await git(['status', '--porcelain'])).trim()) return { state: 'unsupported', reason: 'local-changes' };
 
     await git(['fetch', '--quiet', 'origin', 'main'], FETCH_TIMEOUT_MS);
-    const runs = JSON.parse(await run('gh', [
-      'run', 'list', '--workflow', 'ci.yml', '--branch', 'main', '--status', 'success',
-      '--limit', String(GREEN_RUNS_CHECKED), '--json', 'headSha',
-    ], { cwd: rootDir, timeoutMs: GH_TIMEOUT_MS }));
-    const target = pickTarget(await git(['rev-list', `--max-count=${GREEN_RUNS_CHECKED}`, 'origin/main']), greenShas(runs));
+    const green = await greenRuns();
+    const target = pickTarget(await git(['rev-list', `--max-count=${GREEN_RUNS_CHECKED}`, 'origin/main']), green);
     if (!target) return { state: 'unknown' };
 
     const head = (await git(['rev-parse', 'HEAD'])).trim();
@@ -282,9 +337,8 @@ function createUpdate({ rootDir, dataDir, logFile, runningCommit, logger, now = 
     return checking;
   }
 
-  function view() {
-    const record = readRun();
-    const running = runningNow();
+  async function view() {
+    const { running, startedAt } = await runState();
     const probe = last.probe;
     const state = running ? 'updating' : probe.state;
     return {
@@ -296,7 +350,9 @@ function createUpdate({ rootDir, dataDir, logFile, runningCommit, logger, now = 
       titles: probe.titles || [],
       canStart: state === 'available' && !starting,
       checkedAt: last.at ? new Date(last.at).toISOString() : null,
-      startedAt: running && record ? new Date(record.startedAt).toISOString() : null,
+      startedAt: startedAt ? new Date(startedAt).toISOString() : null,
+      // Where to look when an update did not go through.
+      log: linux ? 'logs/deploy.log on the server' : 'logs\\update.log on the PC',
     };
   }
 
@@ -306,7 +362,7 @@ function createUpdate({ rootDir, dataDir, logFile, runningCommit, logger, now = 
      * waits briefly for that answer so the first page after a restart is not empty.
      */
     async status() {
-      if (!runningNow()) {
+      if (!(await runState()).running) {
         const stale = !last.at || now() - last.at > CHECK_EVERY_MS;
         const pending = checking ?? (stale ? check() : null);
         if (pending) await waitFor(pending, WAIT_FOR_CHECK_MS);
@@ -315,27 +371,34 @@ function createUpdate({ rootDir, dataDir, logFile, runningCommit, logger, now = 
     },
 
     /**
-     * Start scripts\update.ps1 if the newest green commit is ahead of this one.
+     * Start scripts\update.ps1 (on Linux, the updater's unit) if the newest green commit is ahead of this one.
      * Checks again first, so the answer is current. Returns the new status.
      */
     async startUpdate() {
-      if (starting || runningNow()) throw new AppError(409, 'An update is already running.');
+      const already = 'An update is already running.';
+      if (starting) throw new AppError(409, already);
       starting = true;
       try {
+        if ((await runState()).running) throw new AppError(409, already);
         const probe = await check();
         if (probe.state === 'unsupported') throw new AppError(409, REFUSALS[probe.reason || 'not-git']);
         if (probe.state === 'current') throw new AppError(409, 'Jarvis is already on the newest version.');
         if (probe.state !== 'available') throw new AppError(409, 'Could not check for updates just now, so nothing was started. Try again later.');
-        let pid;
+        // The updater refuses too; asked here so the page can say why.
+        if (linux && idle && !(await idle())) throw new AppError(409, 'Something is playing, or Jarvis cannot tell, so nothing was started.');
         try {
-          pid = launch(process.execPath, [runnerPath], { cwd: rootDir, logFile });
+          if (linux) {
+            await run('systemctl', ['start', '--no-block', UNIT], { cwd: rootDir, timeoutMs: LOCAL_GIT_TIMEOUT_MS });
+            queuedAt = now();
+          } else {
+            writeRun({ pid: launch(process.execPath, [runnerPath], { cwd: rootDir, logFile }), startedAt: now() });
+          }
         } catch (/** @type {any} */ err) {
           logger.error('could not start the update script', { code: String(err?.code ?? 'error') });
-          throw new AppError(500, 'Could not start the update. See logs\\jarvis.log.');
+          throw new AppError(500, `Could not start the update. See ${linux ? 'logs/jarvis.log' : 'logs\\jarvis.log'}.`);
         }
-        writeRun({ pid, startedAt: now() });
         logger.info('update started', { from: runningCommit, behind: probe.behind || 0 });
-        return view();
+        return await view();
       } finally {
         starting = false;
       }
@@ -343,12 +406,11 @@ function createUpdate({ rootDir, dataDir, logFile, runningCommit, logger, now = 
 
     /** Check shortly after the start and then every few hours, without holding the process open. */
     scheduleChecks() {
-      const first = setTimeout(() => {
-        if (!runningNow()) void check();
-      }, FIRST_CHECK_DELAY_MS);
-      const repeat = setInterval(() => {
-        if (!runningNow()) void check();
-      }, CHECK_EVERY_MS);
+      const checkUnlessRunning = async () => {
+        if (!(await runState()).running) await check();
+      };
+      const first = setTimeout(() => void checkUnlessRunning(), FIRST_CHECK_DELAY_MS);
+      const repeat = setInterval(() => void checkUnlessRunning(), CHECK_EVERY_MS);
       first.unref();
       repeat.unref();
       timers.push(first, repeat);

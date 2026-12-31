@@ -112,6 +112,31 @@ Taking a mount away and scanning does not work: Plex and Jellyfin keep every tit
 
 Plex and Jellyfin cannot fetch a list live when somebody opens the app: they show their own database. Scanning on every change, within a minute or so, is as close as they get. Jarvis's own Library can hide a title at once.
 
+## Updating on Linux
+
+For a Linux server whose live copy is a git checkout of `main` in `/var/lib/jarvis/app`, owned by the user `jarvis` and run by `jarvis-media.service`. A spare computer set up by the script below is not one: it is updated by running that script again.
+
+Install the updater once, as root (it needs git, curl, python3 and `flock`):
+
+```
+sudo bash /var/lib/jarvis/app/server-tools/linux/install-updater.sh
+```
+
+Then "Update available" works as it does on Windows, and the button starts `jarvis-update.service`. By hand:
+
+```
+sudo bash /opt/jarvis-tools/update.sh                  # the newest commit on main that passed CI
+sudo bash /opt/jarvis-tools/update.sh <full commit>    # that one: the way back to an older version
+```
+
+- It refuses while something is playing, over local changes or local commits, and while another update runs. A server that cannot say whether something is playing is refused too; `--even-if-down` is for repairing one that is down.
+- Before anything stops, the new version's packages are installed in a folder of their own and it is started on a spare port in trial mode. A failure here leaves the live site alone.
+- Then it stops Jarvis, saves the settings and `data/` (without `data/kept`) in `/var/lib/jarvis-update/backups`, ten kept, switches, starts and waits for `/api/health`. If the new version is not healthy, the old code, packages, settings and data go back by themselves; what the failed one wrote is kept as `failed-state.tar` beside the backup.
+- Cut off halfway (a power cut), the next run finishes the job.
+- It ends with one `RESULT:` line, and each update is a line in `logs/deploy.log`. The full output is in `journalctl -u jarvis-update`.
+
+The unit runs the copy in `/opt/jarvis-tools`, which belongs to root, never a script from the live folder that `jarvis` can write to. So a newer updater is not taken by itself: the result says when the repository has another one, and the install command above takes it. The polkit rule lets `jarvis` start that one unit and nothing else.
+
 ## A spare computer without Plex
 
 Settings, Devices, Add a computer shows both commands with the right address, and the page says when the computer has joined.

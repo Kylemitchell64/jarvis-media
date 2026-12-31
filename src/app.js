@@ -120,7 +120,7 @@ const TMDB_CACHE_ENTRIES = 800;
  * @param {string} [deps.plexDir] where Plex's databases are, for tests
  * @param {(host: string) => Promise<string[]>} [deps.lookup] fake name lookup for tests
  * @param {ReturnType<typeof createTailnet>} [deps.tailnet] fake Tailscale status for tests
- * @param {Partial<Pick<Parameters<typeof createUpdate>[0], 'rootDir' | 'run' | 'launch' | 'isAlive'>>} [deps.updateOptions] git, gh and the deploy script; faked by tests and the preview
+ * @param {Partial<Pick<Parameters<typeof createUpdate>[0], 'rootDir' | 'run' | 'launch' | 'isAlive' | 'platform' | 'request' | 'idle'>>} [deps.updateOptions] git, gh and the deploy script (on Linux, systemctl); faked by tests and the preview
  */
 function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileExists, statfs, machineName, stackOptions, driveHealthRun, vpnCheck, plexDir, lookup, tailnet = createTailnet(), updateOptions = {}, restartOptions = {}, recycleBin: bin = createRecycleBin({ logger, sleep, now }) }) {
   /** @param {string} service */
@@ -526,7 +526,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     logger,
   });
   api.use(importRoutes({ importFolder }));
-  // "Update available" (owner): the same check as scripts\update.ps1, and the button that runs it.
+  // "Update available" (owner): the same check as the update script, and the button that runs it.
   const update = createUpdate({
     rootDir: config.rootDir,
     dataDir: config.dataDir,
@@ -534,6 +534,8 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     runningCommit: config.commit,
     logger,
     now,
+    request: requestFor('GitHub'),
+    idle,
     ...updateOptions,
   });
   api.use(updateRoutes({ update }));

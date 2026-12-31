@@ -57,6 +57,7 @@ function previewUpdate(root) {
   const started = { at: 0 };
   return {
     rootDir: root,
+    platform: /** @type {const} */ ('win32'),
     run: async (/** @type {string} */ file, /** @type {string[]} */ args) => {
       const key = [file, ...args].join(' ');
       if (!(key in answers)) throw Object.assign(new Error('preview has no answer'), { code: 'NOANSWER' });

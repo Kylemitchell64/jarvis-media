@@ -41,7 +41,7 @@ New Plex installs need one manual step: sign in and add your Movies and TV folde
 
 Run Setup again anytime: it keeps your settings, only fixes what's missing or different, and says what that was. Jarvis restarts only if something it uses changed.
 
-**Updating:** a copy from *Download ZIP* can't update itself. Download the newest ZIP and run `Setup.cmd` again; your settings are kept. A `git clone` copy updates with `scripts\update.ps1`.
+**Updating:** a copy from *Download ZIP* can't update itself. Download the newest ZIP and run `Setup.cmd` again; your settings are kept. A `git clone` copy updates with `scripts\update.ps1`; on a Linux server see [Updating on Linux](docs/DEVICES.md#updating-on-linux).
 
 **Setting up many PCs:** `Setup.cmd -Unattended` asks nothing and uses the defaults. It needs a config file with `tmdbApiKey` set; `downloads.stopSeedingWhenDone`, `extras.moreSearchSites` and `extras.warp` in that file decide the optional parts (unattended, the extras are only added when the file says `true`). Copy one PC's `jarvis-config.json` to set up the next one exactly the same way.
 

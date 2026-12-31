@@ -8,7 +8,7 @@ Optional programs that run beside Jarvis. Nothing here is needed for browsing, t
 | `install-search-tools.ps1` | Installs Jackett and FlareSolverr, and adds the sites you list |
 | `install-warp.ps1` | Sends downloads and searches through Cloudflare WARP |
 | `check-tool-versions.ps1` | Says which pinned tools are behind; `-Update` moves the pins |
-| `linux/` | systemd units, and the setup script for a spare Linux computer ([docs/DEVICES.md](../docs/DEVICES.md)) |
+| `linux/` | systemd units, the updater for a Linux server (`update.sh`, `install-updater.sh`), and the setup script for a spare Linux computer ([docs/DEVICES.md](../docs/DEVICES.md)) |
 
 ## Pinned tool versions
 
