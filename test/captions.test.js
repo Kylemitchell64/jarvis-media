@@ -131,6 +131,55 @@ test('captions: what qBittorrent still has is not changed, and an unfinished dow
   assert.equal(lib.read('Film.en.srt'), CLEAN, 'a new file harms no download');
 });
 
+test('captions: a magnet that does not know its files yet holds nothing up', async (t) => {
+  const lib = library(t);
+  lib.put('Film.en.srt', NOISY);
+  lib.state.torrents = [{ content_path: '', save_path: lib.root, progress: 0 }];
+  await lib.pass();
+  assert.equal(lib.read('Film.en.srt'), CLEAN);
+});
+
+const TALK = srt('[door slams]', 'What do you want?', 'I want the key.');
+const SPANISH = srt('[portazo]', '¿Qué quieres?', 'Quiero la llave.');
+
+test('captions: a file with no language in its name is cleaned only when it is English', async (t) => {
+  const lib = library(t, { tracksOf: async () => [] });
+  lib.put('Film.srt', SPANISH);
+  await lib.pass();
+  assert.equal(lib.read('Film.srt'), SPANISH);
+  assert.match(await lib.job().status(), /1 skipped: no language is stated/);
+  lib.put('Film.srt', TALK);
+  await lib.pass();
+  assert.doesNotMatch(lib.read('Film.srt'), /slams/);
+  assert.match(await lib.job().status(), /^1 cleaned · up to date/);
+});
+
+test('captions: a track with no language is used when it is the only one and English, and read once', async (t) => {
+  const untagged = { ...TRACK, english: false, language: 'und' };
+  let tracks = [untagged];
+  let probes = 0;
+  const lib = library(t, { tracksOf: async () => { probes += 1; return tracks; } });
+  lib.state.track = SPANISH;
+  await lib.pass();
+  lib.restart();
+  await lib.pass();
+  assert.deepEqual([probes, lib.state.reads], [1, 1]);
+  assert.deepEqual(lib.names(), ['Film.mkv']);
+  assert.match(await lib.job().status(), /1 skipped: no language is stated/);
+  lib.state.track = TALK;
+  lib.put('Film.mkv', 'another video');
+  await lib.pass();
+  assert.match(lib.read('Film.en.srt'), /What do you want/);
+  assert.doesNotMatch(lib.read('Film.en.srt'), /slams/);
+  tracks = [untagged, { ...untagged, index: 3 }];
+  lib.put('Film.mkv', 'a third video');
+  await lib.pass();
+  await lib.pass();
+  assert.deepEqual([probes, lib.state.reads], [3, 2], 'which of several it is cannot be told');
+  assert.deepEqual(lib.names(), ['Film.mkv']);
+  assert.match(await lib.job().status(), /1 skipped: no language is stated/);
+});
+
 test('captions: a track in the video becomes a file beside it, read once, and follows the video', async (t) => {
   const lib = library(t);
   await lib.pass();
@@ -288,11 +337,12 @@ test('captions: real videos, each kind of text track', { skip: needsFfmpeg }, as
   lib.state.files = [
     make('Film.mkv', '-c:s', 'srt', '-metadata:s:s:0', 'language=eng'), make('Styled.mkv', '-c:s', 'ass', '-metadata:s:s:0', 'language=eng'),
     make('Phone.mp4', '-c:s', 'mov_text', '-metadata:s:s:0', 'language=eng'), make('Foreign.mkv', '-c:s', 'srt', '-metadata:s:s:0', 'language=spa'),
+    make('Titled.mkv', '-c:s', 'srt', '-metadata:s:s:0', 'title=English'),
   ];
   const before = lib.state.files.map((f) => fs.readFileSync(f));
   await lib.pass();
-  assert.deepEqual(lib.names(), ['Film.en.srt', 'Film.mkv', 'Foreign.mkv', 'Phone.en.srt', 'Phone.mp4', 'Styled.en.ass', 'Styled.mkv']);
-  for (const name of ['Film.en.srt', 'Phone.en.srt', 'Styled.en.ass']) {
+  assert.deepEqual(lib.names(), ['Film.en.srt', 'Film.mkv', 'Foreign.mkv', 'Phone.en.srt', 'Phone.mp4', 'Styled.en.ass', 'Styled.mkv', 'Titled.en.srt', 'Titled.mkv']);
+  for (const name of ['Film.en.srt', 'Phone.en.srt', 'Styled.en.ass', 'Titled.en.srt']) {
     assert.match(lib.read(name), /Come in\.[^]*Sit down\./, name);
     assert.doesNotMatch(lib.read(name), /slams|sighs/, name);
   }

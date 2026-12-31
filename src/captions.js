@@ -60,7 +60,8 @@ const PICTURE_CODECS = new Set(['hdmv_pgs_subtitle', 'dvd_subtitle', 'dvb_subtit
 /**
  * What came of a file. "cleaned": a caption file. "made": a caption file was made for a video.
  * "nothing": no descriptions. "restored": the owner put the original back. "picture": pictures of text.
- * @typedef {'cleaned' | 'made' | 'nothing' | 'restored' | 'picture' | 'no english' | 'failed'} Result
+ * "unknown": no language is stated, and it is not clear that it is English.
+ * @typedef {'cleaned' | 'made' | 'nothing' | 'restored' | 'picture' | 'unknown' | 'no english' | 'failed'} Result
  * @typedef {{
  *   size: number, modified: number, rules: number, at: number, result: Result,
  *   ours?: boolean, original?: string, made?: string
@@ -107,7 +108,8 @@ function readTracks(exe, file) {
           const title = String(s.tags?.title || '');
           const language = String(s.tags?.language || 'und');
           return {
-            index: Number(s.index), codec: String(s.codec_name || ''), language, english: ENGLISH.test(language),
+            index: Number(s.index), codec: String(s.codec_name || ''), language,
+            english: ENGLISH.test(language) || (language === 'und' && /(?<!non[- ]?)\benglish\b/i.test(title)),
             forced: Boolean(s.disposition?.forced || s.disposition?.comment) || /forced|commentary|signs|songs/i.test(title),
             sdh: Boolean(s.disposition?.hearing_impaired) || /sdh|\bcc\b|hearing/i.test(title),
           };
@@ -230,8 +232,8 @@ function createCaptions({
     }
   }
 
-  /** @param {string} file a caption file @returns {Promise<boolean>} whether it changed */
-  async function cleanFile(file) {
+  /** @param {string} file a caption file @param {boolean} english its name says so @returns {Promise<boolean>} whether it changed */
+  async function cleanFile(file, english) {
     const stat = await statOf(file);
     if (!stat || known(file, stat)) return false;
     const before = entries.get(fileId(file));
@@ -244,6 +246,10 @@ function createCaptions({
       const format = /\.vtt$/i.test(file) ? 'vtt' : /\.(ass|ssa)$/i.test(file) ? 'ass' : 'srt';
       const cleaned = bytes && cleanCaptions(bytes, format);
       if (!bytes || !cleaned) throw new Error('it could not be read as captions');
+      if (!english && !cleaned.english) {
+        await remember(file, stat, 'unknown');
+        return false;
+      }
       // One with nothing but descriptions stays: an empty file is of no use.
       if (!cleaned.removed || !cleaned.cues) {
         await remember(file, stat, 'nothing');
@@ -305,7 +311,15 @@ function createCaptions({
     const dropOld = async () => { if (old) await fsp.rm(path.join(dir, old), { force: true }); return Boolean(old); };
     try {
       const all = await tracksOf(ffmpeg, file);
-      const tracks = all.filter((t) => t.english && !t.forced && TEXT_CODECS[t.codec]).sort((a, b) => Number(a.sdh) - Number(b.sdh));
+      const texts = all.filter((t) => !t.forced && TEXT_CODECS[t.codec]);
+      const english = texts.filter((t) => t.english).sort((a, b) => Number(a.sdh) - Number(b.sdh));
+      const untagged = texts.filter((t) => !t.english && t.language === 'und');
+      const tracks = english.length ? english : untagged;
+      if (tracks === untagged && untagged.length > 1) {
+        const dropped = await dropOld();
+        await remember(file, stat, 'unknown');
+        return dropped;
+      }
       if (!tracks.length) {
         const pictures = all.some((t) => PICTURE_CODECS.has(t.codec) && (t.english || t.language === 'und'));
         if (pictures) logger?.info('captions that are pictures cannot be cleaned', { file: path.basename(file) });
@@ -322,9 +336,10 @@ function createCaptions({
       const best = read.find((r) => r.cleaned && r.cleaned.cues > 0 && r.cleaned.cues * 2 >= most);
       const after = await statOf(file);
       if (!await quiet() || after?.size !== stat.size || after.mtimeMs !== stat.mtimeMs) return false; // it changed meanwhile
-      if (!best?.cleaned?.removed) {
+      const unknown = tracks === untagged && !best?.cleaned?.english;
+      if (unknown || !best?.cleaned?.removed) {
         const dropped = await dropOld();
-        await remember(file, stat, 'nothing');
+        await remember(file, stat, unknown ? 'unknown' : 'nothing');
         return dropped;
       }
       // The name Plex documents, and never over a file that is not Jarvis's own.
@@ -350,7 +365,7 @@ function createCaptions({
     if (!enabled() || (started < nextPass && !wakes.some((t) => t <= started)) || !await quiet()) return;
     const [lists, torrents] = await Promise.all([libraries(), downloads()]);
     const inside = (/** @type {string} */ file, /** @type {any[]} */ list) => list.some((t) => {
-      const at = same(String(t?.content_path || t?.save_path || ''));
+      const at = same(String(t?.content_path || ''));
       return at && (same(file) === at || same(file).startsWith(`${at}${path.sep}`));
     });
     const unfinished = torrents.filter((t) => !(Number(t?.progress) >= 1));
@@ -368,9 +383,10 @@ function createCaptions({
       let changed = false;
       for (const name of names) {
         const beside = path.join(dir, name);
+        const { language } = labelOf(name, stem);
         // qBittorrent would find a changed file damaged, so it goes first.
-        if (!CAPTIONS.test(name) || !name.startsWith(`${stem}.`) || labelOf(name, stem).language === 'other' || inside(beside, torrents)) continue;
-        if (await cleanFile(beside)) changed = true;
+        if (!CAPTIONS.test(name) || !name.startsWith(`${stem}.`) || language === 'other' || inside(beside, torrents)) continue;
+        if (await cleanFile(beside, language === 'english')) changed = true;
       }
       if (await takeOut(file, names)) changed = true;
       if (changed) await scanFolder(dir, 'captions cleaned').catch(() => undefined);
@@ -451,6 +467,7 @@ function createCaptions({
       const count = (/** @type {Result} */ r) => [...entries.values()].filter((e) => e.result === r).length;
       const parts = [`${count('cleaned') + count('made')} cleaned`];
       if (count('picture')) parts.push(`${count('picture')} skipped: their captions are pictures`);
+      if (count('unknown')) parts.push(`${count('unknown')} skipped: no language is stated, and they may not be English`);
       if (count('failed')) parts.push(`${count('failed')} could not be read`);
       if (!ffmpeg) parts.push('captions inside videos need ffmpeg, which comes with Jellyfin');
       parts.push(waiting ? 'waiting until nobody is watching' : working ? 'working' : 'up to date');

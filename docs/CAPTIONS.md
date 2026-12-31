@@ -16,8 +16,9 @@ Losing a spoken word is worse than leaving a description, so when it is not clea
 
 | | |
 |---|---|
-| Text in `[ ]` or `( )` | Goes, also over two lines or beside speech. Stays when it reads like speech (`(I told you so.)`), belongs to the sentence (`the old (but good) one`) or has no words (`(555)`) |
-| Descriptions without brackets | Go only when the whole caption is in capitals and ends in a sound (`DOORBELL CHIMES`), in a file that is not all capitals. In ordinary writing they cannot be told from speech, so they stay |
+| Text in `( )` | Goes only when it has the shape of a description: `(sighs)`, `(door slams)`, `(Ann begins humming)`. Whole sentences (`(He cries every night.)`), short replies (`(Hello)`) and asides (`(a lot)`) stay |
+| Text in `[ ]` | Goes, also over two lines or beside speech. Stays when it reads like speech (`[Stop crying.]`, `[Hello]`) or has no words (`[12]`) |
+| Descriptions without brackets | Go only when the whole caption is in capitals and ends in a sound (`DOORBELL CHIMES`), in a file that is not all capitals. Commands, titles and things stay (`STOP SINGING`, `LORD OF THE RINGS`, `WEDDING RINGS`). In ordinary writing they cannot be told from speech, so they stay |
 | Speaker labels (`ANN:`) | Stay. One goes when all it introduced went |
 | Lyrics (`♪ … ♪`) | Stay. Notes without words go |
 
@@ -27,6 +28,7 @@ Times, order, styling and encoding stay as they were. SRT, WebVTT and ASS/SSA fi
 
 - **Captions that are pictures** (PGS, VobSub), as on most discs: there is no text to clean. Settings shows how many titles that is.
 - Other languages, forced captions inside a video, and videos with a plain English track that has no descriptions: choose that one in Plex.
+- **Captions with no language stated that may not be English.** A caption file without a language in its name (`Film.srt`), or the only text track without one inside a video, is used when its words are clearly English. A track titled "English" counts as English. When a video has several tracks without a language and none says English, none is used. Settings shows how many were skipped; naming the file `Film.en.srt` settles it.
 - Caption files in a `Subs` folder.
 - **A caption file that is part of a download qBittorrent still lists**, because qBittorrent would take the changed file for damaged. It is cleaned within an hour after the download leaves the list (`downloads.seedRemoveMinutes`; with `0` that never happens).
 - **Titles on another computer**, which are mounted read-only. A computer with its own Plex cleans its own. A contributor ([DEVICES.md](DEVICES.md)) cannot tell whether somebody is watching, so nothing is cleaned there.

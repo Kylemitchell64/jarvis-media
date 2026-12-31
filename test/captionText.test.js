@@ -15,7 +15,7 @@ function cue(text, eol = '\n') {
 }
 
 test('captions: descriptions in brackets go, alone or beside speech', () => {
-  for (const text of ['[Ann begins humming]', '[Ann slams door]', '(doorbell chime)', '[door\nslams]', '- [sighs]\n- [phone rings]', '<i>[wind howling]</i>', '{\\an8}[MUSIC PLAYING]', '[♪♪♪]', '["I Want It" playing]', '♪ [gentle music] ♪', '(Door opens.)', '[laughs [loudly]]', '[both]']) {
+  for (const text of ['[Ann begins humming]', '[Ann slams door]', '(doorbell chime)', '[door\nslams]', '- [sighs]\n- [phone rings]', '<i>[wind howling]</i>', '{\\an8}[MUSIC PLAYING]', '[♪♪♪]', '["I Want It" playing]', '♪ [gentle music] ♪', '[Door opens.]', '(Laughs.)', '(sighs)', '(door slams)', '(laughing)', '(Ann begins humming)', '(Ann slams door)', '(gentle music playing)', '(speaking Spanish)', '(clears throat)', '(laughs and sighs)', '(phone rings in distance)', '("I Want It" playing)', '[he sighs]', '[laughs [loudly]]', '[both]']) {
     assert.equal(cue(text), null, text);
   }
   /** @type {[string, string][]} */
@@ -45,9 +45,24 @@ test('captions: what could be speech stays', () => {
   ]) assert.equal(cue(text), text);
 });
 
+test('captions: sentences, orders, replies and asides in brackets stay', () => {
+  const said = ['He cries every night.', 'She never stops talking.', 'And then the music stopped.', 'Stop crying.', 'Nobody cries here.', 'Hello', 'No', 'Wait', 'Thank God'];
+  for (const text of said) {
+    assert.equal(cue(`(${text})`), `(${text})`);
+    assert.equal(cue(`[${text}]`), `[${text}]`);
+  }
+  for (const text of ['I like it (a lot).', '(Door opens.)', '(stop crying)', '(for crying out loud)', '(wedding rings)', '(good singing)', '(everything stops)', '(♪ the day of the music ♪)', '("Stop," Ann whispers)']) assert.equal(cue(text), text);
+});
+
+test('captions: whether the words are English', () => {
+  const english = (/** @type {string} */ text) => cleanText(`1\n00:00:01,000 --> 00:00:02,000\n${text}\n`, 'srt').english;
+  assert.equal(english('I don’t know what you want. <i>Is that the door?</i>'), true);
+  for (const text of ['No sé qué quieres. ¿Es la puerta? [Música]', 'Ich weiß nicht, was du willst. Ist das die Tür?', 'Ik weet niet wat je wilt. Is dat de deur?', 'Je ne sais pas ce que tu veux.', 'Jeg vet ikke hva du vil ha. Er det døren?', '12']) assert.equal(english(text), false, text);
+});
+
 test('captions: without brackets only a sound in capitals goes', () => {
   for (const text of ['DOORBELL CHIMES', 'DOOR SLAMS SHUT', 'LAUGHTER', 'CHEERING AND APPLAUSE', 'ANN SIGHS']) assert.equal(cue(text), null, text);
-  for (const text of ['doorbell chimes', 'Ann begins humming', 'The phone rings.', 'NO!', 'STOP LAUGHING!', 'NOBODY LAUGHS AT ME', 'MUSIC HALL', 'NEW YORK, 1965', 'BOMB EXPLODES']) assert.equal(cue(text), text);
+  for (const text of ['doorbell chimes', 'Ann begins humming', 'The phone rings.', 'NO!', 'STOP LAUGHING!', 'NOBODY LAUGHS AT ME', 'MUSIC HALL', 'NEW YORK, 1965', 'BOMB EXPLODES', 'STOP SINGING', 'KEEP SINGING', 'NO SINGING', 'WEDDING RINGS', 'LORD OF THE RINGS', 'TEACHING SINGING', 'SINGING LOUDLY']) assert.equal(cue(text), text);
   const loud = '1\n00:00:01,000 --> 00:00:02,000\nTHE PHONE RINGS\n\n2\n00:00:03,000 --> 00:00:04,000\nWHO IS IT? [SIGHS]\n';
   assert.equal(cleanText(loud, 'srt').text, loud.replace(' [SIGHS]', ''), 'in a file that is all capitals they mean nothing');
 });

@@ -6,8 +6,10 @@
  *
  * Losing a spoken word is worse than leaving a description, so whatever could be
  * speech stays:
- * - Text in brackets goes, unless it reads like speech ("(I told you so.)"), is
- *   part of a sentence ("the old (but good) one") or has no words ("(555)").
+ * - Text in round brackets goes only when it has the shape of a description:
+ *   "(sighs)", "(door slams)". Asides and whole sentences stay.
+ * - Text in square brackets goes, unless it reads like speech ("[Stop crying.]")
+ *   or has no words ("[12]").
  * - Without brackets only a caption in capitals that ends in the name of a sound
  *   goes ("DOORBELL CHIMES"), and only in a file that is not in capitals itself.
  * - Speaker labels ("NAME:") stay. One goes only when all it introduced went.
@@ -42,16 +44,51 @@ const forms = (words) => words.split(' ').flatMap((w) => {
   return [/(s|sh|ch|z|x)$/.test(w) ? `${w}es` : `${w}s`, `${w}ing`, `${w}${w.slice(-1)}ing`];
 }).join('|');
 
-const SOUNDS = forms('sigh gasp groan moan laugh chuckle giggle cackle snicker scoff cough sneeze sniffle sniff sob whimper scream shriek grunt growl snarl hum whistle sing whisper mutter mumble murmur clap applaud cheer chant pant breathe exhale inhale snore yawn burp belch hiccup gulp slurp retch bark meow howl roar purr hiss chirp squawk ring chime buzz beep ding honk slam creak squeak click clank clatter clang rattle thud thump rumble crackle sizzle splash drip gurgle whoosh whir screech squeal rustle knock tick toll wail blare vocalize');
-const NOISES = 'applause|laughter|footsteps|gunshots?|gunfire|music playing|music plays|music stops|music continues';
+const SOUND_WORDS = 'sigh gasp groan moan laugh chuckle giggle cackle snicker scoff cough sneeze sniffle sniff sob whimper scream shriek grunt growl snarl hum whistle sing whisper mutter mumble murmur clap applaud cheer chant pant breathe exhale inhale snore yawn burp belch hiccup gulp slurp retch bark meow howl roar purr hiss chirp squawk ring chime buzz beep ding honk slam creak squeak click clank clatter clang rattle thud thump rumble crackle sizzle splash drip gurgle whoosh whir screech squeal rustle knock tick toll wail blare vocalize';
+const SOUNDS = forms(SOUND_WORDS);
+const NOISES = 'applause|laughter|footsteps|gunshots?|gunfire';
+const MUSIC = 'music (?:playing|plays|stops|continues)';
 /** Also in descriptions, but common in speech and headlines. */
-const ACTIONS = forms('cry shout yell weep bang crash shatter explode boom thunder play open close approach continue stop begin start speak chatter tap snap pop');
-const DESCRIBES = new RegExp(`(?<!\\p{L})(?:${SOUNDS}|${NOISES}|${ACTIONS}|music|chatter|static|silence|indistinct|inaudible)(?!\\p{L})`, 'iu');
-/** The whole of a caption: a few words, the last a sound. */
-const NAMES_A_SOUND = new RegExp(`^(?:[\\p{L}'-]+ ){0,5}(?:${SOUNDS}|${NOISES})(?: (?:loudly|softly|quietly|nearby|shut|again|in (?:the )?distance))?$`, 'iu');
+const CRIES = forms('cry shout yell weep bang shatter explode chatter');
+const MOVES = forms('crash boom thunder play open close approach continue stop begin start tap snap pop');
+const DESCRIBES = new RegExp(`(?<!\\p{L})(?:${SOUNDS}|${NOISES}|${CRIES}|${MOVES}|${forms('speak')}|music|chatter|static|silence|indistinct|inaudible)(?!\\p{L})`, 'iu');
+
+/** What makes sounds by itself, so that a common word after it still describes one. */
+const THINGS = '(?:door|doorbell|bell|phone|telephone|clock|alarm|siren|horn|car|engine|motor|train|glass|gun|bomb|thunder|dog|cat|bird|tire|gate|window|elevator)s?|music|song|footsteps|crowd|audience';
+const LANGUAGES = 'arabic|chinese|dutch|french|german|greek|hebrew|hindi|italian|japanese|korean|latin|mandarin|polish|portuguese|russian|spanish|swedish|turkish|(?:foreign|native|other) language|gibberish';
+const DOES = '(?:slams|slamming|opens|opening|closes|closing|knocks on|knocking on|bangs on|banging on|honks|honking|rings|ringing|claps|clapping|snaps|snapping|blows|blowing)';
+const PHRASES = [
+  `(?:${THINGS}) (?:${MOVES})`, `(?:${THINGS}|both|all) (?:${SOUND_WORDS.replaceAll(' ', '|')})`,
+  `${DOES} (?:the )?(?:door|window|gate|horn|bell|doorbell|hands|fingers|nose|whistle)`, '(?:clears|clearing) (?:his |her |their )?throat',
+  `(?:speaks|speaking|sings|singing|shouts|shouting|whispers|whispering|mutters|muttering) (?:in )?(?:${LANGUAGES})`,
+].join('|');
+const WHERE = 'nearby|shut|again|in (?:the )?(?:distance|background)';
+/** Who or what makes a sound, the sound, and how. @param {string} sounds @param {string} how */
+const shape = (sounds, how) => new RegExp(`^((?:[\\p{L}\\p{N}#'.-]+ ){0,5})(${sounds})(?: (?:${how}))?$`, 'iu');
+const LOUD_SHAPE = shape(`${SOUNDS}|${NOISES}|${MUSIC}`, `loudly|softly|quietly|${WHERE}`);
+const ROUND_SHAPE = shape(`${SOUNDS}|${NOISES}|${CRIES}|${PHRASES}`, `(?!only|early|really|family)\\p{L}+ly|to (?:him|her|them)sel(?:f|ves)|${WHERE}`);
+const BACKGROUND = /^(?:(?:soft|gentle|quiet|loud|slow|fast|sad|tense|dramatic|ominous|eerie|upbeat|lively|somber|suspenseful|romantic|mysterious|classical|orchestral|instrumental|theme|rock|pop|jazz|indistinct|distant|faint|background) )*(?:music|chatter|static|explosions?|thunder|sigh|gasp|groan|indistinct|inaudible)$/i;
+
+/** @param {string} words */
+const anyOf = (words) => `(?<![\\p{L}'-])(?:${words.replaceAll(' ', '|')})(?![\\p{L}'-])`;
+const NEGATIONS = 'no not never nobody nothing none nor neither without cannot';
+const COMMANDS = 'stop keep quit start begin continue go come get let make give take try look listen hear wait help run please enjoy practice teach learn bring hold cue avoid imagine remember forget';
 /** Someone talking to someone. */
-const TALKS = /(?<!\p{L})(?:I|you|your|yours|we|my|me|us|our|let's|don't|can't|won't|it's|that's)(?!\p{L})/iu;
+const TALKS = /(?<!\p{L})(?:I|you|your|yours|we|my|me|us|our|let's|it's|that's|\p{L}+n't)(?!\p{L})/iu;
+/** In front of the name of a sound, these make a sentence or a title of it. */
+const SENTENCE = new RegExp(anyOf(`${NEGATIONS} ${COMMANDS} he she they it him her them his their this that these those who whom whose what when where why how which everybody everyone everything somebody someone is are was were be been am do does did have has had will would can could should may might must shall and but or if so because then than just now always ever of for from about in by with like love hate need want good nice great bad best better more less much enough lovely beautiful thanks thank sorry`), 'iu');
+const COUNTED = /(?:^| )(?:the|a|an|some|few|many|any|two|three|four|five) $/i;
+/** Things as well as sounds: "wedding rings". */
+const ALSO_THINGS = /^(?:rings|pants|tolls|ticks)$/i;
+const RINGERS = /(?:^| )(?:cell|cellphone|mobile|phones?|telephones?|bells?|doorbell|clock|alarm) $/i;
+/** Speech, also in square brackets. */
+const CLEARLY_SAID = new RegExp(`${anyOf(NEGATIONS)}|^${anyOf(`${COMMANDS} hello hi hey yes yeah yep nope okay ok thanks thank goodbye bye sorry oh god maybe exactly sure what why how where who and but so because if then`)}|^good (?:night|morning|evening|afternoon|luck)(?!\\p{L})`, 'iu');
 const MUSIC_LINE = /(?:music|playing|plays|continues|theme|instrumental)$/i;
+
+/** Words that are common in English and in no other language written with these letters. */
+const ENGLISH_WORDS = new Set('the you and that this what your with they she it\'s don\'t i\'m you\'re that\'s know there here would'.split(' '));
+/** At least this share of the words of English talk is among them; it is about twice as much. */
+const ENGLISH_SHARE = 0.08;
 
 /** @param {string} s */
 const hasWords = (s) => /[\p{L}\p{N}]/u.test(s);
@@ -61,21 +98,38 @@ const inCapitals = (s) => /\p{Lu}/u.test(s) && !/\p{Ll}/u.test(s);
 const plain = (s) => s.replaceAll(TAG, '').replaceAll(CUT, '').replace(/[’‘]/g, '\'').replace(/\s+/g, ' ').trim();
 
 /**
+ * Whether these words only name sounds: "door slams", "Ann gasps and sighs".
+ * @param {string} words @param {boolean} loud in capitals without brackets, where less is certain
+ */
+function namesSounds(words, loud) {
+  return words.split(/, (?:and |then )?| and /i).every((part) => {
+    if (!loud && BACKGROUND.test(part)) return true;
+    const [, who, sound] = (loud ? LOUD_SHAPE : ROUND_SHAPE).exec(part) || [];
+    if (sound === undefined || SENTENCE.test(who) || / (?:the|an?) /i.test(who.trimEnd())) return false;
+    if (/^\p{L}+ing /iu.test(loud ? part : who)) return false; // "singing lessons"
+    if (COUNTED.test(who) && !sound.includes(' ')) return false;
+    return !ALSO_THINGS.test(sound) || RINGERS.test(who) || (!loud && !who);
+  });
+}
+
+/**
  * @param {string} inside what is between the brackets
  * @param {boolean} round
- * @param {string} before the caption up to it @param {string} after the caption from there on
+ * @param {string} before the caption up to it
  */
-function isDescription(inside, round, before, after) {
+function isDescription(inside, round, before) {
   if (inside.length > LONGEST || /\n[ \t]*-/.test(inside)) return false;
   // The name of a song in it is not somebody talking.
-  const said = plain(inside).replace(/"[^"]*"|“[^”]*”/g, '').trim();
+  const all = plain(inside);
+  const said = all.replace(/"[^"]*"|“[^”]*”/g, '').trim();
   if (!/\p{L}/u.test(said)) return NOTE.test(inside) && !hasWords(inside);
   if (NOTE.test(said) && !MUSIC_LINE.test(said.replace(/[♪♫♬\s]+$/, ''))) return false;
-  if (TALKS.test(said) || /^[^:]{1,30}:\s*\S/.test(said)) return false;
-  if (DESCRIBES.test(said)) return true;
-  if (/[.?!…]$/.test(said)) return false;
-  if (/[\p{L}\p{N}]$/u.test(before)) return false; // "word(s)"
-  return !(round && /[\p{L},][ \t]+$/u.test(before.replaceAll(TAG, '')) && /^[ \t]+\p{Ll}/u.test(after.replaceAll(TAG, '')));
+  if (TALKS.test(said) || CLEARLY_SAID.test(said) || /^[^:]{1,30}:\s*\S/.test(said) || /[?!]$/.test(said)) return false;
+  const words = said.replace(/[♪♫♬]/g, '').replace(/[.…]+$/, '').trim();
+  const sentence = /[.…]$/.test(said) && words.includes(' ');
+  if (round) return !sentence && (said === all ? namesSounds(words, false) : MUSIC_LINE.test(words));
+  if (/[.…]$/.test(said)) return namesSounds(words, false);
+  return DESCRIBES.test(said) || !/[\p{L}\p{N}]$/u.test(before); // "word[s]"
 }
 
 /** Take the marks of what was cut out of a line, with the spaces and commas that belonged to it. @param {string} line */
@@ -103,13 +157,13 @@ function cleanCue(text, capitals) {
   const start = text.replace(TAGS, (tag) => { tags.push(tag); return TAG; });
   const words = plain(start);
   if (NOTE.test(words) && /^[♪♫♬\s-]+$/.test(words)) return null;
-  if (!capitals && inCapitals(words) && NAMES_A_SOUND.test(words) && !TALKS.test(words)) return null;
+  if (!capitals && inCapitals(words) && !TALKS.test(words) && namesSounds(words, true)) return null;
 
   let left = start;
   for (const [pattern, round] of /** @type {[RegExp, boolean][]} */ ([[/\[([^[\]]*)\]/g, false], [/\(([^()]*)\)/g, true]])) {
     for (let again = true; again;) { // from the inside out
       const next = left.replace(pattern, (all, inside, at, whole) => (
-        isDescription(inside, round, whole.slice(0, at), whole.slice(at + all.length)) ? CUT + inside.replace(/[^\uE001]/g, '') : all));
+        isDescription(inside, round, whole.slice(0, at)) ? CUT + inside.replace(/[^\uE001]/g, '') : all));
       again = next !== left;
       left = next;
     }
@@ -194,13 +248,20 @@ function splitAss(text) {
   });
 }
 
+/** @param {string} text what is said, in one line */
+function looksEnglish(text) {
+  const words = text.toLowerCase().match(/[\p{L}']+/gu) || [];
+  return words.length > 0 && words.filter((w) => ENGLISH_WORDS.has(w)).length >= words.length * ENGLISH_SHARE;
+}
+
 /**
  * @param {string} text the whole file @param {Format} format
- * @returns {{ text: string, cues: number, removed: number }} captions there were, and how many changed or went
+ * @returns {{ text: string, cues: number, removed: number, english: boolean }} captions there were, how many changed or went, and whether the words are surely English
  */
 function cleanText(text, format) {
   let pieces = format === 'ass' ? splitAss(text) : splitTimed(text, format === 'vtt');
   const cues = pieces.filter((p) => p.cue).length;
+  const english = looksEnglish(pieces.filter((p) => p.cue).map((p) => plain(p.text.replace(TAGS, ' ').replace(/\\[Nn]/g, ' '))).join(' '));
   let removed = 0;
   // Until nothing changes, so that cleaning the result again finds nothing.
   for (let round = 0, again = true; again && round < MAX_ROUNDS; round++) {
@@ -225,7 +286,7 @@ function cleanText(text, format) {
     }
     pieces = kept;
   }
-  return { text: removed ? pieces.map((p) => p.head + p.text + p.tail).join('') : text, cues: pieces.some((p) => p.cue) ? cues : 0, removed };
+  return { text: removed ? pieces.map((p) => p.head + p.text + p.tail).join('') : text, cues: pieces.some((p) => p.cue) ? cues : 0, removed, english };
 }
 
 /** @param {Buffer} bytes @returns {{ text: string, encode: (text: string) => Buffer } | null} null for one it does not know */
@@ -247,15 +308,15 @@ function decode(bytes) {
 /**
  * Clean a caption file. Its encoding, line ends, times and order stay.
  * @param {Buffer} bytes @param {Format} format
- * @returns {{ bytes: Buffer, cues: number, removed: number } | null} null when it cannot be read as captions
+ * @returns {{ bytes: Buffer, cues: number, removed: number, english: boolean } | null} null when it cannot be read as captions
  */
 function cleanCaptions(bytes, format) {
   const file = decode(bytes);
   if (!file) return null;
   // The mark at the start of a file would hide its first line.
   const mark = file.text.startsWith('\uFEFF') ? '\uFEFF' : '';
-  const { text, cues, removed } = cleanText(file.text.slice(mark.length), format);
-  return { bytes: removed ? file.encode(mark + text) : bytes, cues, removed };
+  const { text, cues, removed, english } = cleanText(file.text.slice(mark.length), format);
+  return { bytes: removed ? file.encode(mark + text) : bytes, cues, removed, english };
 }
 
 module.exports = { cleanCaptions, cleanText, RULES_VERSION };
