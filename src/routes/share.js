@@ -54,6 +54,7 @@ function shareRoutes({ share, computers }) {
 
   router.get(paths, route(async (req, res, next) => {
     const { root, inside } = await share.file(partsOf(req));
+    if (res.closed) return;
     if (req.method === 'GET') res.once('close', share.read());
     // Handles byte ranges and HEAD. A player that skips closes the connection, which is no error.
     res.sendFile(inside, { root, cacheControl: false }, (/** @type {any} */ err) => {
