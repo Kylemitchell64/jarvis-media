@@ -291,7 +291,9 @@ test('linux restore: on a new computer every folder it creates is given to the p
 test('linux backup and restore: a linked folder above a file is not followed', { skip }, (t) => {
   const s = server(t);
   assert.equal(s.run('backup.sh').code, 0);
-  const folder = path.join(s.backups, s.made()[0]);
+  // Out of the way of the next run, which may start within the same second and take the same name.
+  const folder = path.join(s.backups, 'jarvis-20200101-000000');
+  fs.renameSync(path.join(s.backups, s.made()[0]), folder);
   const data = s.at('var/lib/qbittorrent/qBittorrent/data');
   const elsewhere = path.join(s.dir, 'elsewhere');
   fs.renameSync(data, elsewhere);
