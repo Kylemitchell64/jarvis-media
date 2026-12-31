@@ -127,6 +127,7 @@ Paths may use `%USERPROFILE%` and other Windows variables. Without a config file
 | `scripts\restart.ps1` | Restart the site and print its status |
 | `scripts\update.ps1` | Get the latest version. First it starts that version beside the live site on another port (trial mode: no background jobs, no contact with Plex, qBittorrent or TMDB, no changes) and deploys only if it comes up healthy; then restart and refresh the TV app. `-SkipTrial` skips the trial, `-DryRun` changes nothing |
 | `scripts\backup.ps1 -Destination D:\` | Copy everything but the media to a USB drive and check it; `docs/RECOVERY.md` rebuilds a PC from it. The drive then holds passwords: keep it safe |
+| `server-tools/linux/backup.sh`, `restore.sh` | The same for a Linux server: a nightly backup and a tested way back ([docs/RECOVERY-LINUX.md](docs/RECOVERY-LINUX.md)) |
 | `scripts\configure-stack.ps1` | Choose your torrent client, media server and extras; the search helpers and WARP stay as Setup left them |
 | `scripts\admin\enable-boot-start.ps1` | Administrator, once: start Jarvis at Windows startup, before sign-in. `-Undo` goes back to sign-in. Does not restart the server; reboot after it |
 | `scripts\admin\disable-autologin.ps1` | Administrator, once, after a reboot has proven boot start: turn off Windows auto-login. Refuses unless Jarvis is up, healthy and started at boot. `-RemoveStoredPassword` also removes the stored password |

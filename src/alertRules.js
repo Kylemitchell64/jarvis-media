@@ -19,6 +19,8 @@ const FORECAST_WARN_DAYS = 14;
 const DRIVE_REPORT_MAX_AGE_MS = 13 * HOUR_MS;
 const MAX_PASSED_ON = 20;
 const MAX_TEXT = 400;
+/** Nightly, so this is two missed nights. */
+const BACKUP_MAX_AGE_MS = 3 * DAY_MS;
 
 /** Read through Jarvis's own connection, so not also as programs of the stack. */
 const SERVICES = { plex: 'Plex', qbt: 'qBittorrent', jellyfin: 'Jellyfin' };
@@ -34,11 +36,12 @@ const SERVICES = { plex: 'Plex', qbt: 'qBittorrent', jellyfin: 'Jellyfin' };
  * @param {ReturnType<typeof import('./computers').createComputers>} deps.computers
  * @param {{ status: () => Promise<{ computers: import('./tailnet').TailnetComputer[] }> }} deps.tailnet
  * @param {Pick<ReturnType<typeof import('./keptCopies').createKeptCopies>, 'report'>} deps.keptCopies
+ * @param {ReturnType<typeof import('./serverBackup').createServerBackup>} [deps.serverBackup]
  * @param {() => number} deps.lowDiskGB
  * @param {() => number} [deps.now]
  * @returns {import('./alerts').Rule[]}
  */
-function createAlertRules({ diskWatch, driveHealth, serviceStatus, plex, stack, vpn, computers, tailnet, keptCopies, lowDiskGB, now = Date.now }) {
+function createAlertRules({ diskWatch, driveHealth, serviceStatus, plex, stack, vpn, computers, tailnet, keptCopies, serverBackup, lowDiskGB, now = Date.now }) {
   const isTunnel = (/** @type {{ process: string }} */ s) => /sing-box/i.test(s.process);
   const removed = (/** @type {string} */ key) => !computers.has(key.split(':')[0]);
 
@@ -126,6 +129,25 @@ function createAlertRules({ diskWatch, driveHealth, serviceStatus, plex, stack, 
         if (!report) throw new Error('no drive report yet');
         if (now() - Date.parse(report.checkedAt) > DRIVE_REPORT_MAX_AGE_MS) throw new Error('the last drive report is too old');
         return { problems: report.ok ? [] : [{ key: 'drives', summary: 'A drive may be failing', description: describeProblem(report) }] };
+      },
+    });
+  }
+
+  if (serverBackup?.supported()) {
+    rules.push({
+      id: 'server-backup', name: 'The nightly backup of this server', everyMs: 5 * MINUTE_MS, repeatMs: DAY_MS,
+      async read() {
+        const { ok, lastOkAt, since, detail } = await serverBackup.status();
+        const late = now() - since > BACKUP_MAX_AGE_MS;
+        if (ok && !late) return { problems: [] };
+        const age = lastOkAt === null ? 'There is no backup yet.' : `The newest good one is ${Math.floor((now() - lastOkAt) / DAY_MS)} days old.`;
+        return {
+          problems: [{
+            key: 'backup', summary: ok ? 'This server is not being backed up' : 'The backup of this server failed',
+            description: ok ? age : `The last backup failed: ${detail}. ${age}`,
+            todo: 'On this computer, journalctl -u jarvis-backup says why; sudo systemctl start jarvis-backup tries again.',
+          }],
+        };
       },
     });
   }

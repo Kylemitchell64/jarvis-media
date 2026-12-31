@@ -34,3 +34,6 @@ desktop/out/
 
 # Which commit a copy without git runs (src/routes/setup.js)
 /COMMIT
+
+# What restore.sh replaced on a Linux server
+*.before-restore-*
