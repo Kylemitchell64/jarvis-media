@@ -1,7 +1,7 @@
 'use strict';
 
-// The loading screen (public/index.html, boot.js), checked without a browser.
-// test/browser/reload.test.js looks at it on screen.
+// The failed-load screen's script (boot.js), run without a browser.
+// test/browser/reload.test.js looks at the loading screen itself.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -10,18 +10,6 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const read = (/** @type {string} */ name) => fs.readFileSync(path.join(__dirname, '..', 'public', name), 'utf8');
-
-test('boot: the raw template is hidden until Vue has rendered', () => {
-  assert.match(read('index.html'), /<div id="app" v-cloak>/);
-  assert.match(read('style.css'), /\[v-cloak\] > :not\(\.boot\) \{ display: none !important; \}/);
-});
-
-test('boot: the loading screen holds no template text and leaves with the first render', () => {
-  const html = read('index.html');
-  const boot = html.slice(html.indexOf('<div class="boot"'), html.indexOf('<a class="skip-link"'));
-  assert.match(boot, /^<div class="boot" v-if="false">/);
-  assert.doesNotMatch(boot, /\{\{|v-for|@click|\s:[a-z]+=/);
-});
 
 /**
  * Runs boot.js as the page would and fires "load".
