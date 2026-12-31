@@ -49,6 +49,20 @@ describe('Play in Plex', () => {
       assert.match(String(await asked), /^intent:\/\/watch\.plex\.tv\/movie\/some-film#Intent;scheme=https;package=com\.plexapp\.android;/);
     }));
 
+  it('reaches the title in a browser without AbortSignal.timeout', () => onTitle(
+    {
+      userAgent: PHONE_UA,
+      link: { key: '100', machineId: 'preview', watch: 'movie/some-film' },
+      setUp: () => { delete (/** @type {any} */ (AbortSignal).timeout); },
+    },
+    async (page) => {
+      const session = await page.context().newCDPSession(page);
+      await session.send('Page.enable');
+      const asked = new Promise((resolve) => session.on('Page.frameRequestedNavigation', (e) => resolve(e.url)));
+      await page.click('button:has-text("Play in Plex")');
+      assert.match(String(await asked), /^intent:\/\/watch\.plex\.tv\/movie\/some-film#/);
+    }));
+
   it('says so and offers the web page when there is no link for the phone app', () => onTitle(
     { userAgent: PHONE_UA, link: { key: '100', machineId: 'preview', watch: '' } },
     async (page) => {

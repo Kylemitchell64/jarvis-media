@@ -1444,9 +1444,11 @@ createApp({
 
     /** What Plex says about a title when "Play in Plex" is pressed; null when Jarvis did not answer. */
     async function plexLink(key) {
+      const abort = new AbortController();
+      setTimeout(() => abort.abort(), PLEX_LINK_MS);
       let res;
       try {
-        res = await fetch(`/api/plex/playable/${encodeURIComponent(key)}`, { signal: AbortSignal.timeout(PLEX_LINK_MS) });
+        res = await fetch(`/api/plex/playable/${encodeURIComponent(key)}`, { signal: abort.signal });
       } catch {
         return null;
       }
