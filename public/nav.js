@@ -58,11 +58,11 @@
 
   function focusFirst() {
     const all = candidates();
-    const preferred = scope().querySelector('[data-autofocus]');
+    const preferred = [...scope().querySelectorAll('[data-autofocus]')].find((el) => all.includes(el));
     // Prefer real content over the header and over a sheet's close button. A text box is
     // only focused when marked: focusing one opens the on-screen keyboard on a phone.
     const inContent = all.find((el) => !el.closest('.header, .tabbar') && !el.classList.contains('detail-close') && !el.matches('input, select, textarea'));
-    const target = (preferred && all.includes(preferred) && preferred) || inContent || all[0];
+    const target = preferred || inContent || all[0];
     // On a phone, focusing a sheet must not scroll the page under it.
     if (target && isTV) focus(target);
     else if (target) target.focus({ preventScroll: true });
@@ -71,7 +71,17 @@
   // Where focus was last, and what it was inside. A button that disables itself
   // or a row that is removed drops focus to the page without a word.
   let trail = [];
+  /** Where it was on the screen. @type {DOMRect | null} */
+  let place = null;
+  /** What focus was taken from, while it waits beside it. */
+  let left = null;
   document.addEventListener('focusin', (event) => {
+    // A TV's browser jumps to the top of the page, under an open sheet, when focus is lost.
+    if (isTV && trail[0] && !scope().contains(event.target) && scope().contains(trail[0])) {
+      setTimeout(keep);
+      return;
+    }
+    left = null;
     trail = [];
     for (let el = event.target; el && el !== document.body; el = el.parentElement) trail.push(el);
   });
@@ -81,6 +91,34 @@
     const el = trail.find((n) => n.isConnected);
     if (!el || !scope().contains(el) || el.querySelector('.header')) return null;
     return el.getBoundingClientRect().height > 0 ? el : null;
+  }
+
+  /** On a TV focus is never nowhere: it goes beside what was switched off or removed, and back once that can be used again. */
+  function keep() {
+    const now = document.activeElement;
+    const was = left || trail[0];
+    const lost = !now || now === document.body || now.disabled || !scope().contains(now);
+    if (!was || (!lost && !left)) return;
+    const all = candidates();
+    if (all.includes(was)) { focus(was); return; }
+    if (!lost) return;
+    let near = [];
+    for (let el = lostPlace() || scope(); el && !near.length; el = el.parentElement) near = all.filter((c) => el.contains(c));
+    const far = (/** @type {Element} */ el) => {
+      const r = el.getBoundingClientRect();
+      return place ? Math.hypot(r.left + r.width / 2 - place.left - place.width / 2, r.top + r.height / 2 - place.top - place.height / 2) : 0;
+    };
+    const next = near.sort((a, b) => far(a) - far(b))[0];
+    if (!next) return;
+    focus(next);
+    left = was;
+  }
+  if (isTV) {
+    let waiting = 0;
+    new MutationObserver(() => {
+      cancelAnimationFrame(waiting);
+      waiting = requestAnimationFrame(keep);
+    }).observe(document.documentElement, { childList: true, subtree: true, attributeFilter: ['disabled'] });
   }
 
   /**
@@ -154,6 +192,8 @@
   document.addEventListener('keydown', (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const el = document.activeElement;
+    left = null;
+    if (el && el === trail[0]) place = el.getBoundingClientRect();
     const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
     const direction = ARROWS[event.key];
 

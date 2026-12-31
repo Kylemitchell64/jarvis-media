@@ -1,117 +1,142 @@
 'use strict';
+/* global document */
 
 /**
  * Makes the joke commercials for Live TV from scripts/ads.json.
  *
- *   node scripts/make-ads.js [--out data/ads] [--only <id>] [--force]
+ *   node scripts/make-ads.js --python <python with kokoro-onnx> --voices <folder> [--out data/ads] [--only <id>,<id>] [--force]
  *
- * Everything happens on this PC: the voice is the one built into Windows, and
- * the picture and music come from the ffmpeg that Jellyfin brings. An ad that
- * exists is left alone unless --force is given. Copy the finished files to
- * data/ads on a Linux computer, which has no such voice.
+ * Everything happens on this computer. Kokoro (https://github.com/thewh1teagle/kokoro-onnx)
+ * speaks; the folder holds its files kokoro-v1.0.onnx and voices-v1.0.bin. A
+ * browser draws the pictures (scripts/ad-styles.js), set by JARVIS_BROWSER_CHANNEL
+ * as for the browser tests, and the ffmpeg that Jellyfin brings puts it together.
+ *
+ * An ad that exists is left alone unless --force is given. The finished files
+ * can be copied to data/ads on another computer.
  */
 
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
+const { once } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { parseArgs } = require('node:util');
+const { chromium } = require('playwright-core');
 const { findFfmpeg } = require('../src/adbreaks');
+const { FINISHES, RATE, STYLES, music, page } = require('./ad-styles');
 
-/** Live TV fills its breaks in steps of this length (src/ads.js). */
-const SECONDS = 15;
-const VOICE_STARTS = 0.6;
-const FONTS = { big: 'impact.ttf', text: 'arialbd.ttf' };
+const FPS = 24;
+const VOICE_STARTS = 0.7;
+/** After the last word. */
+const TAIL = 1.3;
+const SHORTEST = 10;
+const LONGEST = 30;
 
 const SPEAK = `
-Add-Type -AssemblyName System.Speech
-$s = New-Object System.Speech.Synthesis.SpeechSynthesizer
-$voices = @($s.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.Name -like 'en*' })
-if (-not $voices.Count) { throw 'Windows has no English voice installed' }
-$s.SelectVoice($voices[[int]$env:AD_VOICE % $voices.Count].VoiceInfo.Name)
-$s.Rate = 2
-$s.SetOutputToWaveFile($env:AD_OUT)
-$s.Speak([IO.File]::ReadAllText($env:AD_TEXT))
-$s.Dispose()
+import sys, soundfile
+from kokoro_onnx import Kokoro
+folder, voice, pace, text, out = sys.argv[1:]
+speaker = Kokoro(folder + '/kokoro-v1.0.onnx', folder + '/voices-v1.0.bin')
+sound, rate = speaker.create(open(text, encoding='utf-8').read(), voice=voice, speed=float(pace), lang='en-gb' if voice[0] == 'b' else 'en-us')
+soundfile.write(out, sound, rate)
 `;
 
-/** @typedef {{ id: string, voice: number, colors: string[], title: string, line: string, price: string, small: string, say: string }} Ad */
+/** @typedef {import('./ad-styles').Ad} Ad */
+
+/** @param {Float32Array} samples @param {string} file */
+function writeWav(samples, file) {
+  const loudest = samples.reduce((max, v) => Math.max(max, Math.abs(v)), 0.01);
+  const data = Buffer.alloc(44 + samples.length * 2);
+  data.write('RIFF', 0);
+  data.writeUInt32LE(36 + samples.length * 2, 4);
+  data.write('WAVEfmt ', 8);
+  data.writeUInt32LE(16, 16);
+  data.writeUInt16LE(1, 20);
+  data.writeUInt16LE(1, 22);
+  data.writeUInt32LE(RATE, 24);
+  data.writeUInt32LE(RATE * 2, 28);
+  data.writeUInt16LE(2, 32);
+  data.writeUInt16LE(16, 34);
+  data.write('data', 36);
+  data.writeUInt32LE(samples.length * 2, 40);
+  samples.forEach((v, i) => data.writeInt16LE(Math.round((v / loudest) * 30000), 44 + i * 2));
+  fs.writeFileSync(file, data);
+}
 
 /**
- * The picture: a moving two-colour background, the name sliding in, then the
- * line and a blinking price, all worn down to an old tape: 4:3, soft, colours
- * out of place, noise and dark lines.
- * @param {Ad} ad
+ * One picture after the other, each with every animation set to its moment.
+ * @param {import('playwright-core').Page} tab @param {Ad} ad @param {number} seconds @param {(picture: Buffer) => Promise<unknown>} give
  */
-function picture(ad) {
-  /** @param {string} file @param {string} font @param {number} size @param {string} rest */
-  const text = (file, font, size, rest) => `drawtext=expansion=none:fontfile=${font}:textfile=${file}:fontsize=${size}:borderw=${Math.ceil(size / 14)}:bordercolor=black:${rest}`;
-  // Long names get smaller letters, so they stay inside the picture.
-  const nameSize = Math.min(92, Math.floor(1150 / ad.title.length));
-  return [
-    text('title.txt', FONTS.big, nameSize, "fontcolor=white:y=110:x='if(lt(t,0.5),-tw+(tw+(W-tw)/2)*t/0.5,(W-tw)/2)'"),
-    text('line.txt', FONTS.text, 32, "fontcolor=yellow:x=(W-tw)/2:y=245:enable='gte(t,2.5)'"),
-    text('price.txt', FONTS.big, 50, `fontcolor=white:x=(W-tw)/2:y=325+4*sin(6*t):enable='gte(t,7)*lt(mod(t,0.8),0.6)'`),
-    text('small.txt', FONTS.text, 16, "fontcolor=white:x=(W-tw)/2:y=445:enable='gte(t,9)'"),
-    'chromashift=cbh=4:crh=-4', 'gblur=sigma=0.9:sigmaV=0.3', 'eq=saturation=1.35:contrast=1.08',
-    'noise=alls=14:allf=t', 'drawgrid=w=0:h=4:t=1:c=black@0.18',
-    `fade=t=in:d=0.25,fade=t=out:st=${SECONDS - 0.3}:d=0.3`, 'format=yuv420p',
-  ].join(',');
+async function draw(tab, ad, seconds, give) {
+  const [width, height] = STYLES[ad.style].size || [1280, 720];
+  await tab.setViewportSize({ width, height });
+  await tab.setContent(page(ad, seconds));
+  await tab.evaluate(() => document.fonts.ready);
+  for (let i = 0; i < seconds * FPS; i++) {
+    await tab.evaluate((ms) => { for (const a of document.getAnimations()) { a.pause(); a.currentTime = ms; } }, (i * 1000) / FPS);
+    await give(await tab.screenshot({ type: 'jpeg', quality: 92 }));
+  }
 }
 
-/** A cheerful four-chord tune, two notes at a time. */
-function music() {
-  const notes = [[262, 330, 392], [220, 262, 330], [175, 220, 262], [196, 247, 294]];
-  const chord = `floor(mod(t,8)/2)`;
-  const step = 'mod(floor(t*4),3)';
-  const pick = notes.map((n, c) => n.map((hz, s) => `eq(${chord},${c})*eq(${step},${s})*sin(2*PI*${hz * 2}*t)`).join('+')).join('+');
-  const bass = notes.map((n, c) => `eq(${chord},${c})*sin(PI*${n[0]}*t)`).join('+');
-  return `aevalsrc='0.10*exp(-6*mod(t,0.25))*(${pick})+0.12*(${bass})':s=44100:d=${SECONDS}`;
-}
-
-/** @param {Ad} ad @param {string} ffmpeg @param {string} target */
-function make(ad, ffmpeg, target) {
+/** @param {Ad} ad @param {{ ffmpeg: string, python: string, voices: string, tab: import('playwright-core').Page }} tools @param {string} target */
+async function make(ad, { ffmpeg, python, voices, tab }, target) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-ad-'));
   try {
-    for (const key of /** @type {const} */ (['title', 'line', 'price', 'small', 'say'])) fs.writeFileSync(path.join(dir, `${key}.txt`), ad[key]);
-    // Beside the texts, so that no Windows path has to be escaped for ffmpeg.
-    for (const font of Object.values(FONTS)) fs.copyFileSync(path.join(process.env.WINDIR || 'C:\\Windows', 'Fonts', font), path.join(dir, font));
-    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', SPEAK], {
-      env: { ...process.env, AD_VOICE: String(ad.voice), AD_OUT: path.join(dir, 'voice.wav'), AD_TEXT: path.join(dir, 'say.txt') }, stdio: ['ignore', 'ignore', 'inherit'], windowsHide: true,
-    });
-    const sound = `[1:a]aresample=44100,highpass=f=180,lowpass=f=5200,adelay=${VOICE_STARTS * 1000}:all=1,apad,asplit[v][key];`
-      + `[2:a]aformat=channel_layouts=mono[m];[m][key]sidechaincompress=threshold=0.03:ratio=6:release=400[bed];`
-      + `[v][bed]amix=inputs=2:duration=shortest:normalize=0,loudnorm=I=-20:TP=-2,aformat=sample_rates=48000:channel_layouts=stereo,afade=t=out:st=${SECONDS - 0.4}:d=0.4[a]`;
-    execFileSync(ffmpeg, [
-      '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
-      '-f', 'lavfi', '-i', `gradients=s=640x480:c0=${ad.colors[0]}:c1=${ad.colors[1]}:speed=0.03:r=30:d=${SECONDS}`,
-      '-i', 'voice.wav', '-f', 'lavfi', '-i', music(),
-      '-filter_complex', `[0:v]${picture(ad)}[p];${sound}`, '-map', '[p]', '-map', '[a]', '-t', String(SECONDS),
-      '-c:v', 'libx264', '-preset', 'medium', '-crf', '27', '-c:a', 'aac', '-b:a', '112k', '-movflags', '+faststart', 'ad.mp4',
-    ], { cwd: dir, stdio: ['ignore', 'ignore', 'inherit'], windowsHide: true });
-    fs.copyFileSync(path.join(dir, 'ad.mp4'), target);
+    const at = (/** @type {string} */ name) => path.join(dir, name);
+    fs.writeFileSync(at('say.txt'), ad.say);
+    fs.writeFileSync(at('speak.py'), SPEAK);
+    execFileSync(python, [at('speak.py'), voices, ad.voice, String(ad.pace || 1), at('say.txt'), at('voice.wav')], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+    const spoken = Number(execFileSync(ffmpeg.replace(/ffmpeg(?=(\.exe)?$)/, 'ffprobe'), ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', at('voice.wav')], { windowsHide: true }));
+    // Whole steps of five seconds, so that a break can be filled.
+    const seconds = Math.max(SHORTEST, Math.ceil((spoken + VOICE_STARTS + TAIL) / 5) * 5);
+    if (seconds > LONGEST) throw new Error(`${ad.id} has too much to say: ${Math.round(spoken)} seconds.`);
+    writeWav(music(STYLES[ad.style].music, seconds, [...ad.id].reduce((sum, c) => sum * 31 % 65521 + c.charCodeAt(0), 7)), at('music.wav'));
+
+    const sound = `[1:a]aresample=48000,highpass=f=90,adelay=${VOICE_STARTS * 1000}:all=1,apad,asplit[v][key];[2:a]aresample=48000,volume=0.5[m];`
+      + '[m][key]sidechaincompress=threshold=0.03:ratio=8:release=350[bed];[v][bed]amix=inputs=2:duration=shortest:normalize=0,loudnorm=I=-20:TP=-2,'
+      + `aresample=48000,aformat=channel_layouts=stereo,afade=t=out:st=${seconds - 0.5}:d=0.5[a]`;
+    const child = spawn(ffmpeg, [
+      '-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(FPS), '-i', 'pipe:0', '-i', at('voice.wav'), '-i', at('music.wav'),
+      '-filter_complex', `[0:v]${FINISHES[STYLES[ad.style].finish]},fade=t=in:d=0.2,fade=t=out:st=${seconds - 0.3}:d=0.3,scale=in_range=pc:out_range=tv,format=yuv420p[p];${sound}`,
+      '-map', '[p]', '-map', '[a]', '-t', String(seconds), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '25', '-maxrate', '2500k', '-bufsize', '5000k', '-g', '48',
+      '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', at('ad.mp4'),
+    ], { stdio: ['pipe', 'ignore', 'inherit'], windowsHide: true });
+    const done = once(child, 'close');
+    await draw(tab, ad, seconds, async (picture) => { if (!child.stdin.write(picture)) await once(child.stdin, 'drain'); });
+    child.stdin.end();
+    const [code] = await done;
+    if (code !== 0) throw new Error(`ffmpeg could not make ${ad.id}.`);
+    fs.copyFileSync(at('ad.mp4'), target);
+    return seconds;
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 
-function main() {
-  const { values } = parseArgs({ options: { out: { type: 'string', default: path.join(__dirname, '..', 'data', 'ads') }, only: { type: 'string' }, force: { type: 'boolean', default: false } } });
-  if (process.platform !== 'win32') throw new Error('This uses the voice built into Windows. Make the ads there and copy the files.');
+async function main() {
+  const { values } = parseArgs({ options: { out: { type: 'string', default: path.join(__dirname, '..', 'data', 'ads') }, only: { type: 'string' }, force: { type: 'boolean', default: false }, python: { type: 'string' }, voices: { type: 'string' } } });
   const ffmpeg = findFfmpeg();
   if (!ffmpeg) throw new Error('ffmpeg was not found. It comes with Jellyfin.');
+  if (!values.python || !values.voices) throw new Error('Give --python and --voices; the top of this file says what they are.');
   const out = path.resolve(String(values.out));
   fs.mkdirSync(out, { recursive: true });
   /** @type {Ad[]} */
   const ads = JSON.parse(fs.readFileSync(path.join(__dirname, 'ads.json'), 'utf8'));
-  for (const ad of ads.filter((a) => !values.only || a.id === values.only)) {
-    const target = path.join(out, `${ad.id}.mp4`);
-    if (fs.existsSync(target) && !values.force) { console.log(`kept  ${ad.id}`); continue; }
-    make(ad, ffmpeg, target);
-    console.log(`made  ${ad.id}  ${(fs.statSync(target).size / 1e6).toFixed(2)} MB`);
+  const only = values.only?.split(',');
+  const browser = await chromium.launch({ channel: process.env.JARVIS_BROWSER_CHANNEL || 'chrome' });
+  try {
+    const tab = await browser.newPage();
+    for (const ad of ads.filter((a) => !only || only.includes(a.id))) {
+      const target = path.join(out, `${ad.id}.mp4`);
+      if (fs.existsSync(target) && !values.force) { console.log(`kept  ${ad.id}`); continue; }
+      const seconds = await make(ad, { ffmpeg, python: String(values.python), voices: String(values.voices), tab }, target);
+      console.log(`made  ${ad.id}  ${seconds} s  ${(fs.statSync(target).size / 1e6).toFixed(2)} MB`);
+    }
+  } finally {
+    await browser.close();
   }
 }
 
 if (require.main === module) {
-  try { main(); } catch (err) { console.error(err instanceof Error ? err.message : err); process.exitCode = 1; }
+  main().catch((err) => { console.error(err instanceof Error ? err.message : err); process.exitCode = 1; });
 }

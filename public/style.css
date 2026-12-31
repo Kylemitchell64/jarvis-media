@@ -342,7 +342,7 @@ html:not(.tv) .row-lazy { content-visibility: auto; contain-intrinsic-size: auto
 
 /* min(): on a phone narrower than 320px + margins, one column fills the width.
    min-width: 0 stops a long file name from stretching the card past the screen. */
-.dl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 12px; }
+.dl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 12px; align-items: start; }
 .dl-card { background: var(--bg-card); border-radius: 6px; padding: 14px; min-width: 0; cursor: pointer; }
 .dl-card-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 .dl-card-full { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; margin-top: 10px; }
@@ -359,7 +359,7 @@ html:not(.tv) .row-lazy { content-visibility: auto; contain-intrinsic-size: auto
 .done .dl-bar-fill { background: var(--green); }
 .dl-card { transition: box-shadow 0.3s; }
 .dl-card.highlight { box-shadow: 0 0 0 2px var(--accent); }
-.dl-state { color: var(--text-dim); }
+.dl-state { color: var(--text-dim); flex-basis: 100%; }
 .done .dl-state { color: var(--green); }
 
 /* Download progress on a title's page */
@@ -462,6 +462,7 @@ html:not(.tv) .row-lazy { content-visibility: auto; contain-intrinsic-size: auto
 .lib-storage .dl-bar { height: 5px; margin-bottom: 8px; }
 .dl-bar-fill.low { background: var(--red); }
 .lib-storage-sub { font-size: 12px; color: var(--text-muted); }
+.lib-storage-drive { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--text-dim); margin-bottom: 4px; }
 
 .lib-controls { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
 .seg { display: inline-flex; background: var(--bg-card); border-radius: 6px; padding: 3px; }
@@ -597,8 +598,10 @@ html.tv .header {
   background: var(--bg); border-bottom: 1px solid var(--border);
 }
 html.tv .header.scrolled { background: var(--bg); backdrop-filter: none; }
-html.tv .nav-links { display: flex; gap: 6px; }
-html.tv .nav-link { font-size: 16px; padding: 6px 12px; border-radius: 6px; }
+html.tv .nav-links { display: flex; gap: 2px; margin-left: 4px; }
+html.tv .nav-link { font-size: 16px; padding: 6px 8px; border-radius: 6px; }
+html.tv .nav-link, html.tv .status-text { white-space: nowrap; }
+html.tv .search-box.open ~ :not(.search-toggle) { display: none; }
 html.tv .nav-link:focus-visible { outline: none; background: var(--focus); color: var(--on-focus); }
 
 html.tv .hero {
@@ -870,6 +873,11 @@ html.theme-light .hero-bg::after {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 10px 0;
   background: none; border: 0; border-top: 1px solid var(--border); color: var(--text); font: inherit; text-align: left; cursor: pointer;
 }
+.toggle-row:focus-visible { outline: none; }
+.toggle-row:focus-visible .switch { box-shadow: 0 0 0 3px var(--bg-card), 0 0 0 6px var(--focus); }
+.nav-row { padding: 12px; border: 0; border-radius: 10px; }
+.nav-row:focus-visible { background: var(--focus); color: var(--on-focus); }
+.nav-row:focus-visible small { color: inherit; }
 .toggle-row small { display: block; color: var(--text-muted); font-size: 12px; margin-top: 2px; }
 .switch { flex: none; width: 42px; height: 26px; border-radius: 13px; background: rgb(var(--fg-rgb) / 0.18); position: relative; transition: background 0.2s; }
 .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.3); transition: transform 0.2s; }
@@ -892,6 +900,8 @@ html.theme-light .switch.on { background: var(--accent); }
 .connect-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .connect-steps { margin: 8px 0 0 18px; padding: 0; color: var(--text); font-size: 13px; line-height: 1.5; }
 .connect-steps li + li { margin-top: 3px; }
+.setup-steps li + li { margin-top: 14px; }
+.setup-steps .btn { margin-top: 8px; }
 /* The SVG carries its own white background and quiet zone, so it scans on a dark page. */
 .connect-qr { display: block; width: 200px; max-width: 100%; height: auto; margin-top: 10px; border-radius: 6px; image-rendering: pixelated; }
 .connect-label { margin-top: 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }

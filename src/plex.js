@@ -109,7 +109,7 @@ function createPlex({ baseUrl, request, token = '', readToken = readLocalToken }
 
   /**
    * Delete a library item and its files. Never retried.
-   * @param {string} ratingKey digits only
+   * @param {string} ratingKey digits only, or "<digits>/media/<digits>" for one of its versions
    */
   function deleteItem(ratingKey) {
     return raw(`/library/metadata/${ratingKey}`, { method: 'DELETE', timeoutMs: DELETE_TIMEOUT_MS, retries: 0 });

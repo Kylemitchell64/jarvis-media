@@ -40,12 +40,13 @@ const normPath = (p) => String(p || '').replace(/\//g, '\\').replace(/\\+$/, '')
  * @param {() => void} [deps.onScanned] called a moment after each scan (clears the library cache)
  * @param {string} [deps.handledFile] where finished downloads already scanned in are remembered
  * @param {(torrent: any) => void} [deps.onDownloadScanned] called after a finished download was scanned in
- * @param {(folder: string) => unknown} [deps.onFolder] called after Plex is asked to scan a folder (Jellyfin is told too)
+ * @param {(folder: string, added: boolean) => unknown} [deps.onFolder] called after Plex is asked to scan a folder (Jellyfin is told too)
  * @param {() => unknown} [deps.onAll] called after Plex is asked to scan everything
  * @param {(fn: () => void, ms: number) => unknown} [deps.later]
+ * @param {boolean} [deps.noPlex] a contributor: the main server scans its folders, so nothing is asked of a Plex here
  * @param {() => Promise<any[]>} [deps.listCompleted] finished torrents (the synced list); asks qBittorrent directly otherwise
  */
-function createPlexScanner({ plex, qbt, logger, now = Date.now, onScanned, handledFile, onDownloadScanned, onFolder, onAll, listCompleted, later = (fn, ms) => setTimeout(fn, ms).unref() }) {
+function createPlexScanner({ plex, qbt, logger, now = Date.now, onScanned, handledFile, onDownloadScanned, onFolder, onAll, listCompleted, noPlex = false, later = (fn, ms) => setTimeout(fn, ms).unref() }) {
   const afterScan = () => {
     if (!onScanned) return;
     for (const ms of AFTER_SCAN_REFRESH_MS) setTimeout(onScanned, ms).unref();
@@ -76,8 +77,8 @@ function createPlexScanner({ plex, qbt, logger, now = Date.now, onScanned, handl
   };
   /** When each folder was last scanned, so overlapping requests make one scan. @type {Map<string, number>} */
   const lastScan = new Map();
-  /** Folders with one more scan coming. @type {Set<string>} */
-  const waiting = new Set();
+  /** Folders with one more scan coming, and whether a title may be new there. @type {Map<string, boolean>} */
+  const waiting = new Map();
   /** @type {Promise<number> | null} */
   let scanAllRunning = null;
   let lastScanAll = { at: -Infinity, count: 0 };
@@ -90,6 +91,7 @@ function createPlexScanner({ plex, qbt, logger, now = Date.now, onScanned, handl
   let lookedOnce = false;
 
   async function sections({ fresh = false } = {}) {
+    if (noPlex) return []; // every download is outside a Plex library, and so done with once it finished
     if (!fresh && sectionsCache && now() - sectionsCache.at < SECTIONS_TTL_MS) return sectionsCache.list;
     const mc = await plex.json('/library/sections');
     const list = (mc.Directory || []).map((/** @type {any} */ d) => ({
@@ -118,20 +120,23 @@ function createPlexScanner({ plex, qbt, logger, now = Date.now, onScanned, handl
    * Scan one folder, if it is inside a Plex library.
    * @param {string} folder
    * @param {string} reason
+   * @param {boolean} [added] whether a title may be new there
    * @returns {Promise<boolean>} whether Plex was asked
    */
-  async function scanFolder(folder, reason) {
+  async function scanFolder(folder, reason, added = true) {
     const section = await sectionFor(folder);
     if (!section) return false;
     const key = normPath(folder);
     const previous = lastScan.get(key);
     if (previous !== undefined && now() - previous < SCAN_COALESCE_MS) {
       // That scan may have passed before this file was there: one more, after the wait.
-      if (!waiting.has(key)) {
-        waiting.add(key);
+      const planned = waiting.get(key);
+      waiting.set(key, added || Boolean(planned));
+      if (planned === undefined) {
         later(() => {
+          const any = waiting.get(key);
           waiting.delete(key);
-          scanFolder(folder, reason).catch((err) => logger?.warn('a folder could not be scanned', { folder, error: String(err?.message || err) }));
+          scanFolder(folder, reason, any).catch((err) => logger?.warn('a folder could not be scanned', { folder, error: String(err?.message || err) }));
         }, SCAN_COALESCE_MS);
       }
       return true;
@@ -144,7 +149,7 @@ function createPlexScanner({ plex, qbt, logger, now = Date.now, onScanned, handl
       throw err;
     }
     logger?.info('asked Plex to scan a folder', { folder, section: section.key, reason });
-    onFolder?.(folder);
+    onFolder?.(folder, added);
     afterScan();
     return true;
   }

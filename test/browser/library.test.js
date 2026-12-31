@@ -86,6 +86,7 @@ describe('late and missing answers', () => {
     const slowDisk = gate();
     let deletes = 0;
     await play(page, '/api/import', () => ({ folder: '', files: [] })); // the preview has no import folder
+    await page.route(/\/api\/storage\//, (r) => r.fulfill({ json: { where: '' } })); // nor these films in Plex
     await play(page, '/api/plex/scan', () => ({ success: true }));
     await play(page, '/api/plex/library', async (url) => {
       const now = { movies: [...movies], shows: [], canDelete: true };
@@ -226,10 +227,173 @@ describe('late and missing answers', () => {
     });
     await openHome(page, preview.url);
     await page.click('button[aria-label="Settings"]');
+    await page.click('.nav-row:has-text("Downloads")');
     const minutes = page.locator('input[aria-label="Minutes"]');
     await minutes.fill('');
     await page.click('button:text-is("Save")');
     await page.waitForSelector('text=Fill in both numbers.');
     assert.equal(saves, 0);
+  }));
+
+  it('Storage: where a show is, which drives can take it, and backing it up', () => onHome(async (page) => {
+    const drive = (/** @type {any} */ d) => ({ how: 'direct', problem: '', on: false, here: 0, hereBytes: 0, freeBytes: 50 * GB, needBytes: 4 * GB, keepBytes: 5 * GB, copying: '', waiting: false, left: 3, ...d });
+    const data = {
+      title: 'Show 7', kind: 'tv', where: 'Desk', backupDrive: '', total: 3, watched: 3,
+      drives: [drive({ id: 'this', name: 'Den (internal)', problem: 'room', freeBytes: 6 * GB }), drive({ id: 'drive', name: 'Den (external)' }), drive({ id: 'desk', name: 'Desk', how: 'network', problem: 'here', here: 3, hereBytes: 4 * GB, totalBytes: 500 * GB })],
+    };
+    /** @type {any} */
+    let sent = null;
+    await play(page, '/api/import', () => ({ files: [] }));
+    await play(page, '/api/plex/library', () => ({ movies: [], shows: [{ key: '7', title: 'Show 7', year: 2000, size: GB, episodeCount: 3, seasons: [], addedAt: 1 }], canDelete: true }));
+    await page.route((url) => url.pathname === '/api/storage/backup-drive', async (r) => {
+      data.backupDrive = r.request().postDataJSON().to;
+      await r.fulfill({ json: { success: true } });
+    });
+    await page.route((url) => url.pathname === '/api/storage/7', async (r) => {
+      if (r.request().method() === 'POST') {
+        sent = r.request().postDataJSON();
+        Object.assign(data, { all: sent.on });
+        Object.assign(data.drives[1], { on: sent.on, here: 1, left: 0 });
+      }
+      await r.fulfill({ json: data });
+    });
+    await openHome(page, preview.url);
+    await openLibrary(page);
+    await page.click('.seg-btn:has-text("TV Shows")');
+    await page.locator('[role="button"]:has-text("Show 7")').first().click();
+    await page.click('button:text-is("Storage: Desk")');
+    const act = page.locator('.st-act');
+    const pop = page.locator('[role="dialog"][aria-label="Choose backup drive"]');
+    const shot = async (/** @type {string} */ n) => { if (process.env.STORAGE_SHOT) await page.screenshot({ path: `${process.env.STORAGE_SHOT}${n}.png` }); };
+    await act.waitFor();
+    assert.equal(await act.innerText(), 'Choose backup drive');
+    assert.match(await page.locator('.st-row').innerText(), /Desk\s+3 of 3 episodes · 4\.0 GB \/ 500 GB/);
+    assert.equal(await page.locator('.st-drive').count(), 0, 'the drives to choose from are only in the pop-up');
+    await act.click();
+    await pop.waitFor();
+    const full = pop.locator('.st-drive:has-text("Den (internal)")');
+    assert.equal(await full.isDisabled(), true);
+    assert.match(await full.innerText(), /would leave 2\.0 GB/);
+    await page.waitForFunction(() => getComputedStyle(/** @type {Element} */ (document.querySelector('.st-full .st-name'))).textDecorationLine === 'line-through');
+    // Desk has it already, so nothing is left over the network.
+    assert.deepEqual([await pop.locator('.st-sub').allInnerTexts(), await pop.locator('.st-drive').count()], [['Connected to this computer'], 2]);
+    await shot('1');
+    // Back closes the pop-up only.
+    await page.keyboard.press('Escape');
+    await pop.waitFor({ state: 'detached' });
+    assert.equal(await act.isVisible(), true);
+    await act.click();
+    await pop.locator('.st-drive:has-text("Den (external)")').click();
+    await page.waitForSelector('.st-act:text-is("Back up to Den (external)")');
+    assert.deepEqual([data.backupDrive, sent, await pop.count()], ['drive', null, 0], 'choosing copies nothing yet');
+    await shot('2');
+    await act.click();
+    await page.waitForSelector('.st-act:text-is("Backing up to Den (external)")');
+    assert.deepEqual(sent, { to: 'drive', on: true });
+    await page.waitForSelector('text=1 of 3 episodes are there.');
+    await page.click('.st-link:text-is("Stop")');
+    await page.waitForSelector('.st-act:text-is("Back up to Den (external)")');
+    // The backup drive, in every state it can be in when the panel is opened.
+    const reopen = async (/** @type {any} */ state, all = false) => {
+      await page.click('[aria-label="Storage"] button:text-is("Done")');
+      Object.assign(data, { all });
+      Object.assign(data.drives[1], { on: false, problem: '', here: 0, left: 0, busy: false, full: false, onlyCopy: false, ...state });
+      await page.click('button:text-is("Storage: Desk")');
+      await page.waitForSelector('.st-act');
+      return [await act.innerText(), await act.isDisabled(), String(await page.locator('.st-note').allInnerTexts())];
+    };
+    const name = 'Den (external)';
+    const [text, off, notes] = await reopen({ problem: 'room', full: true, freeBytes: 3 * GB, promisedBytes: 2 * GB });
+    assert.deepEqual([text, off], [`Back up to ${name}`, true]);
+    assert.match(String(notes), /is full\. 3\.0 GB is free, this needs 4\.0 GB, and 5\.0 GB stays free\. 2\.0 GB is promised/);
+    await shot('3');
+    assert.match(String((await reopen({ problem: 'room', freeBytes: 8 * GB, promisedBytes: 0 }))[2]), /Not enough space for this/);
+    assert.deepEqual(await reopen({ problem: 'off', freeBytes: null }), [`Back up to ${name}`, true, `${name} is not connected. Plug it in, or change the backup drive.`]);
+    assert.deepEqual(await reopen({ problem: 'here', here: 3, freeBytes: 50 * GB }), [`Backed up to ${name}`, true, '']);
+    assert.match(String((await reopen({ problem: 'here', here: 3, onlyCopy: true }))[2]), /the only copy/);
+    assert.match(String((await reopen({ on: true, here: 1, full: true, problem: 'room' }, true))[2]), /The drive is full\. It goes on when there is room/);
+    const some = await reopen({ here: 1, left: 1 });
+    assert.deepEqual([some[1], /by itself/.test(String(some[2]))], [false, true], 'the rest can be asked for too');
+    await page.click('[aria-label="Storage"] button:text-is("Done")');
+    await page.waitForSelector('button:text-is("Storage: Desk")');
+  }));
+
+  it('Settings: the drives with their health, a test, the backup drive, and backing up after watching', () => onHome(async (page) => {
+    const drive = (/** @type {any} */ d) => ({ how: 'direct', problem: '', busy: false, freeBytes: 50 * GB, totalBytes: 100 * GB, keepBytes: 5 * GB, promisedBytes: 0, full: false, test: null, testing: '', ...d });
+    /** @type {any} */
+    const data = {
+      backupDrive: '', auto: false, freeUp: false, canFreeUp: true, left: 0, leftBytes: 0, waiting: false, copying: '',
+      drives: [drive({ id: 'this', name: 'Den (internal)' }), drive({ id: 'drive', name: 'Den (external)' }), drive({ id: 'desk', name: 'Desk', how: 'network', totalBytes: null, failing: true })],
+    };
+    /** @type {any[]} */
+    const sent = [];
+    await page.route(/\/api\/drives$/, (r) => r.fulfill({ json: { ok: true, disks: [{ name: 'Disk', health: 'Healthy', status: '', tempC: 29, hoursOn: 1059, badSectors: 0 }, { name: 'Stick', external: true, health: 'Unknown', status: '' }] } }));
+    await page.route(/\/api\/storage(\/|$)/, async (r) => {
+      if (r.request().method() === 'POST') {
+        const body = r.request().postDataJSON();
+        sent.push(body);
+        if (body.to) data.backupDrive = body.to;
+        else if (body.id) data.drives[1].testing = 'writing';
+        else Object.assign(data, body);
+      }
+      await r.fulfill({ json: data });
+    });
+    await openHome(page, preview.url);
+    await page.click('[aria-label="Settings"]');
+    await page.click('.nav-row:has-text("Storage")');
+    const auto = page.locator('.toggle-row:has-text("after you\'ve finished watching")');
+    await auto.waitFor();
+    assert.equal(await auto.isDisabled(), true, 'there is no drive yet');
+    assert.match(await page.locator('.st-card').first().innerText(), /50 GB free of 100 GB[^]*Healthy · 29°C · 1,059 hours on · 0 bad sectors/);
+    assert.match(await page.locator('.st-card').nth(1).innerText(), /Reports no health itself/);
+    assert.equal(await page.getByText('Stick').isVisible(), false, 'it is the external drive above');
+    await page.click('[aria-label="Choose backup drive"]');
+    // One that may fail soon can be chosen, but not without being told.
+    assert.deepEqual(await page.locator('.st-pop .st-drive:has-text("May fail soon") .st-name').allInnerTexts(), ['Desk\nMay fail soon']);
+    if (process.env.STORAGE_SHOT) await page.screenshot({ path: `${process.env.STORAGE_SHOT}5.png` });
+    await page.click('.st-pop .st-drive:has-text("Desk")');
+    const warned = page.locator('[role="alert"]:has-text("A drive in Desk reports that it may fail soon")');
+    await warned.waitFor();
+    if (process.env.STORAGE_SHOT) await page.screenshot({ path: `${process.env.STORAGE_SHOT}6.png` });
+    await page.click('[aria-label="Change backup drive"]');
+    await page.click('.st-pop .st-drive:has-text("Den (external)")');
+    await page.waitForSelector('text=To Den (external), from when you turn this on.');
+    const free = page.locator('.toggle-row:has-text("Free up the internal drive after automatic backups")');
+    assert.equal(await free.getAttribute('aria-disabled'), 'true', 'nothing is backed up by itself yet');
+    await auto.click();
+    await page.waitForSelector('.toggle-row[aria-checked="true"]:has-text("after you\'ve finished watching")');
+    assert.equal(await free.getAttribute('aria-disabled'), null);
+    await page.click('[aria-label="Test Den (external)"]');
+    await page.waitForSelector('text=Test: writing…');
+    Object.assign(data.drives[1], { testing: '', test: { at: '2026-01-02T12:00:00Z', ok: true, writeMBs: 12.5, readMBs: 30 } });
+    await page.waitForSelector('text=Test passed Jan 2 · writes 12.5 MB/s · reads 30 MB/s');
+    assert.equal(await warned.count(), 0);
+    assert.deepEqual(sent, [{ to: 'desk' }, { to: 'drive' }, { auto: true }, { id: 'drive' }]);
+    if (process.env.STORAGE_SHOT) await page.screenshot({ path: `${process.env.STORAGE_SHOT}4.png` });
+  }));
+
+  it('adds up every connected drive, and leaves out a computer that is off', () => onHome(async (page) => {
+    const den = { id: 'den', name: 'Den', online: true, freeGB: '400.0', totalGB: '500.0', low: false, downloads: true };
+    let computers = [{ id: 'this', name: 'Hall', online: true, freeGB: '40.0', totalGB: '100.0', extraGB: '60.0', extraTotalGB: '200.0', low: false, downloads: true }, den];
+    await play(page, '/api/disk', () => ({ freeGB: '40.0', usedGB: '60.0', totalGB: '100.0', percentUsed: '60', low: false, extraGB: '60.0', extraTotalGB: '200.0' }));
+    await play(page, '/api/computers', () => ({ computers }));
+    await play(page, '/api/computers/den/torrents', () => []);
+    await play(page, '/api/import', () => ({ folder: '', files: [] }));
+    await play(page, '/api/plex/scan', () => ({ success: true }));
+    await openHome(page, preview.url);
+    await openLibrary(page);
+    const card = page.locator('.lib-storage');
+    await card.getByText('500.0 GB free', { exact: true }).waitFor();
+    assert.match(await card.innerText(), /of 800\.0 GB\s+Hall\s+40\.0 of 100\.0 GB free\s+Hall, extra drive\s+60\.0 of 200\.0 GB free\s+Den\s+400\.0 of 500\.0 GB free/);
+    if (process.env.STORAGE_SHOT) { await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: `${process.env.STORAGE_SHOT}7.png` }); }
+    computers = [computers[0], { ...den, online: false }];
+    await page.click('button:has-text("Refresh")');
+    await card.getByText('100.0 GB free', { exact: true }).waitFor();
+    assert.match(await card.innerText(), /of 300\.0 GB[^]*Den\s+off/);
+    computers = [];
+    await play(page, '/api/disk', () => ({ freeGB: '40.0', usedGB: '60.0', totalGB: '100.0', percentUsed: '60', low: false }));
+    await page.click('button:has-text("Refresh")');
+    await card.getByText('of 100.0 GB', { exact: true }).waitFor();
+    assert.equal(await card.locator('.lib-storage-drive').count(), 0, 'one drive needs no list');
   }));
 });

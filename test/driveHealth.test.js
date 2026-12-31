@@ -29,3 +29,19 @@ test('drive health: a failed check keeps the last report, with its date', async 
 test('drive health: an empty list of drives means nobody could look, not that all is well', () => {
   assert.throws(() => parseReport('{"disks":[]}', 0), /no drives/);
 });
+
+test('drive health: which drive may fail soon, and one that says nothing does not count', async () => {
+  let answer = {};
+  const health = createDriveHealth({ logger: silentLogger, run: async () => JSON.stringify(answer), now: () => 0 });
+  const failing = async (/** @type {any} */ next) => {
+    answer = next;
+    await health.check();
+    return [health.failing(), health.failing(false), health.failing(true)];
+  };
+  assert.equal(health.failing(), false, 'not looked at yet');
+  const good = { name: 'A', health: 'Healthy', status: 'OK' };
+  assert.deepEqual(await failing({ disks: [good, { name: 'B', external: true, health: 'Unknown' }] }), [false, false, false]);
+  assert.deepEqual(await failing({ disks: [good, { name: 'B', external: true, health: 'Unhealthy' }] }), [true, false, true]);
+  assert.deepEqual(await failing({ disks: [{ name: 'A', health: 'Warning', status: 'Predictive Failure' }] }), [true, true, false]);
+  assert.deepEqual(await failing({ disks: [good], predictedFailure7d: 1 }), [true, true, false]);
+});

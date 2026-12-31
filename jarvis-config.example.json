@@ -37,6 +37,10 @@
     "lowDiskGB": 10
   },
 
+  "captions": {
+    "removeDescriptions": false
+  },
+
   "media": {
     "movies": [],
     "tv": []
@@ -53,6 +57,7 @@
 
   "computers": {
     "name": "",
+    "mainServer": "",
     "others": []
   },
 

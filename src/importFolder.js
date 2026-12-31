@@ -32,7 +32,7 @@ const MAX_FILES = 200;
 function createImportFolder({ moviesFolder, scan, logger }) {
   async function folders() {
     const movies = await moviesFolder();
-    if (!movies) throw new AppError(409, 'No Movies library found in Plex.');
+    if (!movies) throw new AppError(409, 'No Movies folder found.');
     return { movies, inbox: path.join(path.dirname(movies), IMPORT_FOLDER_NAME) };
   }
 
