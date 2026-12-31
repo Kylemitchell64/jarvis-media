@@ -18,6 +18,11 @@
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
+/* Until Vue has rendered, the page is raw template: show only the loading screen. */
+[v-cloak] > :not(.boot) { display: none !important; }
+.boot-failed, .boot.failed .boot-loading { display: none; }
+.boot.failed .boot-failed { display: block; }
+
 body {
   font-family: 'Inter', -apple-system, sans-serif;
   background: var(--bg);
