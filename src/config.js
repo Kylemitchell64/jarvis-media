@@ -39,7 +39,11 @@ const MIN_PIN_LENGTH = 4;
  * @property {number} lowDiskGB
  * @property {boolean} stopSeedingWhenDone Stop sharing a download as soon as it finishes (else share until seedRemoveMinutes)
  * @property {number} seedRemoveMinutes Remove finished torrents from qBittorrent (files kept) this long after they finish; 0 = never
+ * @property {boolean} cleanCaptions Take descriptions of sounds and actions out of captions (captions.js)
  * @property {{ type: 'movie' | 'show', paths: string[] }[]} mediaFolders This computer's library folders, for one without Plex; empty means "ask Plex"
+ * @property {string} mainServer On a contributor, the main server's address: no Plex or Jellyfin is used here. Empty on the main server
+ * @property {string} firstDriveFolder A folder on an extra drive (with "movies" and "tv" in it) that finished downloads are moved to; empty means none
+ * @property {number} firstDriveKeepGB
  * @property {string} tvDownloadFolder Where TV downloads are saved; empty means "the Plex TV library's folder"
  * @property {string[]} allowedHosts Extra Host header names to accept
  * @property {string} computerName What this computer is called when there is more than one
@@ -172,6 +176,13 @@ function loadConfig(env = process.env, options = {}) {
     }
   }
 
+  // Set on a contributor: a computer that stores and downloads for the main server,
+  // which runs the Plex and Jellyfin people use. What is still installed here is left alone.
+  const mainServer = text('MAIN_SERVER').replace(/\/+$/, '').toLowerCase();
+  if (mainServer && !/^https:\/\/[a-z0-9.-]+$/.test(mainServer)) problems.push(`computers.mainServer must be an https:// address with no path (got "${mainServer}")`);
+  if (mainServer && mainServer === publicUrl.toLowerCase()) problems.push('computers.mainServer is the address of this computer. Leave it empty on the main server.');
+  if (mainServer && !mediaFolders.length) problems.push('computers.mainServer is set, so "media" must list the movies and tv folders to share: there is no Plex here to ask');
+
   const allowedHosts = text('ALLOWED_HOSTS')
     .split(',')
     .map((h) => h.trim().toLowerCase())
@@ -179,6 +190,11 @@ function loadConfig(env = process.env, options = {}) {
   for (const host of allowedHosts) {
     if (!HOSTNAME_PATTERN.test(host)) problems.push(`ALLOWED_HOSTS contains an invalid name: "${host}"`);
   }
+
+  const firstDriveFolder = text('FIRST_DRIVE_FOLDER');
+  if (firstDriveFolder && !path.isAbsolute(firstDriveFolder)) problems.push(`downloads.firstDrive.folder must be a full path (got "${firstDriveFolder}")`);
+  const firstDriveKeepGB = Number(text('FIRST_DRIVE_KEEP_GB') || 5);
+  if (!Number.isFinite(firstDriveKeepGB) || firstDriveKeepGB < 0) problems.push('downloads.firstDrive.keepFreeGB must be a number of GB');
 
   if (problems.length) {
     const error = new Error(`Invalid configuration in .env:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
@@ -199,9 +215,9 @@ function loadConfig(env = process.env, options = {}) {
     tmdbBaseUrl: 'https://api.themoviedb.org/3',
     qbtBaseUrl: `http://${qbtHost}:${qbtPort}`,
     plexBaseUrl: `http://${plexHost}:${plexPort}`,
-    plexToken: text('PLEX_TOKEN'),
+    plexToken: mainServer ? '' : text('PLEX_TOKEN'),
     jellyfinBaseUrl,
-    jellyfinApiKey: text('JELLYFIN_API_KEY'),
+    jellyfinApiKey: mainServer ? '' : text('JELLYFIN_API_KEY'),
     jellyfinPublicUrl,
     deletePin,
     accessMode,
@@ -214,9 +230,13 @@ function loadConfig(env = process.env, options = {}) {
     lowDiskGB,
     seedRemoveMinutes,
     stopSeedingWhenDone: /^(1|true|yes)$/i.test(text('STOP_SEEDING_WHEN_DONE')),
+    cleanCaptions: /^(1|true|yes)$/i.test(text('CLEAN_CAPTIONS')),
     takesDownloads: !/^(0|false|no)$/i.test(text('TAKES_DOWNLOADS')),
     mediaFolders,
+    mainServer,
     tvDownloadFolder: text('TV_DOWNLOAD_FOLDER'),
+    firstDriveFolder,
+    firstDriveKeepGB,
     allowedHosts,
     searchSourcesDir,
     computerName: text('COMPUTER_NAME').slice(0, 30) || os.hostname(),

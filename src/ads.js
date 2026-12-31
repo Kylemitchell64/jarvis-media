@@ -7,9 +7,15 @@ const path = require('node:path');
 
 /**
  * The commercials Live TV shows: whatever videos are in one folder. The joke
- * ads come from scripts/make-ads.js; the owner can add real old ones. Only
- * formats every browser plays are used.
+ * ads come from scripts/make-ads.js, which also says who speaks in them and
+ * what they are about; the owner can add real old ones. Only formats every
+ * browser plays are used.
  */
+
+/** @type {Map<string, { voice?: string, kind?: string, style?: string }>} */
+const MADE = new Map(require('../scripts/ads.json').map((/** @type {any} */ ad) => [ad.id, ad]));
+/** The kind of an ad the owner added. */
+const OWN_KIND = 'Your own';
 
 const PLAYABLE = /\.(mp4|webm)$/i;
 const LIST_MS = 60 * 1000;
@@ -18,7 +24,7 @@ const PROBE_TIMEOUT_MS = 20 * 1000;
 const MIN_SECONDS = 3;
 const MAX_SECONDS = 45;
 
-/** @typedef {{ id: string, seconds: number }} Ad */
+/** @typedef {{ id: string, seconds: number, kind: string, voice: string, look: string }} Ad  voice and look: '' when not known */
 
 /** @param {string} exe @param {string} file @returns {Promise<number>} seconds, 0 when it cannot be read */
 function readLength(exe, file) {
@@ -36,7 +42,7 @@ function readLength(exe, file) {
  * @param {typeof readLength} [deps.lengthOf]
  */
 function createAds({ dir, ffprobe, now = Date.now, lengthOf = readLength }) {
-  /** @type {Map<string, { file: string, stamp: string, seconds: number }>} */
+  /** @type {Map<string, { file: string, stamp: string, seconds: number, kind: string, voice: string, look: string }>} */
   let known = new Map();
   let readAt = -Infinity;
   /** @type {Promise<void> | null} */
@@ -52,9 +58,11 @@ function createAds({ dir, ffprobe, now = Date.now, lengthOf = readLength }) {
       if (!stat?.isFile()) continue;
       // Named after the file, so computers with the same files choose the same ads.
       const id = crypto.createHash('sha1').update(name.toLowerCase()).digest('hex').slice(0, 12);
+      const made = MADE.get(path.parse(name).name.toLowerCase());
+      const about = { kind: made?.kind || OWN_KIND, voice: made?.voice || '', look: made?.style || '' };
       const stamp = `${stat.size}|${stat.mtimeMs}`;
       const old = known.get(id);
-      next.set(id, old?.stamp === stamp ? old : { file, stamp, seconds: await lengthOf(String(ffprobe), file) });
+      next.set(id, old?.stamp === stamp ? old : { file, stamp, ...about, seconds: await lengthOf(String(ffprobe), file) });
     }
     known = next;
     readAt = now();
@@ -70,7 +78,7 @@ function createAds({ dir, ffprobe, now = Date.now, lengthOf = readLength }) {
     /** @returns {Promise<Ad[]>} */
     async list() {
       await refresh();
-      return [...known].map(([id, a]) => ({ id, seconds: a.seconds })).filter((a) => a.seconds >= MIN_SECONDS && a.seconds <= MAX_SECONDS);
+      return [...known].map(([id, a]) => ({ id, seconds: a.seconds, kind: a.kind, voice: a.voice, look: a.look })).filter((a) => a.seconds >= MIN_SECONDS && a.seconds <= MAX_SECONDS);
     },
     /** @param {string} id @returns {Promise<string | null>} */
     async file(id) {

@@ -105,7 +105,7 @@ const RULES = [
   { methods: ['PUT'], path: /^\/me\/library$/, roles: ['owner', 'member'] },
   // Live TV. A stream can be read only by the person who started it.
   { methods: ['GET'], path: /^\/livetv(\/ad\/[^/]+|\/stream\/[^/]+\/[^/]+)?$/, roles: ['owner', 'member'] },
-  { methods: ['POST'], path: /^\/livetv\/(tune|stop)$/, roles: ['owner', 'member'] },
+  { methods: ['POST'], path: /^\/livetv\/(tune|stop|alive|skip)$/, roles: ['owner', 'member'] },
   // Status anyone may see.
   { methods: ['GET'], path: /^\/(health|disk|tv|connect|me|vpn\/status)$/, roles: ['owner', 'member', 'agent'] },
   // The Connect panel's QR codes: the Tailscale download page and this site's address, which the panel already shows members.

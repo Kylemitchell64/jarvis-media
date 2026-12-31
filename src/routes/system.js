@@ -31,6 +31,8 @@ const TV_VERSION_FILE = 'jarvis-tv.version';
  * @param {ReturnType<typeof import('../watchlist').createWatchlists>} deps.watchlists
  * @param {import('../pinGuard').PinGuard} deps.pinGuard
  * @param {() => Promise<string>} deps.getMachineId
+ * @param {() => Promise<{ free: number, total: number } | null | undefined>} [deps.extraSpace] room on the extra drive
+ * @param {() => boolean} [deps.driveFailing] whether a drive in this computer may fail soon
  * @param {() => boolean} [deps.getSeeding] the current stopSeedingWhenDone choice
  * @param {() => boolean} [deps.plexEvents] whether Plex's event stream is connected
  * @param {() => number} [deps.now]
@@ -38,7 +40,7 @@ const TV_VERSION_FILE = 'jarvis-tv.version';
  * @param {() => number} [deps.lowDiskGB] the current low-disk threshold
  * @param {() => number} [deps.seedRemoveMinutes] the current minutes until finished downloads leave qBittorrent
  */
-function systemRoutes({ config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier, watchlists, pinGuard, getMachineId, getSeeding, plexEvents = () => false, now = Date.now, statfs = fsp.statfs, lowDiskGB = () => config.lowDiskGB, seedRemoveMinutes = () => config.seedRemoveMinutes }) {
+function systemRoutes({ config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier, watchlists, pinGuard, getMachineId, getSeeding, extraSpace, driveFailing = () => false, plexEvents = () => false, now = Date.now, statfs = fsp.statfs, lowDiskGB = () => config.lowDiskGB, seedRemoveMinutes = () => config.seedRemoveMinutes }) {
   const router = express.Router();
   const startedAt = now();
   const tvApkPath = path.join(config.rootDir, 'tv', TV_APK_NAME);
@@ -78,7 +80,7 @@ function systemRoutes({ config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier
   }
 
   async function diskUsage() {
-    const stat = await statfs(config.mediaDrive);
+    const [stat, extra] = await Promise.all([statfs(config.mediaDrive), extraSpace?.()]);
     const total = stat.blocks * stat.bsize;
     const free = stat.bavail * stat.bsize;
     const used = total - free;
@@ -89,6 +91,11 @@ function systemRoutes({ config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier
       totalGB: (total / BYTES_PER_GB).toFixed(1),
       percentUsed: total > 0 ? ((used / total) * 100).toFixed(0) : '0',
       low: free / BYTES_PER_GB < lowDiskGB(),
+      ...(extra ? { extraGB: (extra.free / BYTES_PER_GB).toFixed(1), extraTotalGB: (extra.total / BYTES_PER_GB).toFixed(1) } : {}),
+      // Read by the other computers: this one can be sent titles to keep (incoming.js).
+      receives: true,
+      // Read by the other computers, which then warn before backing up to this one.
+      ...(driveFailing() ? { failing: true } : {}),
       // Read by the other computers, so they do not offer this one for downloads.
       ...(config.takesDownloads ? {} : { downloads: false }),
     };
@@ -148,6 +155,8 @@ function systemRoutes({ config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier
       services: states,
       features: { delete: pinGuard.enabled, notifications: notifier.enabled, tvApp: tv.available, plexEvents: plexEvents() },
       plexMachineId: machineId,
+      // On a contributor: where the library is, for the line at the top of its page.
+      mainServer: config.mainServer,
       // Addresses for the Connect panel: tailnet-only, so nothing secret.
       connect: {
         jarvis: config.publicUrl || '',

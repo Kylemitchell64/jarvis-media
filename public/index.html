@@ -48,11 +48,8 @@
         <button v-if="!isTvApp" class="icon-btn" @click="openConnect" aria-label="Connect apps">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
         </button>
-        <button v-if="can.manage" class="icon-btn" @click="openSettings" aria-label="Settings">
+        <button class="icon-btn" @click="openSettings" aria-label="Settings">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
-        </button>
-        <button class="icon-btn" @click="openAppearance" aria-label="Appearance">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.56-2.5 5.56-5.55C21.96 6.01 17.46 2 12 2z"/></svg>
         </button>
         <button class="icon-btn notif-bell" @click="openNotifications"
           :aria-label="notif.unread ? notif.unread + ' unread notifications' : 'Notifications'">
@@ -61,7 +58,7 @@
         </button>
         <div class="status-pill" v-if="can.download">
           <span class="dot" :class="qbt.connected ? 'on' : 'off'"></span>
-          <span class="status-text">{{ qbt.connected ? 'qBt ' + qbt.version : 'Offline' }}</span>
+          <span class="status-text">{{ qbt.connected ? isTvApp ? 'qBt' : 'qBt ' + qbt.version : 'Offline' }}</span>
         </div>
         <div class="status-pill" v-if="can.download && vpn.state !== 'unconfigured'" :title="vpn.state === 'on' ? 'Torrents and searches go through Cloudflare WARP' : 'WARP tunnel is down: downloads and searches are paused until it is back'">
           <span class="dot" :class="vpn.state === 'on' ? 'on' : vpn.state === 'off' ? 'off' : ''"></span>
@@ -72,6 +69,7 @@
 
     <main id="content" tabindex="-1">
     <div class="notice" v-if="notice && tab === 'home' && !detail && !offline" role="status">{{ notice }}</div>
+    <div class="notice" v-if="health?.mainServer && !detail && !offline" role="status">This computer stores files and downloads for the main server. <a :href="health.mainServer">Open the main server</a></div>
     <div class="offline" v-if="offline" role="status">Can't reach the Jarvis server. Check that Tailscale is on. Retrying…</div>
 
     <!-- Home Tab -->
@@ -463,10 +461,11 @@
 
       <div class="lib-storage" v-if="disk">
         <div class="lib-storage-line">
-          <strong>{{ disk.freeGB }} GB free</strong>
-          <span>of {{ disk.totalGB }} GB</span>
+          <strong>{{ space.free }} GB free</strong>
+          <span>of {{ space.total }} GB</span>
         </div>
-        <div class="dl-bar"><div class="dl-bar-fill" :class="{ low: disk.freeGB < 10 }" :style="{ width: disk.percentUsed + '%' }"></div></div>
+        <div class="dl-bar"><div class="dl-bar-fill" :class="{ low: disk.freeGB < 10 }" :style="{ width: 100 - space.free / space.total * 100 + '%' }"></div></div>
+        <div class="lib-storage-drive" v-for="d in space.drives.length > 1 ? space.drives : []" :key="d.name"><span>{{ d.name }}</span><span>{{ d.off ? 'off' : `${d.free} of ${d.total} GB free` }}</span></div>
         <div class="lib-storage-sub" v-if="library.loaded">
           Movies {{ formatBytes(libraryTotals.movies) }} · TV {{ formatBytes(libraryTotals.shows) }}
         </div>
@@ -596,6 +595,7 @@
             <button v-else-if="libItem.jellyfinUrl" class="btn btn-white btn-sm" data-autofocus @click="openInJellyfin(libItem.jellyfinUrl)">&#9654; Play in Jellyfin</button>
             <button v-if="libItem.canDelete && can.delete && libItem.kind === 'movie'" class="btn btn-danger btn-sm" @click="delMovie(libItem)">Delete movie</button>
             <button v-if="libItem.kind === 'show' && libItem.source === 'plex'" class="btn btn-accent btn-sm" @click="openMissingFor(libItem)">Missing episodes</button>
+            <button v-if="libItem.source === 'plex' && can.manage" class="btn btn-ghost btn-sm" @click="openStorage">Storage{{ storage.where ? ': ' + storage.where : '' }}</button>
             <button v-if="libItem.canDelete && can.delete && libItem.kind === 'show'" class="btn btn-danger btn-sm" @click="delShow(libItem)">Delete whole show</button>
           </div>
         </div>
@@ -784,10 +784,10 @@
 
           <!-- Which computer downloads it, when more than one runs Jarvis -->
           <div class="seed-choice where-pick" v-if="can.download && takers.length > 1" role="radiogroup" aria-label="Download to">
-            <span class="seed-choice-label">Download to:</span>
+            <span class="seed-choice-label">Download to available storage:</span>
             <template v-for="c in takers" :key="c.id">
               <button class="btn btn-sm" role="radio" :aria-checked="downloadTo === c.id ? 'true' : 'false'" :class="downloadTo === c.id ? 'btn-white' : 'btn-ghost'"
-                :disabled="!c.online" @click="downloadTo = c.id">{{ c.name }} · {{ !c.online ? 'off' : c.freeGB === null ? 'on' : Math.floor(c.freeGB) + ' GB free' }}</button>
+                :disabled="!c.online" @click="downloadTo = c.id">{{ c.name }} - {{ !c.online ? 'off' : c.freeGB === null ? 'on' : Math.floor(c.freeGB) + 'GB (internal)' + (c.extraGB ? ' ' + Math.floor(c.extraGB) + 'GB (external)' : '') }}</button>
             </template>
             <span class="seed-choice-hint" v-if="!canAdd" role="status">{{ computerName(downloadTo) }} is off. Turn it on, or pick another computer.</span>
           </div>
@@ -1000,89 +1000,104 @@
       </section>
     </div>
 
-    <!-- Appearance -->
-    <div class="notif-backdrop" data-layer="5" v-if="look.open" @click.self="goBack">
-      <section class="notif-panel" role="dialog" aria-modal="true" aria-labelledby="look-title">
+    <div class="notif-backdrop" data-layer="3" v-if="storage.open" @click.self="goBack">
+      <section class="notif-panel" role="dialog" aria-modal="true" aria-label="Storage">
         <div class="notif-head">
-          <div>
-            <h3 class="notif-title" id="look-title">Appearance</h3>
-            <div class="panel-sub">Saved on this device</div>
-          </div>
-          <button class="btn btn-ghost btn-sm" @click="goBack" data-autofocus>Done</button>
+          <h3 class="notif-title">Storage</h3>
+          <button class="btn btn-ghost btn-sm" @click="goBack">Done</button>
         </div>
         <div class="notif-list" style="padding: 4px 16px 16px">
-          <div class="appearance-section">
-            <div class="appearance-label">Theme</div>
-            <div class="theme-grid" role="radiogroup" aria-label="Theme">
-              <template v-for="t in look.themes" :key="t.id">
-                <button class="theme-option" role="radio" :aria-checked="look.choice.theme === t.id ? 'true' : 'false'"
-                  :class="{ active: look.choice.theme === t.id }" @click="setLook({ theme: t.id })">
-                  <span class="theme-swatch"><span v-for="(c, i) in t.swatch" :key="i" :style="{ background: c }"></span></span>
-                  {{ t.label }}
-                </button>
-              </template>
-            </div>
-          </div>
-          <div class="appearance-section">
-            <div class="appearance-label">Accent</div>
-            <div class="accent-row" role="radiogroup" aria-label="Accent colour">
-              <template v-for="a in look.accents" :key="a.id">
-                <button class="accent-option" role="radio" :aria-label="a.label" :title="a.label"
-                  :aria-checked="look.choice.accent === a.id ? 'true' : 'false'"
-                  :class="{ active: look.choice.accent === a.id, classic: !a.color }"
-                  :style="a.color ? { background: a.color } : null" @click="setLook({ accent: a.id })"></button>
-              </template>
-            </div>
-          </div>
-          <div class="appearance-section">
-            <button class="toggle-row" role="switch" :aria-checked="look.choice.glass ? 'true' : 'false'"
-              :disabled="look.choice.performance" @click="setLook({ glass: !look.choice.glass })">
-              <span>Glass<small>Frosted, see-through bars and panels</small></span>
-              <span class="switch" :class="{ on: look.choice.glass && !look.choice.performance }"></span>
-            </button>
-            <button class="toggle-row" role="switch" :aria-checked="look.choice.performance ? 'true' : 'false'"
-              @click="setLook({ performance: !look.choice.performance })">
-              <span>Performance mode<small>No blur, lighter shadows, the device's own font. Best on older TVs.</small></span>
-              <span class="switch" :class="{ on: look.choice.performance }"></span>
-            </button>
-            <div class="toggle-row" style="cursor: default">
-              <span>Text size</span>
-              <span class="seg" role="radiogroup" aria-label="Text size">
-                <button role="radio" :aria-checked="look.choice.textSize === 'normal' ? 'true' : 'false'" :class="{ active: look.choice.textSize === 'normal' }" @click="setLook({ textSize: 'normal' })">Normal</button>
-                <button role="radio" :aria-checked="look.choice.textSize === 'large' ? 'true' : 'false'" :class="{ active: look.choice.textSize === 'large' }" @click="setLook({ textSize: 'large' })">Large</button>
-              </span>
-            </div>
-          </div>
-          <div class="appearance-section">
-            <button class="btn btn-ghost btn-sm" @click="resetLook">Reset to default</button>
-          </div>
+          <div :ref="el => { storage.box = el; }"></div>
         </div>
       </section>
     </div>
 
-    <!-- Settings (owner) -->
+    <!-- Settings: the theme for everybody, the rest for the owner -->
     <div class="notif-backdrop" data-layer="5" v-if="settingsPanel.open" @click.self="goBack">
       <section class="notif-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <div class="notif-head">
           <div>
-            <h3 class="notif-title" id="settings-title">Settings</h3>
-            <div class="panel-sub">For the whole server; applied at once</div>
+            <h3 class="notif-title" id="settings-title">{{ SETTINGS_PAGES[settingsPanel.page]?.[0] || 'Settings' }}</h3>
+            <div class="panel-sub">{{ settingsPanel.page === 'theme' ? 'Saved on this device' : 'For the whole server' }}</div>
           </div>
-          <button class="btn btn-ghost btn-sm" @click="goBack" data-autofocus>Done</button>
+          <button class="btn btn-ghost btn-sm" @click="goBack">{{ settingsPanel.page && can.manage ? 'Back' : 'Done' }}</button>
         </div>
         <div class="notif-list" style="padding: 4px 16px 16px">
-          <div v-if="!settingsPanel.loaded && !settingsPanel.error" class="panel-sub">Loading…</div>
-          <template v-if="settingsPanel.loaded">
+          <div v-if="!settingsPanel.loaded && !settingsPanel.error && settingsPanel.page !== 'theme'" class="panel-sub">Loading…</div>
+          <div v-show="!settingsPanel.page">
+            <button v-for="(p, id) in SETTINGS_PAGES" :key="id" class="toggle-row nav-row" :data-autofocus="id === 'storage' ? '' : null" @click="openSettingsPage(id)">
+              <span>{{ p[0] }}<small>{{ id === 'status' && serverStatus.alerts?.alerts.length ? serverStatus.alerts.alerts.length + ' to look at' : p[1] }}</small></span>
+              <span aria-hidden="true">&rsaquo;</span>
+            </button>
+            <div class="appearance-section" style="margin-top: 18px" v-if="restart.jarvis || restart.computer">
+              <div class="appearance-label">General</div>
+              <template v-for="what in ['jarvis', 'computer']" :key="what">
+                <div v-if="restart[what]" class="setting-row">
+                  <span>Restart {{ what === 'jarvis' ? 'Jarvis on ' + restart.name : restart.name + ' (whole computer)' }}<small>{{ restartNote(what) }}</small></span>
+                  <button class="btn btn-sm" :class="restart.ask === what ? 'btn-danger' : 'btn-ghost'" @click="restartNow(what)">{{ restart.ask === what ? (what === 'jarvis' ? 'Restart Jarvis?' : 'Restart ' + restart.name + '?') : 'Restart' }}</button>
+                </div>
+              </template>
+            </div>
+          </div>
+          <div v-if="settingsPanel.page === 'livetv'" id="livetv-settings"></div>
+          <div v-if="settingsPanel.page === 'theme'">
             <div class="appearance-section">
-              <div class="appearance-label">Disk</div>
+              <div class="appearance-label">Theme</div>
+              <div class="theme-grid" role="radiogroup" aria-label="Theme">
+                <template v-for="t in look.themes" :key="t.id">
+                  <button class="theme-option" role="radio" :aria-checked="look.choice.theme === t.id ? 'true' : 'false'"
+                    :class="{ active: look.choice.theme === t.id }" :data-autofocus="look.choice.theme === t.id ? '' : null" @click="setLook({ theme: t.id })">
+                    <span class="theme-swatch"><span v-for="(c, i) in t.swatch" :key="i" :style="{ background: c }"></span></span>
+                    {{ t.label }}
+                  </button>
+                </template>
+              </div>
+            </div>
+            <div class="appearance-section">
+              <div class="appearance-label">Accent</div>
+              <div class="accent-row" role="radiogroup" aria-label="Accent colour">
+                <template v-for="a in look.accents" :key="a.id">
+                  <button class="accent-option" role="radio" :aria-label="a.label" :title="a.label"
+                    :aria-checked="look.choice.accent === a.id ? 'true' : 'false'"
+                    :class="{ active: look.choice.accent === a.id, classic: !a.color }"
+                    :style="a.color ? { background: a.color } : null" @click="setLook({ accent: a.id })"></button>
+                </template>
+              </div>
+            </div>
+            <div class="appearance-section">
+              <button class="toggle-row" role="switch" :aria-checked="look.choice.glass ? 'true' : 'false'"
+                :disabled="look.choice.performance" @click="setLook({ glass: !look.choice.glass })">
+                <span>Glass<small>Frosted, see-through bars and panels</small></span>
+                <span class="switch" :class="{ on: look.choice.glass && !look.choice.performance }"></span>
+              </button>
+              <button class="toggle-row" role="switch" :aria-checked="look.choice.performance ? 'true' : 'false'"
+                @click="setLook({ performance: !look.choice.performance })">
+                <span>Performance mode<small>No blur, lighter shadows, the device's own font. Best on older TVs.</small></span>
+                <span class="switch" :class="{ on: look.choice.performance }"></span>
+              </button>
+              <div class="toggle-row" style="cursor: default">
+                <span>Text size</span>
+                <span class="seg" role="radiogroup" aria-label="Text size">
+                  <button role="radio" :aria-checked="look.choice.textSize === 'normal' ? 'true' : 'false'" :class="{ active: look.choice.textSize === 'normal' }" @click="setLook({ textSize: 'normal' })">Normal</button>
+                  <button role="radio" :aria-checked="look.choice.textSize === 'large' ? 'true' : 'false'" :class="{ active: look.choice.textSize === 'large' }" @click="setLook({ textSize: 'large' })">Large</button>
+                </span>
+              </div>
+            </div>
+            <div class="appearance-section">
+              <button class="btn btn-ghost btn-sm" @click="resetLook">Reset to default</button>
+            </div>
+          </div>
+          <template v-if="settingsPanel.loaded">
+            <div class="appearance-section" v-show="settingsPanel.page === 'storage'">
+              <div v-if="!health?.mainServer" :ref="el => { storage.box = el; }"></div>
               <label class="setting-row">
-                <span>Keep free on the media drive<small>A download that would leave less than this is refused.</small></span>
+                <span>Keep free on {{ computers.find(c => c.id === 'this')?.name || 'this computer' }} (internal)<small>Downloads and copies that would leave less than this are refused.</small></span>
                 <span class="setting-input"><input type="number" min="1" max="100000" step="1" v-model.number="settingsPanel.lowDiskGB" aria-label="Gigabytes kept free"> GB</span>
               </label>
             </div>
-            <div class="appearance-section">
+            <div class="appearance-section" v-show="settingsPanel.page === 'downloads'">
               <div class="appearance-label">Finished downloads</div>
-              <button class="toggle-row" role="switch" :aria-checked="settingsPanel.stopSeedingWhenDone ? 'true' : 'false'" @click="toggleStopSharing">
+              <button class="toggle-row" data-autofocus role="switch" :aria-checked="settingsPanel.stopSeedingWhenDone ? 'true' : 'false'" @click="toggleStopSharing">
                 <span>Stop sharing when done<small>Off: keep sharing until taken out of qBittorrent.</small></span>
                 <span class="switch" :class="{ on: settingsPanel.stopSeedingWhenDone }"></span>
               </button>
@@ -1091,14 +1106,20 @@
                 <span class="setting-input"><input type="number" min="0" max="525600" step="1" v-model.number="settingsPanel.seedRemoveMinutes" aria-label="Minutes"> min</span>
               </label>
             </div>
-            <div class="appearance-section">
+            <div class="appearance-section" v-if="!health?.mainServer" v-show="settingsPanel.page === 'downloads'">
+              <div class="appearance-label">Captions</div>
+              <button class="toggle-row" role="switch" :aria-checked="settingsPanel.cleanCaptions ? 'true' : 'false'" @click="toggleCaptions">
+                <span>Only what is said<small>Takes descriptions like [door slams] out of English captions, for the whole library, while nobody watches. Originals are kept. {{ settingsPanel.captionStatus }}</small></span>
+                <span class="switch" :class="{ on: settingsPanel.cleanCaptions }"></span>
+              </button>
+            </div>
+            <div class="appearance-section" v-show="/storage|downloads/.test(settingsPanel.page)">
               <button class="btn btn-white btn-sm" @click="saveSettings" :disabled="settingsPanel.saving">{{ settingsPanel.saving ? 'Saving…' : 'Save' }}</button>
             </div>
           </template>
           <div v-if="settingsPanel.error" class="panel-sub" role="alert" style="color: var(--red, #f87171); margin-top: 10px">{{ settingsPanel.error }}</div>
 
-          <div class="appearance-section">
-            <div class="appearance-label">Devices</div>
+          <div class="appearance-section" v-show="settingsPanel.page === 'devices'">
             <div class="panel-sub">Computers running Jarvis on your Tailscale. Downloads can go to any that is on.</div>
             <ul class="service-list device-list">
               <template v-for="c in computers" :key="c.id"><li>
@@ -1114,9 +1135,17 @@
             </ul>
             <div class="panel-sub" role="status" aria-live="polite">{{ devices.message }}</div>
             <button class="btn btn-ghost btn-sm" style="margin-top: 8px" @click="findDevices" :disabled="devices.looking">{{ devices.looking ? 'Looking…' : 'Look again' }}</button>
+            <button v-if="devices.self && !health?.mainServer" class="btn btn-ghost btn-sm" style="margin: 8px 0 0 8px" @click="toggleSetup" :aria-expanded="devices.setup ? 'true' : 'false'">Add a computer</button>
+            <ol v-if="devices.setup" class="connect-steps setup-steps">
+              <li v-for="s in setupSteps" :key="s.id">{{ s.text }}
+                <div class="connect-address">{{ s.address }}</div>
+                <button class="btn btn-white btn-sm" @click="copyAddress(s)">{{ copied === s.id ? '&#10003; Copied' : 'Copy' }}</button>
+              </li>
+              <li>It takes a few minutes, then the computer shows up here by itself. For Ubuntu 24.04 or Linux Mint 22 and later. Use only your own computers: one signed in to your account can control Jarvis.</li>
+            </ol>
           </div>
 
-          <div class="appearance-section" v-if="updateShown || updateRun.message || (updateInfo.state === 'unsupported' && updateInfo.reason === 'local-changes')">
+          <div class="appearance-section" v-show="!settingsPanel.page" v-if="updateShown || updateRun.message || (updateInfo.state === 'unsupported' && updateInfo.reason === 'local-changes')">
             <div class="appearance-label">Updates</div>
             <div v-if="updateShown" class="panel-sub" role="status" aria-live="polite">{{ updateLine }}</div>
             <div v-if="updateShown && updateInfo.state === 'available' && updateInfo.titles.length" class="panel-sub" style="margin-top: 4px">{{ updateInfo.titles.join(' · ') }}</div>
@@ -1125,6 +1154,7 @@
             <div v-if="updateRun.message" class="panel-sub" role="alert" style="color: var(--red, #f87171); margin-top: 8px">{{ updateRun.message }}</div>
           </div>
 
+          <div v-show="settingsPanel.page === 'status'">
           <div v-if="failed.status.length" class="panel-sub" role="alert" style="color: var(--red, #f87171)">Could not read: {{ failed.status.join(', ') }}. What is below may be old.</div>
           <div class="appearance-section alert-section" v-if="serverStatus.alerts">
             <div class="appearance-label">Needs attention</div>
@@ -1144,7 +1174,7 @@
                 <li v-if="SERVICE_NAMES[key]"><span class="svc-dot" :class="state === 'ok' ? 'ok' : state === 'unconfigured' ? 'off' : 'bad'"></span>{{ SERVICE_NAMES[key] }}<small>{{ state === 'ok' ? 'connected' : state }}</small></li>
               </template>
               <template v-for="d in serverStatus.drives" :key="'drive' + d.name">
-                <li v-if="d"><span class="svc-dot" :class="d.health === 'Healthy' ? 'ok' : 'bad'"></span>{{ d.name }}<small>{{ d.health === 'Healthy' ? 'drive healthy' : d.health + (d.status ? ' \u00b7 ' + d.status : '') }}</small></li>
+                <li v-if="d"><span class="svc-dot" :class="d.health === 'Healthy' ? 'ok' : d.external && d.health === 'Unknown' ? 'off' : 'bad'"></span>{{ d.name }}<small>{{ d.health === 'Healthy' ? 'drive healthy' : d.external && d.health === 'Unknown' ? 'connected, does not report its health' : d.health + (d.status ? ' \u00b7 ' + d.status : '') }}</small></li>
               </template>
               <template v-for="p in serverStatus.programs" :key="'prog' + p.name">
                 <li v-if="p" :title="p.note || null"><span class="svc-dot" :class="p.state === 'running' ? 'ok' : 'bad'"></span>{{ p.name }}<small>{{ p.state }}{{ p.port ? ' \u00b7 port ' + p.port : '' }}</small></li>
@@ -1177,6 +1207,7 @@
               </span>
             </div>
             <pre class="log-view" tabindex="0" aria-label="Server log, newest first">{{ serverStatus.log.length ? serverStatus.log.join('\n') : (serverStatus.loading ? 'Loading…' : failed.status.includes('server log') ? 'Not known.' : (serverStatus.warningsOnly ? 'No warnings or errors lately.' : 'The log is empty.')) }}</pre>
+          </div>
           </div>
         </div>
       </section>
