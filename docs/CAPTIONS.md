@@ -2,7 +2,7 @@
 
 Captions made for people who cannot hear often describe sounds and actions: `[door slams]`, `(sighs)`. Jarvis can take those out of English captions and leave what is said. It is off until the owner turns it on: **Settings > Downloads > Captions**, or `captions.removeDescriptions` in the config.
 
-It covers the films and shows Plex lists: what is there already, and each new download a minute or two after Plex was told about it.
+It covers the films and shows Plex lists: what is there already, and each new download a minute or two after Plex was told about it, before older titles still to be done.
 
 ## What to do in Plex
 
@@ -16,9 +16,9 @@ Losing a spoken word is worse than leaving a description, so when it is not clea
 
 | | |
 |---|---|
-| Text in `( )` | Goes only when it has the shape of a description: `(sighs)`, `(door slams)`, `(Ann begins humming)`. Whole sentences (`(He cries every night.)`), short replies (`(Hello)`) and asides (`(a lot)`) stay |
-| Text in `[ ]` | Goes, also over two lines or beside speech. Stays when it reads like speech (`[Stop crying.]`, `[Hello]`) or has no words (`[12]`) |
-| Descriptions without brackets | Go only when the whole caption is in capitals and ends in a sound (`DOORBELL CHIMES`), in a file that is not all capitals. Commands, titles and things stay (`STOP SINGING`, `LORD OF THE RINGS`, `WEDDING RINGS`). In ordinary writing they cannot be told from speech, so they stay |
+| Text in `( )` | Goes only when it has the shape of a description: `(sighs)`, `(door slams)`, `(Ann begins humming)`, `(Ann and Ben laughing)`. Whole sentences (`(He cries every night.)`), short replies (`(Hello)`) and asides (`(a lot)`) stay |
+| Text in `[ ]` | Goes, also over two lines or beside speech. Stays when it reads like speech (`[Stop crying.]`, `[Hello]`, `[The door is open]`, `[Call the police]`) or has no words (`[12]`) |
+| Descriptions without brackets | Go only when the whole caption is in capitals and ends in a sound (`DOORBELL CHIMES`), in a file that is not all capitals. Commands, titles and things stay (`STOP SINGING`, `KEEPER OF THE RINGS`, `WEDDING RINGS`). In ordinary writing they cannot be told from speech, so they stay |
 | Speaker labels (`ANN:`) | Stay. One goes when all it introduced went |
 | Lyrics (`♪ … ♪`) | Stay. Notes without words go |
 

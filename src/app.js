@@ -186,10 +186,10 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     onDownloadScanned: (torrent) => plexMatcher.afterScan(torrent),
     handledFile: path.join(config.dataDir, 'plex-scanned.json'),
     // Jellyfin watches the same folders; tell it whenever Plex is told.
-    onFolder: (folder) => {
+    onFolder: (folder, added) => {
       jellyfin.folderChanged(folder).catch((e) => logger?.warn('Jellyfin did not take a folder change', { error: String(e?.message || e) }));
       jellyfinMatcher.afterScan();
-      captions.wake();
+      if (added) captions.wake();
     },
     onAll: () => {
       jellyfin.scanAll().catch((e) => logger?.warn('Jellyfin did not start a scan', { error: String(e?.message || e) }));
@@ -288,7 +288,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     idle: async () => !liveTv.watching() && !share.inUse() && idle(),
     roots: async () => (await mediaSections()).flatMap(rootsOf),
     downloads: async () => (config.takesDownloads ? downloadList() : []),
-    scanFolder: (folder, reason) => plexScanner.scanFolder(folder, reason),
+    scanFolder: (folder, reason) => plexScanner.scanFolder(folder, reason, false),
     dataFile: path.join(config.dataDir, 'captions.json'),
     workDir: path.join(config.rootDir, 'cache', 'captions'),
   });

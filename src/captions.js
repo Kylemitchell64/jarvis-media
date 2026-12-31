@@ -237,6 +237,9 @@ function createCaptions({
     const stat = await statOf(file);
     if (!stat || known(file, stat)) return false;
     const before = entries.get(fileId(file));
+    const ours = await isOurs(file); // by older rules: the original is kept already
+    /** @type {Partial<Entry>} */
+    const mine = ours ? { ours, original: before?.original } : {};
     try {
       const bytes = stat.size <= MAX_BYTES ? await fsp.readFile(file) : null;
       if (bytes && before?.original === checksum(bytes)) {
@@ -247,25 +250,25 @@ function createCaptions({
       const cleaned = bytes && cleanCaptions(bytes, format);
       if (!bytes || !cleaned) throw new Error('it could not be read as captions');
       if (!english && !cleaned.english) {
-        await remember(file, stat, 'unknown');
+        await remember(file, stat, mine.original ? 'cleaned' : 'unknown', mine);
         return false;
       }
       // One with nothing but descriptions stays: an empty file is of no use.
       if (!cleaned.removed || !cleaned.cues) {
-        await remember(file, stat, 'nothing');
+        await remember(file, stat, mine.original ? 'cleaned' : 'nothing', mine);
         return false;
       }
       if (!await quiet()) return false;
-      const ours = await isOurs(file); // by older rules: the original is kept already
       if (!ours) await keep(file, bytes);
       const after = await write(file, cleaned.bytes);
       await fsp.chmod(file, stat.mode).catch(() => undefined);
-      await remember(file, after, 'cleaned', { ours: true, original: ours ? before?.original : checksum(bytes) });
+      const original = ours ? before?.original : checksum(bytes);
+      await remember(file, after, original ? 'cleaned' : 'nothing', { ours: true, original });
       logger?.info('cleaned a caption file', { file: path.basename(file), removed: cleaned.removed });
       return true;
     } catch (err) {
       logger?.warn('a caption file could not be cleaned', { file: path.basename(file), error: reason(err) });
-      await remember(file, stat, 'failed');
+      await remember(file, stat, 'failed', mine);
       return false;
     }
   }
@@ -359,6 +362,7 @@ function createCaptions({
     }
   }
 
+  /** @returns {Promise<void>} */
   async function round() {
     await load();
     const started = now();
@@ -377,6 +381,8 @@ function createCaptions({
       if (!VIDEO.test(file) || !path.isAbsolute(file) || MOUNTS.test(file) || inside(file, unfinished)) continue;
       if (now() - quietAt > lookMs && !await quiet()) return;
       if (!enabled()) return;
+      // Something new came in since: list again, with that first. What was done is skipped.
+      if (wakes.some((t) => t > started && t <= now())) return round();
       const dir = path.dirname(file);
       const stem = stemOf(path.basename(file));
       const names = await fsp.readdir(dir).catch(() => /** @type {string[]} */ ([]));
@@ -436,7 +442,7 @@ function createCaptions({
     wake(atOnce = false) {
       if (!enabled()) return;
       if (atOnce) nextPass = 0;
-      else wakes = AFTER_SCAN_MS.map((ms) => now() + ms);
+      else wakes.push(...AFTER_SCAN_MS.map((ms) => now() + ms));
     },
 
     /**
@@ -453,6 +459,7 @@ function createCaptions({
         if (VIDEO.test(p) && !(await fsp.stat(p).then((s) => s.isDirectory(), () => false))) {
           for (let n = 1; n < GONE_TRIES && await statOf(p); n++) await sleep(GONE_WAIT_MS);
           if (await statOf(p)) continue;
+          if (entries.delete(fileId(p))) unsaved = true;
           await clearFolder(path.dirname(p), false);
         } else if (!CAPTIONS.test(p)) await clearFolder(p, true);
         for (let dir = path.dirname(p); dir !== root && dir.startsWith(root); dir = path.dirname(dir)) if (!await fsp.rmdir(dir).then(() => true, (err) => err?.code === 'ENOENT')) break;

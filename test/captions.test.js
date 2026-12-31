@@ -264,6 +264,70 @@ test('captions: somebody starts to watch while a video is read: it stops, leaves
   assert.equal(stopped, 2, 'not written down as done');
 });
 
+test('captions: a new download comes before the older titles still to be done, and those follow', async (t) => {
+  /** @type {string[]} */
+  const order = [];
+  /** @type {any[]} */
+  const items = [];
+  const lib = library(t, {
+    libraries: async () => [{ roots: [lib.root], items: [...items] }],
+    run: async (_exe, args) => {
+      const name = path.basename(args[args.indexOf('-i') + 1]);
+      order.push(name);
+      fs.writeFileSync(args[args.length - 1], NOISY);
+      if (name === 'Old3.mkv') {
+        add('New.mkv', 9);
+        lib.job().wake();
+        lib.state.clock += 60 * 1000;
+        lib.job().wake();
+      }
+      lib.state.clock += 60 * 1000;
+      return '';
+    },
+  });
+  const add = (/** @type {string} */ name, /** @type {number} */ addedAt) => {
+    lib.put(name, name);
+    items.push({ addedAt, Media: [{ Part: [{ file: path.join(lib.folder, name) }] }] });
+  };
+  for (const n of [1, 2, 3]) add(`Old${n}.mkv`, n);
+  await lib.pass();
+  assert.deepEqual(order, ['Old3.mkv', 'New.mkv', 'Old2.mkv', 'Old1.mkv']);
+  assert.match(await lib.job().status(), /^4 cleaned · up to date/);
+});
+
+test('captions: new rules that find nothing more leave a file Jarvis wrote its own', async (t) => {
+  const lib = library(t);
+  const second = path.join(lib.folder, 'Second.mkv');
+  lib.put('Second.mkv', 'x');
+  lib.state.files.push(second);
+  lib.put('Film.en.srt', NOISY);
+  await lib.pass();
+  const dataFile = path.join(lib.dir, 'captions.json');
+  const data = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
+  for (const e of Object.values(data.items)) if (e.ours) e.rules = 0;
+  fs.writeFileSync(dataFile, JSON.stringify(data));
+  lib.restart();
+  await lib.pass();
+  assert.match(await lib.job().status(), /^2 cleaned · up to date/);
+  fs.renameSync(path.join(lib.folder, 'Film.en.srt.jarvis-original'), path.join(lib.folder, 'Film.en.srt'));
+  await lib.pass();
+  assert.equal(lib.read('Film.en.srt'), NOISY, 'the owner put it back');
+  fs.rmSync(second);
+  await lib.job().deleted([second]);
+  assert.deepEqual(lib.names(), ['Film.en.srt', 'Film.mkv']);
+});
+
+test('captions: a deleted title is no longer counted', async (t) => {
+  const lib = library(t, { tracksOf: async () => [{ ...TRACK, codec: 'hdmv_pgs_subtitle' }] });
+  await lib.pass();
+  assert.match(await lib.job().status(), /1 skipped/);
+  fs.rmSync(lib.video);
+  await lib.job().deleted([lib.video]);
+  assert.match(await lib.job().status(), /^0 cleaned · up to date/);
+  lib.restart();
+  assert.match(await lib.job().status(), /^0 cleaned · up to date/);
+});
+
 test('captions: a file that fails is left alone for a day', async (t) => {
   let tries = 0;
   const lib = library(t, { tracksOf: async () => { tries += 1; throw new Error('damaged'); } });
