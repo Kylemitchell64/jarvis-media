@@ -190,6 +190,34 @@ test('linux backup: short space or a missing drive fails, keeps what was there a
   assert.ok(!fs.existsSync(path.join(s.dir, 'no-such-drive')));
 });
 
+test('linux backup: a --to run leaves the nightly status alone, whether it works or fails', { skip }, (t) => {
+  const s = server(t);
+  const drive = path.join(s.dir, 'drive');
+  fs.mkdirSync(drive);
+  assert.equal(s.run('backup.sh', '--to', drive).code, 0);
+  assert.ok(!fs.existsSync(s.at('var/lib/jarvis-backup/status.json')));
+
+  for (const nightly of ['{"ok":false,"at":9,"lastOkAt":5,"detail":"nightly"}\n', '{"ok":true,"at":9,"lastOkAt":9,"detail":"nightly"}\n']) {
+    s.write('var/lib/jarvis-backup/status.json', nightly);
+    fs.rmSync(drive, { recursive: true });
+    fs.mkdirSync(drive);
+    const good = s.run('backup.sh', '--to', drive);
+    assert.equal(good.code, 0, good.out);
+    const bad = s.run('backup.sh', '--to', path.join(s.dir, 'no-such-drive'));
+    assert.equal(bad.code, 1, bad.out);
+    assert.equal(s.read('var/lib/jarvis-backup/status.json'), nightly);
+  }
+});
+
+test('linux backup: a TV signing key that is not here is listed as left out', { skip }, (t) => {
+  const s = server(t);
+  fs.rmSync(s.at('var/lib/jarvis/config-backup/tv-signing-key.jks'));
+  const { code, result, out } = s.run('backup.sh');
+  assert.equal(code, 0, out);
+  assert.match(result, /skipped, not found here: TV app signing key/);
+  assert.match(fs.readFileSync(path.join(s.backups, s.made()[0], 'backup-info.txt'), 'utf8'), /TV app signing key/);
+});
+
 test('linux restore: a damaged backup changes nothing', { skip }, (t) => {
   const s = server(t);
   const folder = backUpAndChange(s);

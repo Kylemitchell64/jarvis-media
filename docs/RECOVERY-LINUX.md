@@ -29,7 +29,7 @@ It needs Node.js 22.16 or newer and Python 3.
 - Every night around 03:30, at the lowest priority and with nothing stopped. A night the computer was off is made up at the next start.
 - Into `/var/backups/jarvis/jarvis-<date>-<time>`, readable by root only. The newest 7 are kept. A new one is read back and compared before it counts.
 - It refuses when the drive would have less than 1 GB left.
-- Jarvis warns the owner when the last backup failed, or the newest good one is over 3 days old.
+- Jarvis warns the owner when the last nightly backup failed, or the newest good one is over 3 days old. A `--to` copy does not count either way.
 
 It holds what the Windows backup holds (settings, lists, go links, Plex and Jellyfin history, qBittorrent, Jackett), plus the WARP keys, the installed systemd units, the package versions and a list of the media. The media itself, Tailscale's keys and the Plex sign-in are not in it.
 

@@ -46,13 +46,14 @@ NAME='jarvis-[0-9]{8}-[0-9]{6}'
 MARKER=.jarvis-backup
 
 NEW=''
-DEST=''
+TO=''
 SKIPPED=()
 
 # What Jarvis reads to warn about a late or failed backup: no secrets, and
 # readable by anyone, as the disk health files are.
 save_status() { # <true|false> <detail>
   local now last=null detail
+  [ -z "$TO" ] || return 0
   now=$(date +%s)
   if [ "$1" = true ]; then last=$now; elif [ -f "$STATUS" ]; then
     last=$(sed -n 's/.*"lastOkAt":\([0-9]*\).*/\1/p' "$STATUS")
@@ -76,7 +77,7 @@ trap 'fail "it was interrupted"' INT TERM
 
 case $# in
   0) ;;
-  2) [ "$1" = --to ] && DEST=$2 || { echo 'RESULT: failed - usage: backup.sh [--to <folder>]'; exit 2; } ;;
+  2) [ "$1" = --to ] && [ -n "$2" ] && TO=$2 || { echo 'RESULT: failed - usage: backup.sh [--to <folder>]'; exit 2; } ;;
   *) echo 'RESULT: failed - usage: backup.sh [--to <folder>]'; exit 2 ;;
 esac
 [ "$(id -u)" = 0 ] || { echo 'RESULT: failed - run it with sudo'; exit 1; }
@@ -84,8 +85,8 @@ esac
 renice -n 19 $$ >/dev/null 2>&1 || true
 ionice -c 3 -p $$ >/dev/null 2>&1 || true
 
-if [ -z "$DEST" ]; then
-  DEST=$DEFAULT
+DEST=${TO:-$DEFAULT}
+if [ -z "$TO" ]; then
   install -d -m 700 "$DEST"
   chmod 700 "$DEST"
 fi
@@ -189,6 +190,7 @@ if [[ $saved = /* ]]; then
     [ ! -f "$key" ] || copy_file "$key" "tv-signing/${key##*/}"
   done
 fi
+[ -d "$NEW/tv-signing" ] || SKIPPED+=('TV app signing key (GitHub has it)')
 
 media=$NEW/media-list.txt
 if [ -f "$PLEXDB/com.plexapp.plugins.library.db" ]; then
