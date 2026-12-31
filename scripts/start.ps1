@@ -9,6 +9,8 @@ if (Test-JarvisRunning) { Exit-WithResult 'ok' "already running on port $(Get-Ja
 $node = Get-NodeExe
 if (-not $node) { Exit-WithResult 'failed' 'Node.js not found; run Setup.cmd' }
 
+# Tells the server that it is started again when it ends, so Settings can offer a restart.
+$env:JARVIS_SUPERVISED = '1'
 $MaxPauseSeconds = 300
 $pause = 2
 Remove-Item $WakeFile -Force -ErrorAction SilentlyContinue

@@ -12,10 +12,16 @@
  * - Results are kept on disk under cache/images. TMDB file names never
  *   change content, so a cached file is never stale; the folder is trimmed,
  *   oldest first, when it grows past its cap.
+ * - Plex crashes when it makes a WebP of a picture that is stored in shades of
+ *   grey (1.43.6: a segmentation fault in FreeImage_SaveToMemory). So the picture
+ *   is looked at first, and WebP is only asked for when it is stored in colour.
+ *   JPEG is safe for every kind.
  * - Plex gets a few images at a time. A search asks for 20 posters at once and
  *   typing on asks for 20 more; Plex crashed during a burst of 39.
  * - If Plex cannot help, the TMDB JPEG is fetched directly and passed on
- *   without caching, so a fallback is never kept in place of the WebP.
+ *   without caching, so a fallback is never kept in place of the WebP. Except
+ *   when Plex went away in the middle of it: then the picture may be why, so
+ *   TMDB's is kept and Plex is never asked for that one again.
  */
 
 const fsp = require('node:fs/promises');
@@ -35,6 +41,27 @@ const MAX_PLEX_RESIZES = 4;
 const PLEX_TIMEOUT_MS = 6 * 1000;
 /** After Plex fails to answer, go straight to TMDB for this long. */
 const PLEX_PAUSE_MS = 30 * 1000;
+
+/**
+ * Whether a JPEG or PNG is stored in colour. Anything not recognised is not.
+ * @param {Buffer} b
+ */
+function storedInColour(b) {
+  if (b.length > 25 && b.readUInt32BE(0) === 0x89504e47) return b[24] === 8 && (b[25] === 2 || b[25] === 6); // 8 bits, RGB or RGBA
+  if (b.length < 4 || b.readUInt16BE(0) !== 0xffd8) return false;
+  for (let at = 2; at + 9 < b.length;) {
+    if (b[at] !== 0xff) return false;
+    const marker = b[at + 1];
+    if (marker === 0xff) { at += 1; continue; } // padding
+    // The frame header says how many components there are: 1 is grey.
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return b[at + 9] >= 3;
+    at += 2 + b.readUInt16BE(at + 2);
+  }
+  return false;
+}
+
+/** Plex took the question and went away without an answer, which is what a crash looks like. @param {any} err */
+const wentAway = (err) => ['ECONNRESET', 'UND_ERR_SOCKET', 'EPIPE'].includes((err?.cause?.cause ?? err?.cause ?? err)?.code);
 
 /**
  * @typedef {object} Preset
@@ -127,14 +154,20 @@ function createImageCache({ dir, plex, request, logger, maxBytes = CACHE_MAX_BYT
    * @returns {Promise<Image>}
    */
   async function load(spec, file, webp, target) {
-    const type = webp ? 'image/webp' : 'image/jpeg';
-    const onDisk = await fsp.readFile(target).catch(() => null);
-    if (onDisk) return { body: onDisk, type, cacheable: true };
+    // A JPEG does for a browser that takes WebP too: that is how a grey picture is kept.
+    const jpeg = path.join(path.dirname(target), `${path.parse(file).name}.jpg`);
+    for (const name of new Set([target, jpeg])) {
+      const onDisk = await fsp.readFile(name).catch(() => null);
+      if (onDisk) return { body: onDisk, type: name === jpeg ? 'image/jpeg' : 'image/webp', cacheable: true };
+    }
 
-    const resized = await inTurn(() => resize(spec, file, webp));
+    const { body: resized, asWebp, lost } = await inTurn(async () => {
+      const colour = webp && now() >= plexPausedUntil && await isColour(spec, file);
+      return { asWebp: colour, ...await resize(spec, file, colour) };
+    });
     if (resized) {
-      await save(target, resized);
-      return { body: resized, type, cacheable: true };
+      await save(asWebp ? target : jpeg, resized);
+      return { body: resized, type: asWebp ? 'image/webp' : 'image/jpeg', cacheable: true };
     }
 
     const direct = await request(`${TMDB_IMAGE_BASE}/${spec.fallback}/${file}`, { timeoutMs: FETCH_TIMEOUT_MS, retries: 1 });
@@ -143,18 +176,32 @@ function createImageCache({ dir, plex, request, logger, maxBytes = CACHE_MAX_BYT
       await direct.arrayBuffer().catch(() => undefined);
       throw Object.assign(new Error('no image'), { status: direct.status === 404 ? 404 : 502 });
     }
-    return { body: Buffer.from(await direct.arrayBuffer()), type: directType, cacheable: false };
+    const body = Buffer.from(await direct.arrayBuffer());
+    if (lost) await save(jpeg, body); // a browser goes by the content, so a PNG under this name shows too
+    return { body, type: directType, cacheable: false };
+  }
+
+  /** Look at the picture Plex would be given. @param {Preset} spec @param {string} file */
+  async function isColour(spec, file) {
+    try {
+      const res = await request(`${TMDB_IMAGE_BASE}/${spec.source}/${file}`, { timeoutMs: FETCH_TIMEOUT_MS, retries: 1 });
+      const body = Buffer.from(await res.arrayBuffer());
+      return res.ok && storedInColour(body);
+    } catch {
+      return false; // not known, so the safe way
+    }
   }
 
   /**
-   * The image resized by Plex, or null when Plex can't or isn't answering.
+   * The image resized by Plex; no body when Plex can't or isn't answering, and
+   * "lost" when it went away over this one.
    * @param {Preset} spec
    * @param {string} file
    * @param {boolean} webp
-   * @returns {Promise<Buffer | null>}
+   * @returns {Promise<{ body?: Buffer, lost?: boolean }>}
    */
   async function resize(spec, file, webp) {
-    if (now() < plexPausedUntil) return null;
+    if (now() < plexPausedUntil) return {};
     const type = webp ? 'image/webp' : 'image/jpeg';
     const source = `${TMDB_IMAGE_BASE}/${spec.source}/${file}`;
     try {
@@ -163,13 +210,17 @@ function createImageCache({ dir, plex, request, logger, maxBytes = CACHE_MAX_BYT
         { headers: { Accept: type }, timeoutMs: PLEX_TIMEOUT_MS, retries: 0 }
       );
       const body = Buffer.from(await res.arrayBuffer());
-      if (res.ok && body.length > 0 && String(res.headers.get('content-type') || '').startsWith(type)) return body;
+      if (res.ok && body.length > 0 && String(res.headers.get('content-type') || '').startsWith(type)) return { body };
       logger?.warn('Plex could not resize a poster; passing TMDB\'s on', { status: res.status });
     } catch (err) {
       plexPausedUntil = now() + PLEX_PAUSE_MS;
       logger?.warn('Plex is not resizing posters; passing TMDB\'s on for a while', { error: String(/** @type {any} */ (err)?.message || err) });
+      if (wentAway(err)) {
+        logger?.warn('Plex went away while resizing a poster; it is not asked for that one again', { file });
+        return { lost: true };
+      }
     }
-    return null;
+    return {};
   }
 
   /**
@@ -234,4 +285,4 @@ function createImageCache({ dir, plex, request, logger, maxBytes = CACHE_MAX_BYT
   return { get, idle };
 }
 
-module.exports = { createImageCache, PRESETS, TMDB_FILE, TMDB_IMAGE_BASE };
+module.exports = { createImageCache, storedInColour, PRESETS, TMDB_FILE, TMDB_IMAGE_BASE };

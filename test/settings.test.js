@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { createSettings } = require('../src/settings');
 const { createSeeding } = require('../src/seeding');
+const { readConfigFile } = require('../src/configFile');
 const { startApp } = require('./helpers');
 
 test('settings: applied at once, saved to the config file with its other values, and checked first', (t) => {
@@ -18,13 +19,16 @@ test('settings: applied at once, saved to the config file with its other values,
   const settings = createSettings({ config: { lowDiskGB: 10, seedRemoveMinutes: 30 }, configFile: file });
 
   const result = settings.set({ lowDiskGB: 25, seedRemoveMinutes: 0 });
-  assert.deepEqual(result, { values: { lowDiskGB: 25, seedRemoveMinutes: 0 }, saved: true });
+  assert.deepEqual(result, { values: { lowDiskGB: 25, seedRemoveMinutes: 0, cleanCaptions: false }, saved: true });
   assert.equal(settings.lowDiskGB(), 25);
   const written = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.equal(written.tmdbApiKey, secret, 'secrets are carried over untouched');
   assert.deepEqual(written.disk, { mediaDrive: 'D:\\', lowDiskGB: 25 });
   assert.equal(written.downloads.seedRemoveMinutes, 0);
 
+  assert.equal(settings.set({ cleanCaptions: true }).saved, true);
+  assert.equal(readConfigFile(dir)?.env.CLEAN_CAPTIONS, 'true');
+  assert.throws(() => settings.set({ cleanCaptions: 1 }), /true or false/);
   assert.throws(() => settings.set({ lowDiskGB: 50, seedRemoveMinutes: -1 }), /seedRemoveMinutes must be/);
   assert.equal(settings.lowDiskGB(), 25, 'a bad field changes nothing');
   assert.throws(() => settings.set({ deletePin: 1234 }), /Unknown setting/);
@@ -33,7 +37,7 @@ test('settings: applied at once, saved to the config file with its other values,
 
 test('settings: no config file still applies the change, just not saved', () => {
   const settings = createSettings({ config: { lowDiskGB: 10, seedRemoveMinutes: 30 } });
-  assert.deepEqual(settings.set({ seedRemoveMinutes: 60 }), { values: { lowDiskGB: 10, seedRemoveMinutes: 60 }, saved: false });
+  assert.deepEqual(settings.set({ seedRemoveMinutes: 60 }), { values: { lowDiskGB: 10, seedRemoveMinutes: 60, cleanCaptions: false }, saved: false });
 });
 
 test('settings routes: the owner reads and changes them; bad input is a 400', async (t) => {

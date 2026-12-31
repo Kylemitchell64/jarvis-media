@@ -42,7 +42,8 @@ async function runPreflight({ config, services, print = console.log }) {
     (err) => report('warn', 'qBittorrent', `${reason(err)} (${config.qbtBaseUrl})`)
   );
 
-  if (await services.plex.hasToken()) {
+  if (config.mainServer) report('ok', 'Main server', `${config.mainServer} runs Plex; this computer contributes files and downloads`);
+  else if (await services.plex.hasToken()) {
     try {
       const prefs = await services.plex.json('/:/prefs');
       const deletion = (prefs.Setting || []).find((/** @type {any} */ s) => s.id === 'allowMediaDeletion');

@@ -8,6 +8,8 @@ Your own movies and shows, on your own server, with a streaming-style home scree
 
 No media is included. Jarvis can also manage downloads through qBittorrent; it comes with no search plugins or site lists of its own ([docs/DOWNLOADS.md](docs/DOWNLOADS.md)). Use it only for media you have the right to copy or download.
 
+What is being worked on next: [docs/ROADMAP.md](docs/ROADMAP.md).
+
 ## Add your own movies
 
 1. Make a video file from a disc you own, with the tool you prefer and where your law allows it. Jarvis does not rip or decrypt discs.
@@ -103,6 +105,7 @@ Edit the file, then run `scripts\restart.ps1`, or just run Setup again.
 | `port` | `8090` | Port this site uses |
 | `downloads.folder` / `incompleteFolder` | `Videos\Movies\Downloads` / `Videos\incomplete` | Where qBittorrent saves; keep it inside a Plex library folder |
 | `downloads.tvFolder` | the Plex TV library's folder | Where TV downloads go, as `<Show>\Season NN\` (an existing show folder is reused) |
+| `downloads.firstDrive` | none | An extra drive for films and shows: `{ "folder": "/mnt/extra/media", "keepFreeGB": 5 }`. Make `movies` and `tv` folders in it yourself and add them to the libraries. Downloads are made in this computer's own folders. Settings, Storage chooses a backup drive and can copy what was watched there, and free up this computer's own disk after that ([details](docs/DEVICES.md#storage-and-backups)). What this computer has no room for is downloaded straight to the drive, which can be slow. Unplugged, its titles leave Plex and Jellyfin until it is back |
 | `downloads.stopSeedingWhenDone` | `true` | Stop sharing a download the moment it finishes (qBittorrent's share limit). `false` = share until it leaves qBittorrent. Also on the Downloads tab |
 | `downloads.seedRemoveMinutes` | `30` | Minutes after finishing before a torrent leaves qBittorrent (file kept). `0` = never |
 | `downloads.searchSourcesFolder` | `search-sources` in the Jarvis folder | Your own search sources ([docs/SOURCES.md](docs/SOURCES.md)) |
@@ -110,6 +113,7 @@ Edit the file, then run `scripts\restart.ps1`, or just run Setup again.
 | `qbittorrent.host` / `port` / `webUiUser` / `webUiPassword` | `localhost` / `8080` / made by Setup | qBittorrent's Web UI |
 | `plex.host` / `port` / `token` | `127.0.0.1` / `32400` / *(read from Windows)* | Plex; the token is only needed if Plex runs under another Windows user |
 | `disk.mediaDrive` / `lowDiskGB` | this drive / `10` | Free-space display and low-space alert |
+| `captions.removeDescriptions` | `false` | Take descriptions of sounds and actions out of English captions. Also in Settings, Downloads ([details](docs/CAPTIONS.md)) |
 | `allowedHosts` | `[]` | Extra names the site may be opened by |
 | `stack.services` | qBittorrent + Plex | Programs Jarvis starts and keeps running (`scripts\configure-stack.ps1`) |
 

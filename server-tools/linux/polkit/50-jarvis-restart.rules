@@ -1,0 +1,4 @@
+// "Restart the whole computer" in Jarvis's Settings: the user jarvis may restart it, and nothing else.
+polkit.addRule(function (action, subject) {
+  if (subject.user === 'jarvis' && (action.id === 'org.freedesktop.login1.reboot' || action.id === 'org.freedesktop.login1.reboot-multiple-sessions')) return polkit.Result.YES;
+});

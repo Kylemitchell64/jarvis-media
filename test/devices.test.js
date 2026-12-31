@@ -73,6 +73,15 @@ test('devices: found on the tailnet, added on both sides, used at once, and remo
   assert.equal(saved(dirs.laptop).deletePin, 'keep-me');
 });
 
+test('devices: a new computer adds itself, the way the setup script asks', async (t) => {
+  const { laptop, desktop, owner } = await strangers(t);
+  assert.equal((await owner(laptop, '/api/computers/found')).data.self, 'laptop.example.ts.net', 'the page puts this in the setup command');
+  // curl on the new computer itself: no Tailscale headers, no Origin.
+  const res = await desktop.api('/api/computers/add', { method: 'POST', body: { host: 'laptop.example.ts.net' } });
+  assert.deepEqual(res.data, { name: 'Laptop', saved: true });
+  assert.deepEqual((await owner(laptop, '/api/computers')).data.computers.map((/** @type {any} */ c) => c.name), ['Laptop', 'Desktop']);
+});
+
 test('devices: one that is off can still be removed here', async (t) => {
   const { laptop, desktop, link, owner } = await strangers(t);
   await owner(laptop, '/api/computers/add', { host: 'desktop.example.ts.net' });

@@ -6,8 +6,10 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const express = require('express');
 const { startApp, json } = require('./helpers');
 const { createShare } = require('../src/share');
+const { shareRoutes } = require('../src/routes/share');
 
 const LAPTOP = '100.64.0.1';
 const TAILNET = {
@@ -135,4 +137,45 @@ test('share: the folders are remembered while Plex is down, and a missing drive 
   fs.renameSync(movies, `${movies}-gone`);
   await assert.rejects(share.list(['movies']), { status: 503 });
   await assert.rejects(share.list([]), 'the list as a whole fails too, so nobody takes it for empty');
+});
+
+test('share: a reader that goes away before its file is found does not count as reading', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-share-'));
+  fs.writeFileSync(path.join(dir, 'film.mkv'), 'video');
+  let clock = 0;
+  let find = () => {};
+  const found = new Promise((resolve) => { find = () => resolve(undefined); });
+  const share = createShare({ sections: async () => { await found; return [{ type: 'movie', paths: [dir] }]; }, now: () => clock });
+  const app = express();
+  /** @type {Promise<void>[]} */
+  const closed = [];
+  let arrived = () => {};
+  const asked = new Promise((resolve) => { arrived = () => resolve(undefined); });
+  app.use((_req, res, next) => {
+    closed.push(new Promise((resolve) => { res.once('close', resolve); }));
+    arrived();
+    next();
+  });
+  app.use('/api', shareRoutes({ share, computers: /** @type {any} */ ({ isFromComputer: async () => true }) }));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => { server.once('listening', resolve); });
+  t.after(() => {
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const url = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}/api/share/movies/film.mkv`;
+
+  const stop = new AbortController();
+  const gone = assert.rejects(fetch(url, { signal: stop.signal }));
+  await asked;
+  stop.abort();
+  await gone;
+  await closed[0];
+  find();
+
+  assert.equal(await (await fetch(url, { headers: { connection: 'close' } })).text(), 'video');
+  await closed[1];
+  assert.equal(share.inUse(), true, 'one was just read');
+  clock += 60 * 60 * 1000;
+  assert.equal(share.inUse(), false);
 });

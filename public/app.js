@@ -117,18 +117,14 @@ createApp({
     const accessError = ref('');
     const notif = reactive({ open: false, items: [], unread: 0, view: 'notifications' });
 
-    // Appearance: theme.js owns the choices and applies them; this mirrors them for the panel.
+    // Theme: theme.js owns the choices and applies them; this mirrors them for Settings.
     const appearance = window.JarvisAppearance;
-    const look = reactive({ open: false, choice: appearance.get(), themes: appearance.themes, accents: appearance.accents });
+    const look = reactive({ choice: appearance.get(), themes: appearance.themes, accents: appearance.accents });
     appearance.onChange((choice) => { look.choice = { ...choice }; });
-    function openAppearance() {
-      look.open = true;
-      pushLayer();
-    }
     function setLook(changes) { appearance.set(changes); }
 
     // Settings (owner): server numbers that apply at once and are saved to jarvis-config.json.
-    const settingsPanel = reactive({ open: false, loaded: false, saving: false, error: '', lowDiskGB: 10, seedRemoveMinutes: 30, stopSeedingWhenDone: false });
+    const settingsPanel = reactive({ open: false, page: '', loaded: false, saving: false, error: '' }); // and what /api/settings answers
     // Services: the connections health checks, the programs the stack keeps running, the log.
     const serverStatus = reactive({ programs: [], log: [], crashes: [], drives: [], pc: null, alerts: null, copies: [], warningsOnly: true, loading: false });
     const SERVICE_NAMES = { tmdb: 'TMDB', plex: 'Plex', qbt: 'qBittorrent', jellyfin: 'Jellyfin' };
@@ -173,8 +169,10 @@ createApp({
       loadServices();
     }
 
+    /** How often the page looks for a computer that is being set up. */
+    const NEW_COMPUTER_MS = 5000;
     // Devices (owner): the other computers downloads can go to, and ones that could be added.
-    const devices = reactive({ found: [], looking: false, busy: '', removing: '', message: '' });
+    const devices = reactive({ found: [], self: '', setup: false, looking: false, busy: '', removing: '', message: '' });
     async function deviceCall(path, body) {
       const res = await fetch(`/api/computers/${path}`, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const data = await res.json();
@@ -184,8 +182,8 @@ createApp({
     async function findDevices() {
       Object.assign(devices, { looking: true, removing: '', message: '' });
       try {
-        devices.found = (await deviceCall('found')).found;
-        if (!devices.found.length) devices.message = 'No other computers found. A new one needs Tailscale, signed in to your account, and Jarvis.';
+        Object.assign(devices, await deviceCall('found'));
+        if (!devices.found.length) devices.message = 'No other computers found. To set up a new one, tap Add a computer.';
       } catch (err) { devices.message = err.message; }
       devices.looking = false;
     }
@@ -198,16 +196,89 @@ createApp({
       } catch (err) { devices.message = err.message; }
       devices.busy = '';
     }
+    // What to run on a new Linux computer. The script ends by adding itself here,
+    // so the page only has to notice.
+    const setupSteps = computed(() => [
+      { id: 'setup-tailscale', text: 'On the new computer, open a terminal and run this. It installs Tailscale and shows a link: sign in there with your own account.', address: 'sudo apt install -y curl && curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up' },
+      { id: 'setup-jarvis', text: `Then run this. To copy it there, open https://${devices.self} on the new computer.`, address: `curl -fsSo jarvis.sh https://${devices.self}/api/setup/linux.sh && sudo bash jarvis.sh https://${devices.self}` },
+    ]);
+    let setupTimer = 0;
+    function toggleSetup() {
+      devices.setup = !devices.setup;
+      copied.value = '';
+      clearTimeout(setupTimer);
+      if (devices.setup) setupTimer = setTimeout(watchForNew, NEW_COMPUTER_MS);
+    }
+    async function watchForNew() {
+      const before = new Set(computers.value.map(c => c.id));
+      await loadComputers();
+      if (!devices.setup || !settingsPanel.open) { devices.setup = false; return; }
+      const added = computers.value.find(c => c.id !== 'this' && !before.has(c.id));
+      if (!added) { setupTimer = setTimeout(watchForNew, NEW_COMPUTER_MS); return; }
+      devices.setup = false;
+      await findDevices();
+      devices.message = `${added.name} was added. You can send downloads to it now.`;
+    }
     const addDevice = (f) => changeDevice(f.host, 'add', { host: f.host }, d => `${d.name} was added${d.saved ? '' : ' until the next restart: there is no config file to save to'}.`);
     function removeDevice(c) {
       if (devices.removing !== c.id) { devices.removing = c.id; return; } // the second tap removes
       changeDevice(c.id, 'forget', { id: c.id }, d => `${d.name} was removed. Its files are untouched.${d.told ? '' : ` It did not answer, so remove this computer in its own Settings too.`}`);
     }
 
+    const SETTINGS_PAGES = {
+      storage: ['Storage', 'Drives, backups and free space'],
+      downloads: ['Downloads', 'What happens when one is done'],
+      livetv: ['Live TV', 'Shows, movies and ads on the channel'],
+      devices: ['Devices', 'Your computers running Jarvis'],
+      theme: ['Theme', 'Colors, effects and text size'],
+      status: ['Server status', 'Services, crashes and the log'],
+    };
+    function openSettingsPage(id) {
+      settingsPanel.page = id;
+      pushLayer();
+      nextTick(async () => {
+        document.querySelector('[data-layer] .notif-list')?.scrollTo(0, 0);
+        if (id === 'livetv') (window.JarvisLiveTvSettings || (await loadPart('livetv', 'JarvisLiveTv'), window.JarvisLiveTvSettings))(document.getElementById('livetv-settings'));
+      });
+    }
+
+    // Restarting Jarvis or the computer: the second press does it.
+    const restart = reactive({ ask: '' });
+    async function loadRestart() {
+      const res = await fetch('/api/restart').catch(() => null);
+      if (res?.ok) Object.assign(restart, await res.json());
+    }
+    function restartNote(what) {
+      if (what === 'computer' && restart.ask === what && restart.watching) return 'Somebody is watching now: that would stop.';
+      if (what === 'jarvis') return 'Takes a few seconds. Plex and Jellyfin go on.';
+      return `Plex, Jellyfin and downloads stop for a few minutes.${restart.needsSignIn ? ' It is back once somebody signs in to Windows.' : ''}`;
+    }
+    async function restartNow(what) {
+      if (restart.ask !== what) {
+        restart.ask = what;
+        setTimeout(() => { if (restart.ask === what) restart.ask = ''; }, 10000);
+        loadRestart();
+        return;
+      }
+      restart.ask = '';
+      const res = await fetch('/api/restart', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ what }) }).catch(() => null);
+      if (!res?.ok) { showToast((await res?.json().catch(() => null))?.error || 'It could not be restarted.'); return; }
+      showToast('Restarting. This page comes back by itself.');
+      let down = false;
+      const timer = setInterval(async () => {
+        const up = await fetch('/api/health').then(r => r.ok, () => false);
+        if (!up) down = true;
+        else if (down) { clearInterval(timer); location.reload(); }
+      }, 1000);
+    }
+
     async function openSettings() {
       settingsPanel.open = true;
+      settingsPanel.page = can.value.manage ? '' : 'theme';
       settingsPanel.error = '';
       pushLayer();
+      if (!can.value.manage) return; // the rest is for the owner
+      loadRestart();
       loadServices();
       loadUpdate();
       loadComputers().then(findDevices);
@@ -216,6 +287,7 @@ createApp({
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Could not load settings');
         Object.assign(settingsPanel, data, { loaded: true });
+        await storagePart('settings');
       } catch (err) {
         settingsPanel.error = err.message;
       }
@@ -319,7 +391,7 @@ createApp({
         box.remove();
       }
       copied.value = service.id;
-      showToast(service.addressLabel ? 'Account copied' : `${service.name} address copied`);
+      showToast(service.addressLabel ? 'Account copied' : service.id.startsWith('setup-') ? 'Command copied' : `${service.name} address copied`);
     }
     function openLink(url) {
       if (/^https?:\/\//.test(url)) window.open(url, '_blank', 'noopener');
@@ -350,8 +422,8 @@ createApp({
       loadUpdate();
     }
 
-    // Update available (owner): the server checks GitHub for a newer green commit on main.
-    // Shown in Settings and beside the version in About; the button starts the same deploy the PC runs by hand.
+    // Update available (owner): a newer green commit on main. Shown in Settings and
+    // About; the button starts the same deploy the PC runs by hand.
     const updateInfo = reactive({ state: '', reason: '', current: '', target: '', behind: 0, titles: [], canStart: false });
     const updateRun = reactive({ busy: false, watching: false, message: '' });
     const UPDATE_POLL_MS = 5000;
@@ -512,11 +584,10 @@ createApp({
     }
 
     // --- Matching qBittorrent torrents to a title ---
-    // Release names start with the title and usually carry the year:
-    // "Sinners.2025.1080p.WEB-DL..." belongs to Sinners (2025), not Sinners (1990).
+    // Release names start with the title and usually carry the year, which tells two films of one name apart.
     const normName = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
       .replace(/&/g, ' and ').replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
-    // What may follow a show's title. Any other word makes it another show: "Dark Matter S01" is not Dark.
+    // What may follow a show's title. Any other word makes it another show.
     const AFTER_SHOW = /^((the )?(complete|final)\b|s\d|e\d|\d|(season|series|ep|part|vol|us|uk|web|multi|dual|uncut|proper)\b|blu|hd|dvd|$)/;
 
     function torrentMatches(t, item, type) {
@@ -556,11 +627,11 @@ createApp({
       const total = Number(t.num_complete) || 0;
       const peers = Number(t.num_leechs) || 0;
       if (!connected) return total ? `No seeds connected yet (${total} exist)` : 'No seeds found';
-      return `${connected} seeds${total > connected ? ` (of ${total})` : ''} · ${peers} peers`;
+      return `${connected} seed${connected === 1 ? '' : 's'}${total > connected ? ` (of ${total})` : ''} · ${peers} peer${peers === 1 ? '' : 's'}`;
     }
-    // A site's seed count says how many seeds exist, not how many this PC can
-    // reach (behind a VPN without port forwarding, only some). Once a download
-    // has had time to connect, say plainly when that leaves it slow.
+    // A site counts the seeds that exist; behind a VPN without port forwarding
+    // this PC reaches only some. Once a download has had time to connect, say
+    // when that leaves it slow.
     const SLOW_CHECK_AFTER_SEC = 120;
     const SLOW_MIN_TOTAL_SEEDS = 10;
     const SLOW_REACHABLE_SHARE = 0.3;
@@ -600,7 +671,7 @@ createApp({
     const homeFailed = computed(() => !!catalogError.value && !trendingMovies.value.length && !loading.trendingMovies);
     const heroHold = ref(false);
     const pageHidden = ref(document.hidden);
-    const sheetOpen = computed(() => !!(liveOn.value || detail.value || libItem.value || trailer.value || del.show || rm.show || notif.open || look.open || settingsPanel.open || connectOpen.value || about.open || guide.open));
+    const sheetOpen = computed(() => !!(liveOn.value || detail.value || libItem.value || trailer.value || del.show || rm.show || notif.open || settingsPanel.open || storage.open || connectOpen.value || about.open || guide.open));
     const heroAuto = computed(() => !isTV && !REDUCED_MOTION && !pageHidden.value && !sheetOpen.value && !heroHold.value && heroPool.value.length > 1);
     function heroGo(i) {
       const n = heroPool.value.length;
@@ -689,8 +760,7 @@ createApp({
     // Movies: hide anything below 1080p while a 1080p or 4K release exists. When
     // none does yet (a new movie), say so, and keep the lower ones behind a tap.
     const isHigh = (r) => r.quality?.resolution === '1080p' || r.quality?.resolution === '4K';
-    // Only once every site has answered: the fastest site often sends its
-    // lower-quality copies first, which flashed the banner for a moment.
+    // Only once every site has answered: the fastest often sends its lower-quality copies first.
     const lowQualityMovie = computed(() => detail.value?.media_type === 'movie' && !sources.loading && !sources.more
       && sources.results.length > 0 && !sources.results.some(isHigh));
     // A season search: full-season packs first; single episodes only on request,
@@ -735,9 +805,8 @@ createApp({
     // (the real file sizes are only known once the torrent is added).
     const isPack = (r) => sources.season !== null && r.eps && r.eps.season === sources.season && !r.eps.episodes.length;
     const partialPack = (r) => isPack(r) && sources.want.length > 0 && sources.total > 0;
-    // For a title first made in another language (anime, mostly), a release
-    // that names no audio could be the original only or carry a dub: say so,
-    // rather than leave it looking the same as a plain English release.
+    // For a title first made in another language, a release that names no audio
+    // may hold only the original or a dub: say so.
     const audioUnstated = (r) => !r.quality.audio && !r.quality.language
       && !!detail.value?.original_language && detail.value.original_language !== 'en';
     const shownSizeGB = (r) => {
@@ -774,7 +843,7 @@ createApp({
       return `No 1080p release of ${name} on the search sources Jarvis can reach right now. A better copy may exist on sites that aren't available, so try again in a few days.`;
     });
 
-    // Case, accents and punctuation don't matter: "its always" finds "It's Always Sunny".
+    // Case, accents and punctuation don't matter.
     const foldTitle = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
       .replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); // "It's" -> "its", not "it s"
 
@@ -943,12 +1012,14 @@ createApp({
 
     // Close whatever is on top. Returns false when there was nothing to close.
     function closeTop() {
-      if (liveOn.value) liveOn.value = false;
+      if (window.JarvisStorage?.close());
+      else if (liveOn.value) liveOn.value = false;
       else if (guide.open) closeGuide();
       else if (about.open) about.open = false;
       else if (connectOpen.value) connectOpen.value = false;
+      else if (settingsPanel.open && settingsPanel.page && can.value.manage) settingsPanel.page = '';
       else if (settingsPanel.open) settingsPanel.open = false;
-      else if (look.open) look.open = false;
+      else if (storage.open) storage.open = false;
       else if (notif.open) notif.open = false;
       else if (rm.show) closeRemove();
       else if (del.show) cancelDelete();
@@ -1013,7 +1084,7 @@ createApp({
       tab.value = name;
       window.scrollTo(0, 0);
       if (name === 'downloads') loadTorrents();
-      if (name === 'library') { loadLibrary(); loadDisk(); loadImports(); }
+      if (name === 'library') { loadLibrary(); loadDisk(); loadComputers(); loadImports(); }
       if (name === 'mylist') loadMyList();
     }
 
@@ -1575,6 +1646,24 @@ createApp({
       libItem.value = { ...item, kind };
       document.body.style.overflow = 'hidden';
       if (item.source === 'jellyfin') findLibraryInJellyfin(item.key);
+      else loadStorage(item.key);
+    }
+
+    const storage = reactive({ open: false });
+    async function loadStorage(key) {
+      storage.where = '';
+      if (!can.value.manage) return;
+      const data = await fetch(`/api/storage/${key}`).then(res => res.json()).catch(() => ({}));
+      if (libItem.value?.key === key) storage.where = data.where;
+    }
+    async function storagePart(show, key) {
+      await nextTick();
+      await (window.JarvisStorage || await loadPart('storage', 'JarvisStorage'))[show](storage.box, { push: pushLayer, back: goBack }, key);
+    }
+    function openStorage() {
+      storage.open = true;
+      pushLayer();
+      storagePart('load', libItem.value.key).catch(() => showToast('Could not load.'));
     }
 
     // "Play in Jellyfin" for a title from the Library tab: the item's page in Jellyfin.
@@ -1863,6 +1952,19 @@ createApp({
       settingsPanel.stopSeedingWhenDone = !!health.value?.stopSeedingWhenDone;
     }
 
+    async function toggleCaptions() {
+      settingsPanel.error = '';
+      try {
+        const res = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cleanCaptions: !settingsPanel.cleanCaptions }) });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Could not save');
+        settingsPanel.cleanCaptions = data.cleanCaptions;
+        settingsPanel.captionStatus = '';
+      } catch (err) {
+        settingsPanel.error = err.message;
+      }
+    }
+
     async function refreshLibrary() {
       if (library.loading) return;
       library.loading = true; // disables Refresh right away, so a double tap cannot scan twice
@@ -1873,7 +1975,7 @@ createApp({
           if (res.ok) showToast('Asked Plex to look for new files…');
         } catch { /* the reload below still shows what Plex has */ }
       }
-      await Promise.all([loadLibrary({ fresh: true }), loadDisk()]);
+      await Promise.all([loadLibrary({ fresh: true }), loadDisk(), loadComputers()]);
       // Plex adds new files a second or two after a scan starts.
       setTimeout(() => { loadLibrary({ fresh: true }); loadOwned(); loadPlexHome(); }, 3000);
     }
@@ -2110,7 +2212,7 @@ createApp({
       }
     }
 
-    // A failed search used to close the panel silently; say why instead.
+    // Say why a search failed.
     function searchErrorText(err) {
       const msg = err && err.message ? err.message : '';
       if (/qbittorrent/i.test(msg)) {
@@ -2194,10 +2296,8 @@ createApp({
           }
 
           const stopped = statusIsStopped(statusData);
-          // Sites answer at very different speeds (some in ~1 s, others up to
-          // ~25 s), so show what has arrived but keep collecting until every
-          // site has answered or the time runs out, instead of stopping at the
-          // first handful (which used to mean one site only).
+          // Sites answer in 1 to 25 s: show what has arrived, but keep collecting
+          // until every site has answered or the time runs out.
           if (sources.results.length) sources.loading = false;
           sources.more = !stopped;
           if (stopped) {
@@ -2293,7 +2393,7 @@ createApp({
     // torrentsState: 'loading' until the first answer, then 'ok' or why it failed.
     const torrentsState = ref('loading');
     let torrentsInFlight = false;
-    const computerName = (id) => computers.value.find(c => c.id === id)?.name || 'the mini PC';
+    const computerName = (id, otherwise = 'the mini PC') => computers.value.find(c => c.id === id)?.name || otherwise;
     const chosenComputer = computed(() => computers.value.find(c => c.id === downloadTo.value));
     // A chosen computer that has gone off stays chosen: adding waits, and never moves to another one unasked.
     const canAdd = computed(() => !computers.value.length || !!chosenComputer.value?.online);
@@ -2313,6 +2413,18 @@ createApp({
         if (!known.has(downloadTo.value)) downloadTo.value = 'this';
       } catch { /* keep the last answer */ }
     }
+    /** Every drive that is connected now, added up for the Library. A computer that is off is named, not counted. */
+    const space = computed(() => {
+      const drives = [];
+      const own = { name: computerName('this', 'This computer'), online: true, ...disk.value };
+      for (const c of [own, ...computers.value.filter(x => x.id !== 'this')]) {
+        if (!c.online) drives.push({ name: c.name, off: true });
+        else if (c.totalGB) drives.push({ name: c.name, free: c.freeGB, total: c.totalGB }); // an older Jarvis does not say
+        if (c.online && c.extraTotalGB) drives.push({ name: `${c.name}, extra drive`, free: c.extraGB, total: c.extraTotalGB });
+      }
+      const sum = (key) => drives.reduce((n, d) => n + Number(d[key] || 0), 0).toFixed(1);
+      return { free: sum('free'), total: sum('total'), drives };
+    });
     let othersInFlight = false;
     async function loadOtherTorrents() {
       const others = takers.value.filter(c => c.id !== 'this');
@@ -2553,13 +2665,13 @@ createApp({
       toggleSearch, onSearch,
       openDetail, findSources, download, toggleSourceDetail,
       loadTorrents, refreshHotPicks, openBrowse, loadMoreBrowse,
-      owned, library, disk, libItem, openSeasons, del, pinInput,
+      owned, library, disk, space, libItem, openSeasons, del, pinInput,
       plexThumb, hideOwned, ownedLabel, detailOwned, airedSeasons, detailSeasons, detailMissing, getMissing, findSeason, catchUp, openMissingFor,
       visibleSources, bestSource, hiddenSources, hiddenSingles, seasonResults, episodeChosen, toggleEpisode, partialPack, audioUnstated, checkAudio, shownSizeGB, showBundle, hasComplete, allSeasonsWanted, catchUpState, qualityNotice, setSeeding,
       sortedLibrary, libraryTotals, canFree, showCanFree, STALE_DAYS, formatRes, formatDate,
       setTab, loadLibrary, openLibItem, manageOwned,
       confirmDelete,
-      delMovie, delShow, delSeason, delEpisode,
+      delMovie, delShow, delSeason, delEpisode, storage, openStorage,
       health, notice, plexHome, myList, trailer, trailerKey, providers, freeProviders,
       heroPool, heroIndex, heroGo, heroLoading, heroHold, homeFailed, offline, loadHome, detailLoading,
       goBack, inMyList, toggleMyList, openInPlex, openHomeCard, openTrailer, detailJellyfin, openInJellyfin,
@@ -2568,10 +2680,10 @@ createApp({
       liveOn, watchLive, computers, takers, downloadTo, computerName, canAdd, computersOff,
       busy, torrentsState, openTorrent, askDeleteTorrent, refreshLibrary, removeTorrent, autoRemoveText, resultTorrent,
       rm, confirmRemove, togglePause, torrentPaused, seedsText, slowText,
-      upcoming, airLabel, recommended, collection, nowPlaying, playingNote, settingsPanel, devices, findDevices, addDevice, removeDevice, openSettings, saveSettings, toggleStopSharing, activity, showActivity, libraryMatches, imports, pickImport, searchImport, importMovie, serverStatus, SERVICE_NAMES, loadServices, week, showWeek, copyNote, toggleWarningsOnly,
+      upcoming, airLabel, recommended, collection, nowPlaying, playingNote, settingsPanel, devices, setupSteps, toggleSetup, findDevices, addDevice, removeDevice, openSettings, SETTINGS_PAGES, openSettingsPage, restart, restartNote, restartNow, saveSettings, toggleStopSharing, toggleCaptions, activity, showActivity, libraryMatches, imports, pickImport, searchImport, importMovie, serverStatus, SERVICE_NAMES, loadServices, week, showWeek, copyNote, toggleWarningsOnly,
       requests, requestRow, requestLabel, requestButton, titleRequest, askers, toggleRequest, decideRequest, clearRequest,
       me, can, notif, openNotifications, sendTestNotification, timeAgo,
-      look, openAppearance, setLook, resetLook,
+      look, setLook, resetLook,
       connectOpen, connectServices, openConnect, copyAddress, openLink, copied, isTvApp, isAndroid,
       about, openAbout, versionLabel, uptimeText, updateInfo, updateRun, updateShown, updateLine, startUpdate, tvAppVersion, guide, guideBtn, guideSteps, guideStep, guideLast, guideStepBy, guideForward, openGuide,
     };

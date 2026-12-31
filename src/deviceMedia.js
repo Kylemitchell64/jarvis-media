@@ -8,7 +8,9 @@ const { replaceFile, setAside } = require('./replaceFile');
  * Other computers' media in this computer's libraries (docs/DEVICES.md). Each
  * paired computer is mounted at /mnt/jarvis/<id>/movies and /tv. This keeps
  * only what can be played listed: titles of a computer that is off leave
- * Jarvis's own pages within a minute, and Plex and Jellyfin after ten.
+ * Jarvis's own pages within a minute, and Plex and Jellyfin after ten. An extra
+ * drive of this computer (firstDrive.js) is kept the same way, but its titles
+ * leave at once: a drive does not restart, somebody pulled it out.
  *
  * Tested on Plex on 2026-12-23: when a folder is taken out of a library and put
  * back, titles Plex has identified keep their watched marks, progress and
@@ -30,6 +32,8 @@ const KEEP_MARKS_MS = 90 * 24 * 60 * 60 * 1000;
 const RESTORE_FIRST_MS = 60 * 1000;
 const RESTORE_MAX_MS = 60 * 60 * 1000;
 
+/** The extra drive, among the ids of computers (which have no capitals). */
+const DRIVE = 'DRIVE';
 const ROOT = '/mnt/jarvis';
 const FOLDER = /^(movies|tv)(-\d+)?$/;
 /** A library folder on another computer: its id and folder name. */
@@ -40,6 +44,12 @@ const KINDS = [
   { plex: 'movie', jellyfin: 'movies', folder: 'movies', leaf: 1 },
   { plex: 'show', jellyfin: 'tvshows', folder: 'tv', leaf: 4 },
 ];
+
+/** How soon Plex is asked again whether it is done with a folder that left. */
+const TRASH_MS = 2000;
+/** So often it is asked that soon, and after that with every check until it is given up. */
+const TRASH_QUICK = 15;
+const TRASH_TRIES = 100;
 
 /** @typedef {{ online: boolean, misses: number, offSince: number }} Seen */
 /** @typedef {{ at: number, added: number, watched: boolean, offset: number, rating: number }} Marks */
@@ -62,11 +72,12 @@ const isUnder = (file, folders) => folders.some((f) => file.startsWith(`${f.repl
  * @param {(folder: string, reason: string) => Promise<unknown>} deps.scanFolder
  * @param {() => void} deps.onChange the libraries, or what may be shown of them, changed
  * @param {string} deps.dataFile
+ * @param {{ enabled: boolean, movies: string, tv: string, holds: (dir: string) => boolean, away: () => boolean, look: () => Promise<unknown> }} [deps.drive] an extra drive with library folders
  * @param {typeof readFolder} [deps.read]
  * @param {() => number} [deps.now]
  * @param {import('./logger').Logger} [deps.logger]
  */
-function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, dataFile, read = readFolder, now = Date.now, logger }) {
+function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, dataFile, drive, read = readFolder, now = Date.now, logger }) {
   /** @type {Map<string, Seen>} */
   const seen = new Map();
   /** What each mounted folder held at the last look. @type {Map<string, { at: number, files: string }>} */
@@ -78,6 +89,7 @@ function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, da
   /** @type {NodeJS.Timeout | null} */
   let timer = null;
   let checking = false;
+  let again = false;
   /** A library still has another computer's folder, so there is work even after the last one was removed. */
   let attached = false;
 
@@ -127,6 +139,7 @@ function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, da
 
   /** The computer a library folder is on: attached by Jarvis, or by hand for a computer that is known. @param {string} folder */
   function deviceOf(folder) {
+    if (drive?.holds(folder)) return DRIVE;
     const id = MOUNTED.exec(folder)?.[1];
     if (id) return id;
     const byHand = BY_HAND.exec(folder)?.[1];
@@ -135,6 +148,7 @@ function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, da
 
   /** @param {string} file */
   function offline(file) {
+    if (drive?.holds(file)) return drive.away();
     const id = /^\/mnt\/jarvis\/([a-z0-9-]+)\//.exec(file)?.[1];
     if (id) return !seen.get(id)?.online;
     const byHand = seen.get(/^\/mnt\/([a-z0-9-]+)\//.exec(file)?.[1] || '');
@@ -163,6 +177,8 @@ function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, da
   async function readable() {
     /** @type {string[]} */
     const found = [];
+    // Also while empty: the next download goes there.
+    if (drive?.enabled && !drive.away()) found.push(drive.movies, drive.tv);
     for (const [id, s] of seen) {
       if (s.misses) continue;
       try {
@@ -186,6 +202,7 @@ function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, da
     const gone = current.filter((folder) => {
       const id = deviceOf(folder);
       if (!id || ready.includes(folder)) return false;
+      if (id === DRIVE) return Boolean(drive?.away());
       const s = seen.get(id);
       // The folder mounted by hand makes way for the same one under /mnt/jarvis.
       if (BY_HAND.test(folder)) return ready.includes(folder.replace('/mnt/', `${ROOT}/`));
@@ -227,6 +244,7 @@ function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, da
     for (const item of items) {
       const place = filesOf(item).filter((f) => f.startsWith('/mnt/')).map(placeOf).find((p) => Object.hasOwn(marks, p));
       const key = String(item.ratingKey);
+      if (item.deletedAt) continue; // still listed, not back
       if (!place || !/^\d+$/.test(key)) continue;
       const old = marks[place];
       const query = `key=${key}&identifier=com.plexapp.plugins.library`;
@@ -253,10 +271,38 @@ function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, da
   /** Libraries whose folders changed (or may have) without a scan that was accepted. @type {Set<string>} */
   const owed = new Set();
 
+  /** Libraries that may still list titles of a folder that left, and how often that was looked at. @type {Map<string, number>} */
+  const leaving = new Map();
+  /** What happened before the start is not known, so every library is looked at once. */
+  let lookedOnce = false;
+  /** @type {NodeJS.Timeout | null} */
+  let soon = null;
+
+  /**
+   * With "Empty trash automatically" off, Plex goes on listing titles whose folder
+   * was taken out. Its trash is emptied only when all of it is outside the
+   * library's folders: what is in a folder that just cannot be read may come back.
+   * @param {any} section @param {number} leaf @param {string[]} folders
+   * @returns {Promise<boolean>} whether nothing is left to do
+   */
+  async function clearLeft(section, leaf, folders) {
+    if (section.refreshing) return false;
+    const items = (await plex.json(`/library/sections/${section.key}/all?type=${leaf}`)).Metadata || [];
+    const missing = items.flatMap((/** @type {any} */ item) => (item.Media || []).filter((/** @type {any} */ m) => item.deletedAt || m.deletedAt).flatMap((/** @type {any} */ m) => filesOf({ Media: [m] })));
+    if (missing.length && missing.every((/** @type {string} */ f) => !isUnder(f, folders))) {
+      await change(`/library/sections/${section.key}/emptyTrash`, 'PUT');
+      logger?.info('took titles of a folder that left out of Plex', { library: section.title, files: missing.length });
+      onChange();
+      return true;
+    }
+    // Still listed as if they were there: the scan has not got to them.
+    return !items.some((/** @type {any} */ item) => !item.deletedAt && filesOf(item).some((f) => !isUnder(f, folders)));
+  }
+
   /** @param {string[]} ready */
   async function syncPlex(ready) {
     const sections = (await plex.json('/library/sections')).Directory || [];
-    attached = ready.length > 0 || sections.some((/** @type {any} */ s) => (s.Location || []).some((/** @type {any} */ l) => MOUNTED.test(String(l.path))));
+    attached = ready.length > 0 || sections.some((/** @type {any} */ s) => (s.Location || []).some((/** @type {any} */ l) => MOUNTED.test(String(l.path)) || drive?.holds(String(l.path))));
     for (const kind of KINDS) {
       // The library with a folder of this computer's own; without one there is nothing to add to.
       const section = sections.find((/** @type {any} */ s) => s.type === kind.plex && /^\d+$/.test(String(s.key))
@@ -277,13 +323,23 @@ function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, da
         await change(`/library/sections/${section.key}/refresh`, 'GET');
         owed.delete(section.key);
         restores.delete(section.key);
+        if (gone.length) leaving.set(section.key, 0);
         onChange();
-      } else if (Object.keys(marks).length && current.some((f) => MOUNTED.test(f))) {
+      } else if (!lookedOnce || leaving.has(section.key)) {
+        const tries = (leaving.get(section.key) ?? 0) + 1;
+        if (await clearLeft(section, kind.leaf, current) || tries > TRASH_TRIES) leaving.delete(section.key);
+        else leaving.set(section.key, tries);
+      } else if (Object.keys(marks).length && current.some((f) => MOUNTED.test(f) || drive?.holds(f))) {
         const next = restores.get(section.key);
         if (next && now() < next.at) continue;
         const wait = await restore(section.key, kind.leaf) ? RESTORE_FIRST_MS : Math.min((next?.wait ?? RESTORE_FIRST_MS / 2) * 2, RESTORE_MAX_MS);
         restores.set(section.key, { at: now() + wait, wait });
       }
+    }
+    lookedOnce = true;
+    if (timer && !soon && [...leaving.values()].some((tries) => tries < TRASH_QUICK)) {
+      soon = setTimeout(() => { soon = null; check(); }, TRASH_MS);
+      soon.unref();
     }
   }
 
@@ -309,6 +365,7 @@ function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, da
   /** Scan a folder when files came or went on the other computer. @param {string[]} ready */
   async function lookForChanges(ready) {
     for (const folder of ready) {
+      if (drive?.holds(folder)) continue; // Jarvis asks for a scan itself when a download is done
       const last = looks.get(folder);
       if (last && now() - last.at < LOOK_MS) continue;
       try {
@@ -323,10 +380,13 @@ function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, da
   }
 
   async function check() {
-    if (checking || (!computers.enabled && !seen.size && !attached)) return;
+    if (checking) again = true;
+    if (checking || (!computers.enabled && !drive?.enabled && !seen.size && !attached)) return;
     checking = true;
     try {
-      await look();
+      // First, and not held up by a computer that does not answer.
+      if (drive?.enabled) await drive.look();
+      if (computers.enabled || seen.size || attached) await look();
       const ready = await readable();
       await syncPlex(ready).catch((err) => problem('could not bring Plex in line with the other computers', err));
       await syncJellyfin(ready).catch((err) => problem('could not bring Jellyfin in line with the other computers', err));
@@ -340,6 +400,11 @@ function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, da
       problem('could not check the other computers', err);
     } finally {
       checking = false;
+    }
+    // The drive came or went meanwhile.
+    if (again) {
+      again = false;
+      await check();
     }
   }
 
@@ -355,7 +420,8 @@ function createDeviceMedia({ computers, plex, jellyfin, scanFolder, onChange, da
     },
     stop() {
       if (timer) clearInterval(timer);
-      timer = null;
+      if (soon) clearTimeout(soon);
+      timer = soon = null;
     },
   };
 }

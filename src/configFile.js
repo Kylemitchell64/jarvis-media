@@ -64,7 +64,10 @@ function readConfigFile(rootDir) {
     LOW_DISK_GB: str(c.disk?.lowDiskGB),
     SEED_REMOVE_MINUTES: str(c.downloads?.seedRemoveMinutes),
     STOP_SEEDING_WHEN_DONE: typeof c.downloads?.stopSeedingWhenDone === 'boolean' ? String(c.downloads.stopSeedingWhenDone) : undefined,
+    CLEAN_CAPTIONS: typeof c.captions?.removeDescriptions === 'boolean' ? String(c.captions.removeDescriptions) : undefined,
     TV_DOWNLOAD_FOLDER: c.downloads?.tvFolder ? expand(c.downloads.tvFolder) : undefined,
+    FIRST_DRIVE_FOLDER: c.downloads?.firstDrive?.folder ? expand(c.downloads.firstDrive.folder) : undefined,
+    FIRST_DRIVE_KEEP_GB: str(c.downloads?.firstDrive?.keepFreeGB),
     SEARCH_SOURCES_DIR: c.downloads?.searchSourcesFolder ? expand(c.downloads.searchSourcesFolder) : undefined,
     TAKES_DOWNLOADS: typeof c.downloads?.enabled === 'boolean' ? String(c.downloads.enabled) : undefined,
     MEDIA_FOLDERS: c.media ? JSON.stringify({ movies: [c.media.movies ?? []].flat().map(expand), tv: [c.media.tv ?? []].flat().map(expand) }) : undefined,
@@ -74,6 +77,7 @@ function readConfigFile(rootDir) {
     ACCESS_MEMBERS: Array.isArray(c.access?.members) ? c.access.members.join(',') : str(c.access?.members),
     PUBLIC_URL: str(c.access?.publicUrl),
     COMPUTER_NAME: str(c.computers?.name),
+    MAIN_SERVER: str(c.computers?.mainServer),
     OTHER_COMPUTERS: c.computers?.others ? JSON.stringify(c.computers.others) : undefined,
   };
   /** @type {Record<string, string>} */

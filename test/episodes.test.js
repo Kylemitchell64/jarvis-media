@@ -47,6 +47,9 @@ test('parseEpisodes: episodes, multi-episode files and season packs', () => {
   assert.equal(parseEpisodes('Show S01-S16 Complete'), null);
   assert.equal(parseEpisodes('Show Season 1-3 1080p'), null);
   assert.deepEqual(parseEpisodes('Show S02 1080p DDP5.1x264'), { season: 2, episodes: [] }, '5.1x264 is audio and codec, not 1x26');
+  assert.deepEqual(parseEpisodes('Show_S04E05_Title.mkv'), { season: 4, episodes: [5] }, 'underscores separate words too');
+  assert.deepEqual(parseEpisodes('Show_S04_1080p'), { season: 4, episodes: [] });
+  assert.equal(parseEpisodes('Show_S01-S05_1080p'), null);
 });
 
 const PACK = [
@@ -86,6 +89,36 @@ test('episode skips: only the missing episodes of that season are downloaded, ho
   await afterRestart.check();
   assert.deepEqual(qbt.state.posts, ['filePrio hash=h&id=0|1|4&priority=0']);
   assert.equal(fs.readFileSync(file, 'utf8'), '{}');
+});
+
+test('episode skips: a pack added stopped is started once the other episodes are off, also after a restart', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-skips-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'episode-skips.json');
+  const qbt = fakeQbt();
+  await createEpisodeSkips({ qbt, file }).add('h', 18, [3, 4], true);
+  assert.deepEqual(qbt.state.posts, [], 'not started before its file list is there');
+  qbt.state.files = PACK;
+  const afterRestart = createEpisodeSkips({ qbt, file });
+  await afterRestart.check();
+  await afterRestart.check();
+  assert.deepEqual(qbt.state.posts, ['filePrio hash=h&id=0|1|4&priority=0', 'start hashes=h']);
+});
+
+test('episode skips: a held pack that qBittorrent would not start is started in a later round', async () => {
+  const qbt = fakeQbt();
+  qbt.state.files = PACK;
+  let refuse = true;
+  const call = async (/** @type {string} */ endpoint, /** @type {any} */ options) => {
+    if (endpoint.endsWith('/start') && refuse) return 'Forbidden';
+    return qbt.call(endpoint, options);
+  };
+  const skips = createEpisodeSkips({ qbt: { ...qbt, call } });
+  await skips.add('h', 18, [3, 4], true);
+  assert.ok(!qbt.state.posts.some((/** @type {string} */ p) => p.startsWith('start')), 'refused');
+  refuse = false;
+  await skips.check();
+  assert.equal(qbt.state.posts.at(-1), 'start hashes=h');
 });
 
 test('episode skips: a torrent that was removed is forgotten', async () => {
@@ -141,4 +174,13 @@ test('episode skips: more episodes of a pack that is there already are switched 
   qbt.state.files = PACK.map((f) => ({ ...f, priority: [0, 1, 4].includes(f.index) ? 0 : 1 }));
   await skips.include('h', 18, [2, 3]);
   assert.deepEqual(qbt.state.posts, ['filePrio hash=h&id=1&priority=1', 'start hashes=h']);
+});
+
+test('episode skips: a pack whose files are named with underscores', async () => {
+  const qbt = fakeQbt();
+  const skips = createEpisodeSkips({ qbt });
+  await skips.add('h', 4, [5]);
+  qbt.state.files = [4, 5, 6].map((e, index) => ({ index, name: `Pack/Show_S04E0${e}_Title.mkv`, size: 5, priority: 1 }));
+  await skips.check();
+  assert.deepEqual(qbt.state.posts, ['filePrio hash=h&id=0|2&priority=0']);
 });

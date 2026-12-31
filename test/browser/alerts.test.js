@@ -20,6 +20,7 @@ it('shows what is wrong in Settings, or says that nothing is', async () => {
     const errors = collectErrors(page);
     await openHome(page, preview.url);
     await page.click('button[aria-label="Settings"]');
+    await page.click('.nav-row:has-text("Server status")');
     const section = page.locator('.alert-section');
     await section.getByText(/^Nothing\. Jarvis watches \d+ things/).waitFor();
 
@@ -52,6 +53,7 @@ it('draws the last 7 days, says what is under the pointer, and has the numbers a
       await page.route('**/api/history', (route) => route.fulfill({ json: { hours, memoryTotalGB: 15.8, diskTotalGB: 459.5 } }));
       await openHome(page, preview.url);
       await page.click('button[aria-label="Settings"]');
+      await page.click('.nav-row:has-text("Server status")');
       await page.getByRole('button', { name: 'Show', exact: true }).click();
       const charts = page.locator('.week-plot');
       await charts.nth(2).waitFor();

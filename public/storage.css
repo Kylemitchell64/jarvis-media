@@ -1,0 +1,28 @@
+.st-head { margin: 18px 0 6px; font-size: 13px; font-weight: 600; }
+.st-sub { margin: 10px 0 4px; font-size: 12px; color: var(--text-muted); }
+.st-row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 14px; }
+.st-row span:last-child, .st-side { color: var(--text-muted); font-size: 13px; text-align: right; }
+.st-drive { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; margin: 0 0 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-card); color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.st-drive[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.st-drive:disabled { opacity: 0.55; cursor: not-allowed; }
+.st-drive.st-full .st-name { text-decoration: line-through; }
+.st-name { flex-shrink: 0; max-width: 60%; }
+.st-name small { display: block; margin-top: 2px; font-size: 12px; }
+.st-side { margin-left: auto; }
+.st-note { margin-top: 8px; font-size: 13px; color: var(--text-muted); }
+.st-act { justify-content: center; width: 100%; margin-top: 18px; text-align: center; }
+.st-links { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; }
+.st-link { padding: 6px 0; border: 0; background: none; color: var(--accent-glow); font: inherit; font-size: 13px; cursor: pointer; }
+.st-pop { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.65); }
+.st-box { width: 100%; max-width: 400px; max-height: 100%; overflow-y: auto; padding: 20px; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-card); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); }
+.st-cancel { display: block; margin: 12px 0 0 auto; }
+.st-card { margin-bottom: 8px; padding: 8px 14px 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+.st-off { opacity: 0.55; }
+.st-bar { height: 5px; margin: 2px 0 10px; border-radius: 3px; background: rgb(var(--fg-rgb) / 0.12); overflow: hidden; }
+.st-bar div { height: 100%; background: var(--accent); }
+.st-low div { background: var(--red, #f87171); }
+.st-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.st-stats { font-size: 12px; line-height: 1.5; color: var(--text-muted); }
+[role="alert"].st-bad { margin-bottom: 10px; }
+.st-bad { color: var(--red, #f87171); }
+.toggle-row[aria-disabled="true"], .btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }

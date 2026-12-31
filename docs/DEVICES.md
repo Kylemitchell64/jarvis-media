@@ -9,6 +9,7 @@ What it is for:
 
 - **Device**: a computer running Jarvis, signed in to the owner's tailnet.
 - **Main server**: the one that is always on, with the Plex and Jellyfin people use.
+- **Contributor**: every other device. It stores files and takes downloads for the main server.
 
 ## Adding a device
 
@@ -22,14 +23,68 @@ How the pairing is kept safe:
 - `POST /api/computers/pair` on the other side takes a name and an address, only from the owner's account through Serve, never from a browser, and only if that address belongs to the calling machine (the `isFromComputer` check). So a machine can add itself and nothing else.
 - Removing takes the entry out on both sides. If the other is off, it is removed here and the page says the other side still has it. Files are never touched.
 
+## What a contributor runs
+
+`"mainServer": "https://<main server>.ts.net"` under `computers` in `jarvis-config.json` makes a computer a contributor. `setup-spare.sh` sets it. It is empty on the main server.
+
+| | Main server | Contributor |
+|---|---|---|
+| Jarvis | yes | yes: it shares the files and takes the downloads |
+| qBittorrent and the WARP tunnel | yes | yes, unless it only shares files |
+| Plex and Jellyfin | yes | no: the main server's list its files |
+| Jackett and FlareSolverr | yes | no: the main server searches and sends the chosen result |
+
+The tunnel stays on a contributor because the download itself runs there, over that computer's own connection. Search needs nothing there.
+
+With `mainServer` set, Jarvis uses no Plex or Jellyfin on that computer, even one that is still installed and signed in, and reports them as not set up instead of down. Its page has a line that leads to the main server. The `media` folders must be listed, since there is no Plex to ask; Jarvis does not start without them.
+
+To turn a computer that had its own Plex into a contributor:
+
+1. On the main server, check that every title of that computer is listed and plays.
+2. In its `jarvis-config.json`: set `computers.mainServer`, list its library folders in `media`, take `plex`, `jellyfin`, `jackett` and `flaresolverr` out of `stack.services`, and set `extras.moreSearchSites` to false. Restart Jarvis.
+3. Stop Plex and Jellyfin there and keep them from starting. Leave them installed: undoing this is the old config and starting them again.
+4. On each TV and phone, choose the main server in Plex once.
+
+## Deleting from the main server
+
+Delete a title in Jarvis on the main server, with the PIN, wherever it is stored. A title with files on several computers is deleted on all of them.
+
+- The mounts stay read-only, so Plex's own app cannot delete these files. Jarvis asks the contributor's Jarvis (`POST /api/computers/delete-files`), which deletes the files, their subtitles and the folders left empty.
+- The contributor accepts this only from the machine named in its `computers.mainServer`, proved by its tailnet address, never from a browser, and only for video and subtitle files in its own library folders. It needs no PIN of its own: the main server has checked it.
+- Every computer involved has to be on. If one is off, nothing is deleted anywhere.
+- The title leaves Jarvis's library at once. Plex and Jellyfin follow when the mount has been read again, in about five minutes. The main server's Plex keeps entries whose files are missing, so Jarvis writes down what it deleted (`data/deleted-files.json`) and asks Plex to drop exactly those.
+
 ## Sharing media
 
 Each Jarvis serves its own library folders, read-only, to paired devices: `GET /api/share/<library>/<path>`, with folder listings and byte ranges.
 
 - Chosen over Taildrive because that needs a policy edit by hand for each device.
-- Folders come from Plex's own library locations, never from a request. A path is resolved and must stay inside its folder, links included. Only video and subtitle files are served.
+- Folders come from Plex's own library locations, or from `media` on a computer without Plex, never from a request. A path is resolved and must stay inside its folder, links included. Only video and subtitle files are served.
 - The main server mounts each device with rclone at `/mnt/jarvis/<device>`, one systemd template unit per device. Installing that unit needs an administrator password once; later devices do not.
 - On Windows a mount would need WinFsp, a driver, so a Windows PC shares but does not mount.
+
+## Storage and backups
+
+Storage on a title in the Library tab says which drives it is on, and has one button: "Choose backup drive", and after that "Back up to" that drive. Settings, Storage has the rest: every drive with its free space, health and a test, the backup drive, and two switches.
+
+- **The backup drive** is the same for every title. The pop-up lists the drives connected to this computer and the other devices over the network, each with its free space. A drive that is full, or would keep too little free (`lowDiskGB`, or `downloads.firstDrive.keepFreeGB` on the extra drive), cannot be chosen; room that other backups and downloads will still take is counted. Another device that has the title already is left out when choosing from a title.
+- **A drive that reports it may fail soon** (SMART, or Windows' "Predictive Failure") can still be chosen, with a warning in the pop-up, in Settings and on the title. Another device says so itself, about any drive in it, because nothing tells which one holds its library. It needs this version for that.
+- **The button on a title** copies all of it, watched or not.
+- **Automatically back up media after you've finished watching** (off) copies whatever is finished in Plex or Jellyfin from the moment it is turned on.
+- **Free up the internal drive after automatic backups** (off, and only with the one above) removes what was backed up that way from this computer's own disk, once the copy on its extra drive is there and has the right size. Nothing else is ever removed.
+- **Test** writes up to 256 MB to a drive of this computer, reads it back, compares it and shows both speeds. Health comes from the drive itself (SMART), which most USB sticks do not report.
+
+How it works:
+
+- Files are copied one after another, while nobody is watching (`src/backups.js`). Every copy is read back and compared before it gets its name.
+- On Linux an NTFS drive answers from memory unless Jarvis may read its device, and then the comparison says little about the drive. A udev rule gives that right: `RUN+="/usr/bin/setfacl -m u:jarvis:r $devnode"`. Without it the test says that reading was not checked. Windows always says so.
+- A drive that fills up later puts its backups on hold. The owner is told once, and they go on when there is room.
+- To another device, this computer only says which file it has (`POST /api/computers/fetch-file`). The device fetches it from the shared folders above, so nothing can be written there from outside. It takes the question only from a paired device, never from a browser, only for video and subtitle files, only into its own library folders, and never over a file that is there (`src/incoming.js`).
+- Both devices need this version. An older one is listed as such and cannot be chosen.
+
+## Restarting from the page
+
+Settings restarts the computer whose Jarvis is open, and names it. It offers "Restart Jarvis" where something starts it again: systemd, or `scripts\start.ps1` on Windows. Restarting the whole computer works on Windows as it is; Jarvis is back there once somebody has signed in. On Linux it needs `server-tools/linux/polkit/50-jarvis-restart.rules` in `/etc/polkit-1/rules.d/`, which lets the user `jarvis` restart the computer and nothing else. Both are for the owner only and take two presses.
 
 ## Hiding what cannot be played
 
@@ -59,6 +114,8 @@ Plex and Jellyfin cannot fetch a list live when somebody opens the app: they sho
 
 ## A spare computer without Plex
 
+Settings, Devices, Add a computer shows both commands with the right address, and the page says when the computer has joined.
+
 Ubuntu 24.04 or Linux Mint 22 and later. Sign it in to Tailscale as the owner, then:
 
 ```
@@ -70,7 +127,7 @@ sudo bash linux.sh https://<that computer>.ts.net
 
 Android phones cannot join yet. The setup needs systemd and Tailscale's Serve, which an ordinary phone does not have.
 
-`setup-spare.sh` installs Node, qBittorrent behind its own WARP tunnel, and Jarvis, each with a systemd unit. Run it again to update: the settings, data and tunnel keys stay, and the old version goes back if the new one does not start. Before qBittorrent starts it checks that the computer enforces the network limit that keeps downloads in the tunnel; if it does not, qBittorrent stays off. It does not pair by itself: add the computer in Settings, Devices.
+`setup-spare.sh` installs Node, qBittorrent behind its own WARP tunnel, and Jarvis, each with a systemd unit. Run it again to update: the settings, data and tunnel keys stay, and the old version goes back if the new one does not start. Before qBittorrent starts it checks that the computer enforces the network limit that keeps downloads in the tunnel; if it does not, qBittorrent stays off. At the end it adds itself to the computer it was set up from (`POST /api/computers/add` on its own Jarvis, so the checks under Adding a device still apply). If that fails it says so: add it in Settings, Devices. Running it again adds it again.
 
 Not tested yet: a computer that is really signed in to Tailscale, publishing its site with Serve, and pairing it afterwards.
 

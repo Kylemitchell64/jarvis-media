@@ -63,6 +63,29 @@ test('plex scanner: a file that lands just after a scan of its folder gets one m
   assert.equal(scans, 2);
 });
 
+test('plex scanner: a scan for something new is not lost among those for what was there', async () => {
+  let clock = 0;
+  /** @type {(() => void)[]} */
+  const timers = [];
+  /** @type {boolean[]} */
+  const told = [];
+  const plex = {
+    json: async () => ({ Directory: [{ key: '1', scannedAt: 1, Location: [{ path: 'C:\\TV' }] }] }),
+    raw: async () => new Response('', { status: 200 }),
+  };
+  const scanner = createPlexScanner({ plex: /** @type {any} */ (plex), qbt: /** @type {any} */ ({}), now: () => clock, later: (fn) => timers.push(fn), onFolder: (_folder, added) => told.push(added) });
+  const later = async () => { clock += 30_000; timers.shift()?.(); await new Promise((r) => { setTimeout(r, 5); }); };
+  await scanner.scanFolder('C:\\TV\\Show', 'captions', false);
+  await scanner.scanFolder('C:\\TV\\Show', 'captions', false);
+  await later();
+  assert.deepEqual(told, [false, false]);
+  await scanner.scanFolder('C:\\TV\\Show', 'captions', false);
+  await scanner.scanFolder('C:\\TV\\Show', 'a new episode');
+  await scanner.scanFolder('C:\\TV\\Show', 'captions', false);
+  await later();
+  assert.deepEqual(told, [false, false, true]);
+});
+
 test('plex scanner: a download added again is scanned again', async () => {
   let clock = 0;
   let scans = 0;

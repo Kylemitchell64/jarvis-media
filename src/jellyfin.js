@@ -99,6 +99,27 @@ function createJellyfin({ baseUrl, apiKey, publicUrl, request, logger }) {
     return true;
   }
 
+  /** Whether somebody is watching something. @returns {Promise<boolean>} */
+  async function playing() {
+    if (!configured) return false;
+    const list = await call('/Sessions');
+    return (Array.isArray(list) ? list : []).some((s) => s?.NowPlayingItem);
+  }
+
+  /** Files of films and episodes that the owner (an administrator there) has watched. @returns {Promise<Set<string>>} */
+  async function watchedFiles() {
+    /** @type {Set<string>} */
+    const files = new Set();
+    if (!configured) return files;
+    const users = await call('/Users');
+    for (const user of Array.isArray(users) ? users : []) {
+      if (!user?.Policy?.IsAdministrator || !ITEM_ID.test(String(user.Id))) continue;
+      const found = await call(`/Items?${new URLSearchParams({ userId: user.Id, Recursive: 'true', IsPlayed: 'true', IncludeItemTypes: 'Movie,Episode', Fields: 'Path' })}`);
+      for (const item of found?.Items || []) if (item?.Path && item.UserData?.Played) files.add(String(item.Path));
+    }
+    return files;
+  }
+
   /** The libraries and their folders. @returns {Promise<{ name: string, type: string, paths: string[] }[]>} */
   async function folders() {
     const list = await call('/Library/VirtualFolders');
@@ -244,7 +265,7 @@ function createJellyfin({ baseUrl, apiKey, publicUrl, request, logger }) {
       }));
   }
 
-  return { configured, status, folderChanged, scanAll, findByTmdb, openUrl, listLibrary, image, listTitles, identify, folders, addFolder, removeFolder };
+  return { configured, status, folderChanged, scanAll, playing, watchedFiles, findByTmdb, openUrl, listLibrary, image, listTitles, identify, folders, addFolder, removeFolder };
 }
 
 module.exports = { createJellyfin };
