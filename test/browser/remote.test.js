@@ -208,7 +208,8 @@ describe('the remote on a TV', () => {
     await row.locator('.card').first().focus();
     await settled(page);
     const ringed = () => page.evaluate(() => [...document.querySelectorAll('.card')].filter((c) => getComputedStyle(c).boxShadow !== 'none').length);
-    for (let i = 0; i < 15; i++) {
+    // Few enough that the card reached can still be brought to the middle of the 20 in the row.
+    for (let i = 0; i < 12; i++) {
       await page.keyboard.down('ArrowRight'); // down again without up is a repeat
       assert.equal(await ringed(), 1, `after press ${i + 1}`);
       await page.waitForTimeout(30);
