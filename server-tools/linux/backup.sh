@@ -103,6 +103,9 @@ flock -n 9 || { echo 'RESULT: failed - a backup is already running'; exit 1; }
 install -d -m 700 "$UPDATE_STATE"
 exec 8>"$UPDATE_STATE/update.lock"
 flock -w "$LOCK_SECONDS" 8 || fail "an update was still running after $((LOCK_SECONDS / 60)) minutes, so nothing was backed up"
+# Tells update.sh that the holder is a backup. The lock lasts only as long as this script.
+exec 7>"$UPDATE_STATE/backup.lock"
+flock 7
 
 # A run that was cut off left its copy, secrets and all.
 for old in "$DEST"/*.partial; do
@@ -171,7 +174,7 @@ echo "Backing up to $FINAL"
 if [ -d "$APP/.git" ]; then
   # As jarvis, which owns the repository: its git settings must not run as root.
   mkdir "$NEW/code"
-  runuser -u jarvis -- git -C "$APP" bundle create --quiet - --all 8>&- > "$NEW/code/jarvis.bundle" || fail 'saving the repository failed'
+  runuser -u jarvis -- git -C "$APP" bundle create --quiet - --all 7>&- 8>&- > "$NEW/code/jarvis.bundle" || fail 'saving the repository failed'
 else
   mkdir "$NEW/code"
   no_link "$APP/package.json"

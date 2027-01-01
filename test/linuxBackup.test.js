@@ -261,13 +261,16 @@ test('linux backup: holds the update lock while it copies, and lets go of it', {
   execFileSync('sh', ['-c', 'git init -q -b main . && git add server.js && git -c user.name=t -c user.email=t@example.invalid commit -qm start'], { cwd: s.at(APP) });
   const lock = s.at('var/lib/jarvis-update/update.lock');
   const seen = path.join(s.dir, 'seen');
-  s.stub('dpkg-query', `flock -n "${lock}" true || echo held >> "${seen}"`);
+  fs.mkdirSync(s.at(`${APP}/logs`));
+  s.stub('dpkg-query', `flock -n "${lock}" true || echo held >> "${seen}"\nbash "${path.join(TOOLS, 'update.sh')}" >/dev/null 7>&- 8>&- 9>&-\nexit 0`);
   // What runs as jarvis must not be handed the lock: it could keep it for good.
-  s.stub('runuser', `[ ! -e /proc/$$/fd/8 ] || echo inherited >> "${seen}"; shift 3; exec "$@"`);
+  s.stub('runuser', `[ ! -e /proc/$$/fd/7 ] && [ ! -e /proc/$$/fd/8 ] || echo inherited >> "${seen}"; shift 3; exec "$@"`);
   const { code, out } = s.run('backup.sh');
   assert.equal(code, 0, out);
   assert.equal(fs.readFileSync(seen, 'utf8'), 'held\n');
   assert.ok(free(lock));
+  // An update asked for during the backup is in the log the page points to.
+  assert.match(s.read(`${APP}/logs/deploy.log`), /^\S+ refused .*a backup is running, try again in a few minutes; nothing changed\n$/);
 });
 
 test('linux restore: a damaged backup changes nothing', { skip }, (t) => {

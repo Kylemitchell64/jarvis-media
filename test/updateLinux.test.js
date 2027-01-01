@@ -388,6 +388,8 @@ test('updater: cut off but healthy since, a later failure does not roll newer da
 test('updater: a second run at the same time is refused', { skip }, async (t) => {
   const s = server(t);
   fs.mkdirSync(s.state, { recursive: true });
+  // Left by an earlier backup, and held by nobody.
+  fs.writeFileSync(path.join(s.state, 'backup.lock'), '');
   const holder = spawn('flock', [path.join(s.state, 'update.lock'), 'sh', '-c', 'echo held; read _'], { stdio: ['pipe', 'pipe', 'inherit'] });
   t.after(() => holder.kill());
   await new Promise((resolve) => holder.stdout.once('data', resolve));
@@ -395,6 +397,7 @@ test('updater: a second run at the same time is refused', { skip }, async (t) =>
   assert.equal(run.code, 1, run.out);
   assert.match(run.result, /another update is running/);
   assert.equal(s.head(), s.first);
+  assert.equal(s.live('logs/deploy.log'), null);
   holder.stdin.end('\n');
 });
 

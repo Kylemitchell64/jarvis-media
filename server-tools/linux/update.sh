@@ -320,8 +320,12 @@ main() {
 
   install -d -m 700 "$STATE" || { say "RESULT: failed - $STATE could not be made"; exit 1; }
   exec 9>"$STATE/update.lock"
-  # Not logged: the run that holds the lock writes the line.
-  flock -n 9 || { say 'RESULT: failed - another update is running, or a backup; nothing changed'; exit 1; }
+  if ! flock -n 9; then
+    flock -n "$STATE/backup.lock" true || refuse 'a backup is running, try again in a few minutes'
+    # Not logged: the update that holds the lock writes the line.
+    say 'RESULT: failed - another update is running; nothing changed'
+    exit 1
+  fi
   trap cleanup EXIT
 
   PORT=$(live_port)
