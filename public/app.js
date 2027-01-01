@@ -93,6 +93,7 @@ createApp({
       movies: [], shows: [], view: 'movies', sort: 'added',
       onlyFinished: false, // Storage: only titles watched and untouched for a while
       filter: '', // the Library's own search box: titles in Plex only
+      place: '', // one computer or drive, by the value of its choice; '' is all
     });
     const disk = ref(null);
     const libItem = ref(null);
@@ -935,7 +936,8 @@ createApp({
       const fold = foldTitle;
       const want = fold(library.filter);
       const source = library.onlyFinished ? canFree.value : library;
-      const list = (library.view === 'movies' ? source.movies : source.shows).filter(x => !want || fold(x.title).includes(want));
+      const list = (library.view === 'movies' ? source.movies : source.shows)
+        .filter(x => (!want || fold(x.title).includes(want)) && (!library.place || onPlace(x, library.place)));
       const untouched = (x) => x.lastViewedAt || x.addedAt || 0;
       if (library.sort === 'title') list.sort((a, b) => a.title.localeCompare(b.title));
       else if (library.sort === 'size') list.sort((a, b) => b.size - a.size);
@@ -943,6 +945,30 @@ createApp({
       else list.sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
       return list;
     });
+
+    // Which computer and drive each title is on (/api/places). The filter shows
+    // only when there is more than one to choose from.
+    const places = reactive({ choices: [], titles: {} });
+    const onPlace = (item, value) => places.titles[item.key]?.[value] || 0;
+    const placeOptions = computed(() => {
+      const list = library.view === 'movies' ? library.movies : library.shows;
+      return places.choices.map((c) => {
+        const count = list.filter(x => onPlace(x, c.value)).length;
+        return { ...c, count, text: `${c.part ? '\u2003' : ''}${c.label}${c.off ? ' (off)' : ''} \u00b7 ${count}` };
+      });
+    });
+    async function loadPlaces() {
+      const source = librarySource.value;
+      let data = null;
+      try {
+        const res = await fetch(`/api/places?source=${source}`);
+        if (res.ok) data = await res.json();
+      } catch { /* the filter just stays hidden */ }
+      if (source !== librarySource.value) return;
+      places.choices = data?.choices || [];
+      places.titles = data?.titles || {};
+      if (!places.choices.some(c => c.value === library.place)) library.place = '';
+    }
 
     // Storage: what has been watched and left alone for a while, and so could
     // go to free space. Only a suggestion; deleting stays one title at a time.
@@ -1667,6 +1693,7 @@ createApp({
         library.canDelete = next.canDelete;
         library.loaded = true;
         renewLibItem(source, library);
+        loadPlaces();
       } catch (err) {
         if (source === librarySource.value && seq > libraryShown) library.error = err.message;
       } finally {
@@ -1690,6 +1717,8 @@ createApp({
         library.shows = [];
         library.loaded = false;
         library.error = '';
+        places.choices = [];
+        library.place = '';
         showToast(`Library now comes from ${LIBRARY_SOURCE_LABEL[value]}`);
         loadLibrary();
       } catch (err) {
@@ -2740,6 +2769,7 @@ createApp({
       setTab, loadLibrary, openLibItem, manageOwned,
       confirmDelete,
       delMovie, delShow, delSeason, delEpisode, storage, openStorage,
+      places, placeOptions, onPlace,
       health, notice, plexHome, myList, trailer, trailerKey, providers, freeProviders,
       heroPool, heroIndex, heroGo, heroLoading, heroHold, homeFailed, offline, loadHome, detailLoading,
       goBack, inMyList, toggleMyList, openInPlex, plexNote, openHomeCard, openTrailer, detailJellyfin, openInJellyfin,

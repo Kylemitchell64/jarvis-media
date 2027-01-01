@@ -97,6 +97,8 @@ const RULES = [
   { methods: ['GET'], path: /^\/details\/(movie|tv)\/\d+$/, roles: ['owner', 'member', 'agent'] },
   { methods: ['GET'], path: /^\/collection\/\d+$/, roles: ['owner', 'member', 'agent'] },
   { methods: ['GET'], path: /^\/plex\/(library|owned|home|thumb|upcoming|recommendations)$/, roles: ['owner', 'member', 'agent'] },
+  // Which computer and drive each title is on, without paths.
+  { methods: ['GET'], path: /^\/places$/, roles: ['owner', 'member', 'agent'] },
   { methods: ['GET'], path: /^\/plex\/playable\/[^/]+$/, roles: ['owner', 'member'] },
   // At most, a member can open a title page on a TV in the house that is not
   // playing from this Plex server (a paused title is stopped first). Playback

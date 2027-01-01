@@ -548,6 +548,10 @@
           <option value="stale">Longest untouched</option>
           <option value="title">Title A–Z</option>
         </select>
+        <select class="lib-sort lib-place" v-if="places.choices.length > 1" v-model="library.place" aria-label="Filter by computer or drive">
+          <option value="">All</option>
+          <option v-for="p in placeOptions" :key="p.value" :value="p.value">{{ p.text }}</option>
+        </select>
       </div>
 
       <div v-if="library.error" class="empty state" role="status">
@@ -582,6 +586,7 @@
               <!-- Jellyfin keeps watch history per user, so it has no seen counts to show here. -->
               <span v-if="item.source === 'plex' && library.view === 'movies'">{{ item.watched ? 'Watched' : 'Unwatched' }}</span>
               <span v-else-if="item.source === 'plex'">{{ item.watchedCount }}/{{ item.episodeCount }} seen</span>
+              <span v-if="library.place && library.view === 'shows'">{{ onPlace(item, library.place) }} {{ onPlace(item, library.place) === 1 ? 'episode' : 'episodes' }} here</span>
             </div>
           </div>
         </template>

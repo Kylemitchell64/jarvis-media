@@ -35,6 +35,7 @@ Naming trap: `/api/library/*` is the qBittorrent search/add API. The Plex librar
 | `jellyfin.js` | Jellyfin client. Also reads the library a page at a time (only the fields the Library needs) and serves posters; the key is sent as a header only |
 | `jellyfinLibrary.js` | Pure function turning Jellyfin's items into the same shapes `library.js` gives the Library tab, so the page reads either |
 | `prefs.js` | Each person's Library choice (Plex or Jellyfin, Plex by default). One small JSON file per person, beside their `watchlist.json` |
+| `backups.js` | Where titles are stored and backing them up. `spread` (`GET /api/places`, members too) gives the Library's computer and drive filter and a title's page the same counts as the Storage page, never a path |
 | `qbtSync.js` | The torrent list kept by qBittorrent's sync API (`/sync/maindata`, only changes after the first call). Serves `/api/qbt/torrents` and the Plex scanner; callers within 1 s share a sync; add, pause and remove mark it stale |
 | `qbt.js`, `quality.js` | qBittorrent client and the result labelling moved unchanged from the old `server.js` |
 | `pinGuard.js` | Delete PIN check with lockout |

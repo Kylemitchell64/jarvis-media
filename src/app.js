@@ -313,11 +313,11 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
       const list = [];
       if (movies && tv) {
         const room = await roomAt(tv).catch(() => null);
-        list.push({ id: OWN, name: `${computers.name} (internal)`, how: 'direct', failing: driveHealth.failing(false), online: Boolean(room), receives: true, free: room?.free ?? 0, total: room?.total, keep: settings.lowDiskGB() * BYTES_PER_GB, movies, tv, incomplete: path.join(tv, '.jarvis-moving') });
+        list.push({ id: OWN, name: `${computers.name} (internal)`, computer: computers.name, how: 'direct', failing: driveHealth.failing(false), online: Boolean(room), receives: true, free: room?.free ?? 0, total: room?.total, keep: settings.lowDiskGB() * BYTES_PER_GB, movies, tv, incomplete: path.join(tv, '.jarvis-moving') });
       }
       // One that does not answer for a moment is still connected, and has about the room it had.
       if (extra) extraRoom = extra;
-      if (firstDrive.enabled) list.push({ id: DRIVE, name: `${computers.name} (external)`, how: 'direct', failing: driveHealth.failing(true), online: extra !== null && !firstDrive.away(), receives: true, busy: extra === undefined, ...extraRoom, keep: firstDrive.keepFreeGB * BYTES_PER_GB, movies: firstDrive.movies, tv: firstDrive.tv, incomplete: firstDrive.incomplete });
+      if (firstDrive.enabled) list.push({ id: DRIVE, name: `${computers.name} (external)`, computer: computers.name, how: 'direct', failing: driveHealth.failing(true), online: extra !== null && !firstDrive.away(), receives: true, busy: extra === undefined, ...extraRoom, keep: firstDrive.keepFreeGB * BYTES_PER_GB, movies: firstDrive.movies, tv: firstDrive.tv, incomplete: firstDrive.incomplete });
       for (const c of others) list.push({ id: c.id, name: c.name, how: 'network', failing: Boolean(c.failing), online: c.online, receives: Boolean(c.receives), free: Number(c.freeGB || 0) * BYTES_PER_GB, total: Number(c.totalGB || 0) * BYTES_PER_GB, keep: settings.lowDiskGB() * BYTES_PER_GB });
       return list;
     },
@@ -325,6 +325,11 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     downloads: downloadList,
     idle,
     libraries,
+    jellyfinFiles: async () => {
+      const { movies, episodes } = await jellyfin.listLibrary();
+      const filesOfItem = (/** @type {any} */ item) => (item.MediaSources || []).map((/** @type {any} */ s) => String(s?.Path || '')).filter(Boolean);
+      return [...movies.map((/** @type {any} */ m) => ({ title: String(m.Id), files: filesOfItem(m) })), ...episodes.map((/** @type {any} */ e) => ({ title: String(e.SeriesId), files: filesOfItem(e) }))];
+    },
     onDeleted: tidyCaptions,
     watchedElsewhere: () => jellyfin.watchedFiles().catch(() => null),
     send: async (id, { file, ...what }) => {
@@ -517,6 +522,10 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   api.use(incoming.router);
   api.use(createRestart({ name: computers.name, idle: nothingPlaying, logger, ...restartOptions }).router);
   if (!config.mainServer) api.use(backups.router);
+  // Which computer and drive each title is on: the Library's filter and a title's page. Members too.
+  api.get('/places', async (req, res) => {
+    res.json(await backups.spread(req.query.source === 'jellyfin' && jellyfin.configured ? 'jellyfin' : 'plex'));
+  });
   api.use(copyRoutes({ snapshot, keptCopies, computers }));
   api.use(setupRoutes({ rootDir: config.rootDir }));
   // The import folder for the owner's own rips, next to the Movies library.

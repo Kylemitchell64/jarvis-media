@@ -12,7 +12,6 @@ A line is removed once it is released. To report a problem or suggest something,
 
 ## Next: finding and choosing
 
-- **Library filter by drive or computer**, for libraries spread over more than one.
 - **Fuller pages for titles you have:** the same description, genres and cast as in search, and which computer or drive the title is on.
 - **Thumbs up and thumbs down** on every title, used for Recommended for you, and shared with Plex where Plex allows it.
 - **Hold a title for quick choices:** add it to My List, or do not recommend it. A title you turn down leaves the rows and is not suggested again, but search still finds it.

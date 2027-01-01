@@ -397,3 +397,35 @@ describe('late and missing answers', () => {
     assert.equal(await card.locator('.lib-storage-drive').count(), 0, 'one drive needs no list');
   }));
 });
+
+describe('the place filter', () => {
+  const movie = (/** @type {string} */ key) => ({ key, title: `Film ${key}`, year: 2000, size: GB, addedAt: Number(key) });
+  const library = async (/** @type {import('playwright-core').Page} */ page, /** @type {any} */ places) => {
+    await play(page, '/api/import', () => ({ folder: '', files: [] }));
+    await play(page, '/api/plex/library', () => ({ movies: [movie('1'), movie('2')], shows: [], canDelete: true }));
+    await play(page, '/api/places', () => places);
+    await openHome(page, `${preview.url}/?tv=1`);
+    await openLibrary(page);
+    await page.waitForSelector('text=Film 2');
+  };
+
+  it('narrows the Library to one computer or drive, and keeps the choice', () => onHome(async (page) => {
+    await library(page, {
+      choices: [{ value: 'this', label: 'Den', part: false, off: false }, { value: 'desk', label: 'Desk', part: false, off: true }],
+      titles: { 1: { this: 1 }, 2: { desk: 1 } },
+    });
+    const filter = page.locator('select.lib-place');
+    await filter.waitFor();
+    assert.deepEqual(await filter.locator('option').allInnerTexts(), ['All', 'Den \u00b7 1', 'Desk (off) \u00b7 1']);
+    await filter.selectOption('desk');
+    assert.deepEqual(await page.locator('.lib-name').allInnerTexts(), ['Film 2']);
+    await page.click('.nav-link:has-text("Home")');
+    await openLibrary(page);
+    assert.equal(await filter.inputValue(), 'desk');
+  }));
+
+  it('is not there when there is only one place', () => onHome(async (page) => {
+    await library(page, { choices: [{ value: 'this', label: 'Den', part: false, off: false }], titles: {} });
+    assert.equal(await page.locator('select.lib-place').count(), 0);
+  }));
+});
