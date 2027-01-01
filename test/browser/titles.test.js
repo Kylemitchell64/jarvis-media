@@ -82,9 +82,43 @@ it('holding OK asks what to do; a press still opens; Do not recommend keeps the 
   assert.equal(await page.locator('.detail-modal').count(), 0);
   await page.click('.hold-menu button:has-text("Do not recommend")');
   await trending(page).locator(`img[src="${first}"]`).waitFor({ state: 'detached' });
-  await page.waitForFunction((src) => document.activeElement?.querySelector('img')?.getAttribute('src') === src, second);
-  await page.click('.toast button:has-text("Undo")');
+  await page.waitForFunction(() => document.activeElement?.matches('.toast button'));
+  await page.keyboard.press('Enter');
   await trending(page).locator(`img[src="${first}"]`).waitFor();
+  await page.waitForFunction((src) => document.activeElement?.querySelector('img')?.getAttribute('src') === src, second);
+}));
+
+it('on a title page the remote reaches Undo, and Back or an arrow returns to the next card', () => onTv(async (page) => {
+  // The preview's titles have no "More Like This" of their own.
+  await page.route('**/api/details/**', async (r) => {
+    const data = await (await r.fetch()).json();
+    await r.fulfill({ json: { ...data, recommendations: data.similar } });
+  });
+  await trending(page).locator('.card').first().click();
+  const similar = page.locator('.detail-modal [data-hold][data-out]');
+  await similar.first().waitFor();
+  for (const key of ['Escape', 'ArrowDown']) {
+    const next = String(await similar.nth(1).locator('img').getAttribute('src'));
+    await similar.first().focus();
+    await similar.first().dispatchEvent('contextmenu');
+    await page.click('.hold-menu button:has-text("Do not recommend")');
+    await page.waitForFunction(() => document.activeElement?.matches('.toast button'));
+    await page.keyboard.press(key);
+    await page.locator('.toast').waitFor({ state: 'detached' });
+    await page.waitForFunction((src) => document.activeElement?.querySelector('img')?.getAttribute('src') === src, next);
+    assert.equal(await page.locator('.detail-modal').count(), 1);
+  }
+}));
+
+it('a Library card held and added to My List is saved with its poster', () => onTv(async (page) => {
+  // The preview has no Movies folder, which the import box would report as a failed request.
+  await page.route('**/api/import', (r) => r.fulfill({ json: { folder: '', files: [] } }));
+  await page.locator('.header button:has-text("Library")').first().click();
+  await page.locator('.lib-card').first().dispatchEvent('contextmenu');
+  await page.click('.hold-menu button:has-text("Add to My List")');
+  await page.locator('.toast:has-text("Added to My List")').waitFor();
+  const { items } = await (await fetch(`${preview.url}/api/watchlist`)).json();
+  assert.match(items[0].poster_path, /^\/poster\d+\.jpg$/);
 }));
 
 it('a right click and a long press of a finger open the menu, and nothing else opens', async () => {

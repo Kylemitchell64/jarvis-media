@@ -8,7 +8,7 @@
  */
 
 const { AppError } = require('./errors');
-const { HOME_ROWS } = require('./home');
+const { HOME_ROWS, inTheatersOnly } = require('./home');
 const { createWatchlists, sanitizeItem } = require('./watchlist');
 
 const RATINGS = ['up', 'down'];
@@ -54,7 +54,7 @@ async function tasteOf(tmdb, ratings) {
 /**
  * The home rows for one person: without what they turned down, what is similar
  * to it at the end, and a row that lost titles filled up from its next page.
- * @param {Parameters<typeof tasteOf>[0]} tmdb
+ * @param {Parameters<typeof inTheatersOnly>[0]} tmdb
  * @param {import('./home').HomeRow[]} rows in the order of HOME_ROWS
  * @param {Rated[]} ratings
  */
@@ -66,7 +66,10 @@ async function personalRows(tmdb, rows, ratings) {
     let items = row.items;
     if (items.some(out)) {
       const next = await tmdb.get(HOME_ROWS[i].endpoint, { ...HOME_ROWS[i].params, page: '2' }).catch(() => null);
-      items = items.concat((next?.results || []).filter((/** @type {any} */ r) => r.poster_path && !row.items.some((x) => x.id === r.id)));
+      let more = (next?.results || []).filter((/** @type {any} */ r) => r.poster_path && !row.items.some((x) => x.id === r.id));
+      // The refill keeps the row's own rule.
+      if (HOME_ROWS[i].theatersOnly) more = await inTheatersOnly(tmdb, more, false);
+      items = items.concat(more);
     }
     const kept = items.filter((item) => !out(item));
     const less = (/** @type {{ id: number }} */ item) => lower.has(keyOf(row.type, item.id));

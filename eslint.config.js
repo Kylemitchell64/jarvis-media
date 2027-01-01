@@ -42,7 +42,7 @@ module.exports = [
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'script',
-      globals: { ...globals.browser, Vue: 'readonly', JarvisLib: 'readonly', JarvisNav: 'readonly', JarvisStatus: 'readonly', module: 'readonly' },
+      globals: { ...globals.browser, Vue: 'readonly', JarvisLib: 'readonly', JarvisNav: 'readonly', JarvisStatus: 'readonly', JarvisRelease: 'readonly', module: 'readonly' },
     },
     rules: { ...sharedRules, 'no-implicit-globals': 'off' },
   },

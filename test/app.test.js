@@ -170,7 +170,7 @@ test('warmup: fills the home rows and their posters, and a refresh asks TMDB aga
   await app.api('/api/home');
   assert.equal(tmdbCalls(), afterWarm, 'a visitor after the warm costs no TMDB call');
   await app.services.warmup.warm({ refresh: true });
-  assert.equal(tmdbCalls(), afterWarm * 2, 'the timed refresh reloads every row');
+  assert.equal(tmdbCalls(), afterWarm * 2 - 1, 'the timed refresh reloads every row; release dates keep their own, longer life');
 });
 
 test('warmup: does nothing without a TMDB key, and a failed refresh keeps the old rows', async (t) => {

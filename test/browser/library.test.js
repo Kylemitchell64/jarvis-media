@@ -463,6 +463,8 @@ describe('one page for a downloaded title', () => {
 
   it('shows a member where it is, without a delete button', () => onHome(async (page) => {
     await stub(page, film({}));
+    // Someone new to this browser would get the welcome guide over the page.
+    await page.addInitScript(() => localStorage.setItem('jarvis-guide-seen:ts:m', '1'));
     await play(page, '/api/me', () => ({ id: 'ts:m', name: 'Member', login: 'm', role: 'member', can: { download: false, delete: false, manage: false, watchlist: true, libraryChoice: true, request: true }, library: 'plex', access: { mode: 'tailscale' } }));
     await openHome(page, preview.url);
     await openLibrary(page);

@@ -597,18 +597,21 @@ createApp({
         console.error('Ratings error:', err);
       }
     }
+    /** A Library or Plex card has no TMDB artwork or date of its own, which a saved list needs. */
+    const withArtwork = async (item, type) => (item.poster_path ? item : { ...item, ...await getJson(`/api/details/${type}/${item.id}`) });
     // The same thumb again takes it back.
     const rate = (item, type, value) => once(`rate:${type}:${item.id}`, async () => {
       const again = thumbOf(item, type) === value;
       try {
+        const what = again ? item : await withArtwork(item, type).catch(() => item);
         const res = await fetch(`/api/ratings/${type}/${item.id}`, again ? { method: 'DELETE' } : {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             rating: value,
-            title: item.title || item.name,
-            poster_path: item.poster_path,
-            year: (item.release_date || item.first_air_date || item.year || '').slice(0, 4),
+            title: what.title || what.name,
+            poster_path: what.poster_path,
+            year: (what.release_date || what.first_air_date || what.year || '').slice(0, 4),
           }),
         });
         const data = await res.json();
@@ -645,6 +648,12 @@ createApp({
       if (!t) return '';
       return torrentDone(t) ? 'Downloaded' : `Downloading ${Math.floor(t.progress * 100)}%`;
     }
+
+    // --- Films that are not out yet (release.js) ---
+    const releaseText = (item) => JarvisRelease.releaseNotice(JarvisRelease.releaseState(item));
+    const notOut = (item, type) => type === 'movie' && JarvisRelease.releaseState(item).state === 'upcoming';
+    // The one label a poster has room for.
+    const posterLabel = (item, type) => ownedLabel(item, type) || (notOut(item, type) ? 'Not out yet' : '');
 
     // --- Matching qBittorrent torrents to a title ---
     // Release names start with the title and usually carry the year, which tells two films of one name apart.
@@ -734,7 +743,9 @@ createApp({
     const homeFailed = computed(() => !!catalogError.value && !trendingMovies.value.length && !loading.trendingMovies);
     const heroHold = ref(false);
     const pageHidden = ref(document.hidden);
-    const sheetOpen = computed(() => !!(liveOn.value || detail.value || libItem.value || trailer.value || del.show || rm.show || notif.open || settingsPanel.open || storage.open || connectOpen.value || about.open || guide.open));
+    /** The held title while its menu is up. */
+    const holding = ref(null);
+    const sheetOpen = computed(() => !!(holding.value || liveOn.value || detail.value || libItem.value || trailer.value || del.show || rm.show || notif.open || settingsPanel.open || storage.open || connectOpen.value || about.open || guide.open));
     const heroAuto = computed(() => !isTV && !REDUCED_MOTION && !pageHidden.value && !sheetOpen.value && !heroHold.value && heroPool.value.length > 1);
     function heroGo(i) {
       const n = heroPool.value.length;
@@ -818,6 +829,10 @@ createApp({
       });
     });
 
+    // Why the open film cannot be had yet. Not said of one that is here or on its way.
+    const detailNotice = computed(() => (detail.value?.media_type === 'movie' && !detailOwned.value && !libItem.value && !detailJellyfin.value && !detailTorrents.value.length
+      ? releaseText(detail.value) : ''));
+
     const detailMissing = computed(() => detailSeasons.value.filter(s => s.missingList.length));
 
     // Movies: hide anything below 1080p while a 1080p or 4K release exists. When
@@ -857,7 +872,11 @@ createApp({
     const byRank = (a, b) => scopeGroup(a) - scopeGroup(b) || (b.rank ?? 0) - (a.rank ?? 0);
     // The best of the rows on screen, wherever it sits: while sites are still
     // answering, a better one can arrive below the first.
-    const bestSource = computed(() => visibleSources.value.reduce((best, r) => (!best || byRank(r, best) < 0 ? r : best), null));
+    // A file far too small for the film's length is listed, but never recommended.
+    const fullSize = computed(() => visibleSources.value.filter(r => !r.tooSmall));
+    const bestSource = computed(() => fullSize.value.reduce((best, r) => (!best || byRank(r, best) < 0 ? r : best), null));
+    const mostSeeds = computed(() => Math.max(...fullSize.value.map(r => r.nbSeeders)));
+    const topScore = computed(() => Math.max(...fullSize.value.map(r => r.quality.score)));
     const hiddenSources = computed(() => sources.season !== null ? 0 : sources.results.length - visibleSources.value.length);
     const hiddenSingles = computed(() => {
       const { packs, singles } = seasonResults.value;
@@ -890,17 +909,18 @@ createApp({
     const qualityNotice = computed(() => {
       if (!lowQualityMovie.value) return '';
       const name = detail.value.title || 'This movie';
-      // 1080p copies appear once a movie is out digitally (TMDB release type 4),
-      // so judge "new" by that date; without one, by its first release.
-      const us = (detail.value.release_dates?.results || []).find(r => r.iso_3166_1 === 'US')?.release_dates || [];
-      const digital = us.filter(r => r.type === 4).map(r => Date.parse(r.release_date)).filter(Number.isFinite).sort()[0];
+      // 1080p copies appear once a movie is out digitally, so judge "new" by that
+      // date; without one, by its first release.
+      const release = JarvisRelease.releaseState(detail.value);
+      const digital = Date.parse(release.digitalDate);
       const first = Date.parse(detail.value.release_date || '');
       const day = 24 * 3600 * 1000;
-      const age = Date.now() - (digital ?? first);
-      if (!digital && Number.isFinite(first) && Date.now() - first < 150 * day) {
+      const soon = release.state === 'upcoming' || release.state === 'theaters'
+        || (release.state !== 'digital' && Number.isNaN(digital) && Date.now() - first < 150 * day);
+      if (soon) {
         return `No 1080p release of ${name} yet. It isn't out on digital yet; 1080p copies usually appear within days of its streaming or digital release. Check back later.`;
       }
-      if (digital && age < 45 * day) {
+      if (Date.now() - digital < 45 * day) {
         return `No 1080p release of ${name} yet. It came out on digital recently, and higher quality usually turns up within a few weeks. Check back later.`;
       }
       return `No 1080p release of ${name} on the search sources Jarvis can reach right now. A better copy may exist on sites that aren't available, so try again in a few days.`;
@@ -1008,11 +1028,11 @@ createApp({
         return { ...c, count, text: `${c.part ? '\u2003' : ''}${c.label}${c.off ? ' (off)' : ''} \u00b7 ${count}` };
       });
     });
-    async function loadPlaces() {
+    async function loadPlaces(fresh = false) {
       const source = librarySource.value;
       let data = null;
       try {
-        const res = await fetch(`/api/places?source=${source}`);
+        const res = await fetch(`/api/places?source=${source}${fresh ? '&fresh=1' : ''}`);
         if (res.ok) data = await res.json();
       } catch { /* the filter just stays hidden */ }
       if (source !== librarySource.value) return;
@@ -1062,14 +1082,30 @@ createApp({
     // One toast at a time: a new one restarts the timer instead of being hidden
     // early by the previous one's. Failures get the error style.
     let toastTimer = null;
+    /** On a TV, where the remote goes back to from a message with Undo. */
+    let afterToast = null;
+    const onMessage = () => !!document.activeElement?.closest('.toast');
+    function closeToast() {
+      clearTimeout(toastTimer);
+      toast.show = false;
+      if (onMessage()) {
+        document.activeElement.blur();
+        afterToast?.();
+      }
+      afterToast = null;
+    }
     const FAILURE = /^(failed|error|could not|couldn't|not enough|too many|wrong pin)|refused|expired|offline/i;
     function showToast(msg, undo = null) {
+      closeToast();
       toast.undo = undo;
       toast.message = msg;
       toast.error = FAILURE.test(msg);
       toast.show = true;
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => { toast.show = false; }, undo ? 8000 : toast.error ? 5000 : 3000);
+      toastTimer = setTimeout(closeToast, undo ? 8000 : toast.error ? 5000 : 3000);
+      if (undo && isTV) {
+        afterToast = JarvisNav.bookmark();
+        nextTick(() => document.querySelector('.toast button')?.focus({ preventScroll: true }));
+      }
     }
 
     function formatBytes(bytes) {
@@ -1090,7 +1126,6 @@ createApp({
       const id = Object.entries(owned[type === 'tv' ? 'shows' : 'movies']).find(([, mine]) => mine.key === card.libraryKey)?.[0];
       return { id: Number(id) || null, media_type: type, title: card.title };
     };
-    const holding = ref(null);
     let afterHold = null;
     document.addEventListener('jarvis-hold', (event) => {
       const el = event.target;
@@ -1125,11 +1160,12 @@ createApp({
       await rate(item, type, 'down');
       el.classList.remove('card-leaving'); // still there when saving failed
       if (thumbOf(item, type) !== 'down') return;
-      showToast('Not recommended any more', () => rate(item, type, 'down'));
       await nextTick();
-      if (!leaves) return;
-      if (next?.isConnected) next.focus();
-      else if (isTV) JarvisNav.focusFirst();
+      if (leaves) {
+        if (next?.isConnected) next.focus();
+        else if (isTV) JarvisNav.focusFirst();
+      }
+      showToast('Not recommended any more', () => rate(item, type, 'down'));
     });
 
     // --- Back handling ---
@@ -1188,6 +1224,7 @@ createApp({
 
     // What every close button and the Back key call.
     function goBack() {
+      if (onMessage()) { closeToast(); return true; }
       if (layers > 0) { history.back(); return true; }
       return closeTop();
     }
@@ -1622,15 +1659,17 @@ createApp({
       if (!item) return;
       const saved = inMyList(item, type);
       try {
+        const what = saved ? item : await withArtwork(item, type);
         const res = await fetch(`/api/watchlist/${type}/${item.id}`, saved ? { method: 'DELETE' } : {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            title: item.title || item.name,
-            poster_path: item.poster_path,
-            backdrop_path: item.backdrop_path,
-            year: (item.release_date || item.first_air_date || '').slice(0, 4),
-            vote_average: item.vote_average,
+            title: what.title || what.name,
+            poster_path: what.poster_path,
+            backdrop_path: what.backdrop_path,
+            year: (what.release_date || what.first_air_date || '').slice(0, 4),
+            vote_average: what.vote_average,
+            release_date: what.release_date,
           }),
         });
         const data = await res.json();
@@ -1856,7 +1895,7 @@ createApp({
         library.canDelete = next.canDelete;
         library.loaded = true;
         renewLibItem(source, library);
-        loadPlaces();
+        loadPlaces(skipCache);
       } catch (err) {
         if (source === librarySource.value && seq > libraryShown) library.error = err.message;
       } finally {
@@ -2524,6 +2563,7 @@ createApp({
           if (name) params.set('title', name);
           const movieYear = detail.value?.media_type === 'movie' ? Number(String(detail.value.release_date || '').slice(0, 4)) : 0;
           if (movieYear) params.set('year', movieYear);
+          if (detail.value?.media_type === 'movie') params.set('type', 'movie');
           if (sources.season !== null) params.set('season', sources.season);
           if (epRuntime && sources.total) {
             params.set('epRuntime', epRuntime);
@@ -2934,7 +2974,7 @@ createApp({
       openDetail, findSources, download, toggleSourceDetail,
       loadTorrents, refreshHotPicks, openBrowse, loadMoreBrowse,
       owned, library, disk, space, libItem, openSeasons, del, pinInput,
-      plexThumb, hideOwned, ownedLabel, detailOwned, airedSeasons, detailSeasons, detailMissing, getMissing, findSeason, catchUp,
+      plexThumb, hideOwned, ownedLabel, posterLabel, notOut, releaseText, detailNotice, mostSeeds, topScore, detailOwned, airedSeasons, detailSeasons, detailMissing, getMissing, findSeason, catchUp,
       visibleSources, bestSource, hiddenSources, hiddenSingles, seasonResults, episodeChosen, toggleEpisode, partialPack, audioUnstated, checkAudio, shownSizeGB, showBundle, hasComplete, allSeasonsWanted, catchUpState, qualityNotice, setSeeding,
       sortedLibrary, libraryTotals, canFree, showCanFree, STALE_DAYS, formatRes, formatDate,
       setTab, loadLibrary, openLibItem, copy, plexKey,
@@ -2942,7 +2982,7 @@ createApp({
       delMovie, delShow, delSeason, delEpisode, storage, openStorage,
       places, placeOptions, onPlace,
       thumbOf, rate, turnedDown, turnedDownKeys,
-      held, heldCopy, heldCard, holding, holdList, holdUp, holdDislike, holdDetails,
+      closeToast, held, heldCopy, heldCard, holding, holdList, holdUp, holdDislike, holdDetails,
       health, notice, plexHome, myList, trailer, trailerKey, providers, freeProviders,
       heroPool, heroIndex, heroGo, heroLoading, heroHold, homeFailed, offline, loadHome, detailLoading,
       goBack, inMyList, toggleMyList, openInPlex, plexNote, openHomeCard, openTrailer, detailJellyfin, openInJellyfin,

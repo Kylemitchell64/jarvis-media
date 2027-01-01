@@ -11,6 +11,8 @@
  *   data-nav-group  a section with its own side buttons
  *   data-nav-side   a side button (Clear, See all): Up and Down pass it by, and
  *                   Right from the end of the section's first row reaches it
+ *   data-nav-message  a message with a button: the only layer while it has the focus,
+ *                   and any arrow closes it, as Back does
  *
  * Exposes window.JarvisNav:
  *   isTV          true on a TV (the Jarvis TV app, a TV browser, or ?tv=1)
@@ -48,6 +50,8 @@
 
   /** The topmost open layer (sheet or dialog), or the whole page. */
   function scope() {
+    const message = document.activeElement?.closest('[data-nav-message]');
+    if (message) return message;
     let top = null;
     for (const layer of document.querySelectorAll('[data-layer]')) {
       if (!top || Number(layer.dataset.layer) >= Number(top.dataset.layer)) top = layer;
@@ -436,6 +440,12 @@
     if (el && el === trail[0]) place = el.getBoundingClientRect();
     const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
     const direction = ARROWS[event.key];
+
+    if (el?.closest('[data-nav-message]') && (direction || (event.repeat && isPress(event)))) {
+      event.preventDefault();
+      if (direction) window.JarvisNav.back?.();
+      return;
+    }
 
     if (isPress(event)) {
       if (event.repeat && keyDown) { event.preventDefault(); return; }

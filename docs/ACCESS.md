@@ -40,7 +40,7 @@ Tailscale Serve terminates HTTPS with a certificate for the PC's tailnet name an
 | | owner | member | agent |
 |---|---|---|---|
 | Browse, search the catalog, view the library, play | ✓ | ✓ | read only |
-| Their own My List, notifications | ✓ | ✓ | |
+| Their own My List, thumbs, notifications | ✓ | ✓ | |
 | See download progress | ✓ | ✓ | ✓ |
 | Find and add downloads, delete, change settings | ✓ | | |
 | Stack, sources, settings status | ✓ | | ✓ |

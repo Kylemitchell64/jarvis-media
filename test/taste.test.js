@@ -59,3 +59,18 @@ test('thumbs: each person\'s own, checked, kept in a file, and Recommended for y
   await app.api('/api/ratings/movie/101', { method: 'DELETE', headers: { ...as('member'), 'x-requested-with': 'jarvis' } });
   assert.deepEqual(await recommended('member'), [101, 103, 102]);
 });
+
+test('thumbs: Now in Theaters is only filled up with films still in theaters', async () => {
+  const at = HOME_ROWS.findIndex((r) => r.theatersOnly);
+  const recent = new Date(Date.now() - 10 * 24 * 3600 * 1000).toISOString();
+  const dates = (/** @type {number} */ type) => ({ value: { results: [{ iso_3166_1: 'US', release_dates: [{ type, release_date: recent }] }] }, fresh: true });
+  const tmdb = {
+    get: async (/** @type {string} */ endpoint) => ({ results: endpoint.endsWith('/similar') ? [] : [item(2), item(3)] }),
+    // 2 is out on digital, 3 is only in theaters.
+    peek: (/** @type {string} */ endpoint) => dates(endpoint === '/movie/2/release_dates' ? 4 : 3),
+  };
+  const row = { key: null, title: 'Now in Theaters', type: /** @type {const} */ ('movie'), items: [item(1), item(4)] };
+  const rows = HOME_ROWS.map((_, i) => (i === at ? row : { ...row, items: [] }));
+  const result = await personalRows(tmdb, rows, /** @type {any} */ ([{ ...item(1), media_type: 'movie', rating: 'down' }]));
+  assert.deepEqual(ids(result[at].items), [4, 3]);
+});

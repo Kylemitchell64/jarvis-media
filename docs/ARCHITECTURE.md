@@ -8,9 +8,9 @@ server.js ── src/app.js (createApp)
    guards: hostGuard → securityHeaders → express.json → originGuard → rate limit
    ├─ routes/catalog.js    /api/home, trending, popular, search, details, discover, now-playing, top-rated ─► src/tmdb.js ─► TMDB
    ├─ routes/downloads.js  /api/qbt/*, /api/library/*                                                ─► src/qbt.js  ─► qBittorrent :8080
-   ├─ routes/plex.js       /api/plex/library, owned, home, thumb, show, delete                       ─► src/plex.js ─► Plex :32400
-   ├─ routes/jellyfin.js   /api/jellyfin/library, thumb, item (read only)                            ─► src/jellyfin.js ─► Jellyfin :8096
-   └─ routes/system.js     /api/health, disk, notify/test, watchlist, tv   and   /tv.apk
+   ├─ routes/plex.js       /api/plex/library, owned, home, thumb, info, show, delete                 ─► src/plex.js ─► Plex :32400
+   ├─ routes/jellyfin.js   /api/jellyfin/library, thumb, item, info (read only)                      ─► src/jellyfin.js ─► Jellyfin :8096
+   └─ routes/system.js     /api/health, disk, notify/test, watchlist, ratings, tv   and   /tv.apk
    static: public/ (index.html, app.js, nav.js, style.css), /vendor/vue.js from node_modules
 ```
 
@@ -26,7 +26,7 @@ Naming trap: `/api/library/*` is the qBittorrent search/add API. The Plex librar
 | `http.js` | `createRequest`: per-attempt timeout (headers only with `stream: true`), retries with exponential backoff and jitter for GET/HEAD only, honours `Retry-After`. `CircuitBreaker` |
 | `cache.js` | `TtlCache`: TTL, LRU bound, one loader call per key for concurrent callers, stale-if-error, `refresh` for background warms |
 | `tmdb.js` | TMDB client: cache + retry + breaker. A 404 is an answer, not an outage |
-| `home.js` | The home screen's rows (`HOME_ROWS`) and `loadHomeRows`, used by `/api/home` and the warmup |
+| `home.js` | The home screen's rows (`HOME_ROWS`) and `loadHomeRows`, used by `/api/home` and the warmup. Now in Theaters is filtered by cached release dates (`public/release.js`, shared with the page) |
 | `warmup.js` | Refreshes the home rows every 12 minutes (inside the 15-minute TTL) and puts their posters on disk, starting 5 s after launch |
 | `plex.js` | Plex client. Holds the token (registry or `PLEX_TOKEN`); it is sent as a header only |
 | `plexPlayer.js` | Brings the Plex app on one TV to a title, with companion commands through the local Plex server. Picks a local player by the TV's address, does nothing when that is not clear, and leaves alone one that is playing from this server. Playback from another source (a shared server, Plex's own streaming titles) is not detected, so such a player looks idle |
@@ -91,7 +91,7 @@ Vue 3 without a build step: `index.html` is the template, `app.js` the logic, `n
 - **Holding a title**: cards that open a title carry `v-hold` (`.out` on suggestions, which leave when turned down). `nav.js` tells a long press of OK or a finger, a right click or the menu key from a press, and `app.js` shows the menu. Such a card opens on release.
 - **Layers and Back**: every sheet, dialog and non-home tab is a layer. Opening one calls `pushLayer()` (a history entry); every close control calls `goBack()`. The browser Back button, Escape and the TV remote's Back all end up in `closeTop()`. Overlays carry `data-layer="N"`; the highest N is where arrow keys navigate.
 - **Focus**: anything clickable that is not a button needs `tabindex="0"` and `role="button"`; Enter and Space open it. `data-autofocus` marks what a layer focuses first (on a TV, and on a phone when a sheet opens). Focus returns to the opener when a layer closes, or to the card now in its place in the row.
-- **Arrows**: the template steers `nav.js` with attributes, not with code per page: `data-nav-bar` (header, notice, tab bar), `data-nav-row` (a row or grid of cards, which is re-entered on the card left), `data-nav-group` and `data-nav-side` (a section and its side buttons, which Up and Down pass by and Right reaches). Give a new row or side button the same.
+- **Arrows**: the template steers `nav.js` with attributes, not with code per page: `data-nav-bar` (header, notice, tab bar), `data-nav-row` (a row or grid of cards, which is re-entered on the card left), `data-nav-group` and `data-nav-side` (a section and its side buttons, which Up and Down pass by and Right reaches) and `data-nav-message` (a message with a button, such as Undo). Give a new row or side button the same.
 - **TV mode**: `nav.js` adds `html.tv` when the user agent is a TV, the Jarvis TV app, or the URL has `?tv=1`.
 - **Something is down**: `status.js` words the one line from health, the tunnel and the other computers. `sw.js` keeps only `offline.html`, shown by the installed app when nothing answers (not registered in the TV app).
 - **Artwork backgrounds**: `.art` layers under a veil of the theme's background (`--veil`, contrast tested in `theme.test.js`). Pages use the small `soft` and `softposter` image presets; no blur is involved. `html.no-art` (OLED, or the switch in Settings) turns them off.
