@@ -38,10 +38,19 @@ async function onHome(size, run) {
   }
 }
 
-/** Notes every element focus lands on, and how wide it was at that moment. @param {Page} page */
+/**
+ * Notes every element focus lands on, and how wide it was at that moment, and
+ * each property of the search box that starts to animate.
+ *
+ * @param {Page} page
+ */
 const watchFocus = (page) => page.evaluate(() => {
   const log = /** @type {{ name: string, width: number }[]} */ ([]);
-  Object.assign(window, { focusLog: log });
+  const animated = /** @type {string[]} */ ([]);
+  Object.assign(window, { focusLog: log, animated });
+  document.addEventListener('transitionrun', (event) => {
+    if (/** @type {HTMLElement} */ (event.target).matches('.search-box')) animated.push(event.propertyName);
+  });
   document.addEventListener('focusin', (event) => {
     const el = /** @type {HTMLElement} */ (event.target);
     log.push({ name: el.closest('.search-box') ? 'search' : el.className, width: el.getBoundingClientRect().width });
@@ -58,12 +67,14 @@ describe('opening the search box', () => {
     for (let i = 0; i < 10; i += 1) {
       await page.focus('.search-toggle');
       await focusLog(page);
+      await page.evaluate(() => /** @type {any} */ (window).animated.splice(0));
       await page.keyboard.press('Enter');
       await hasFocus(page, BOX);
-      // The opening is still animated.
-      assert.ok(await page.evaluate(() => document.querySelector('.search-box')?.getAnimations().length), 'no opening animation');
       await page.waitForTimeout(450); // past the animation: focus has to stay
       await hasFocus(page, BOX);
+      // The opening is still animated. Read from the events: asking for running
+      // animations races a slow machine, which may only ask once it is over.
+      assert.ok(await page.evaluate(() => /** @type {any} */ (window).animated.includes('clip-path')), 'no opening animation');
       await page.keyboard.type('a');
       assert.equal(await page.inputValue(BOX), 'a');
       const seen = await focusLog(page);
@@ -117,7 +128,7 @@ describe('searching while the keyboard is still composing', () => {
       await page.click('.search-toggle');
       await hasFocus(page, BOX);
       await compose(page, 'spid', (typed) => page.waitForSelector(`.row-title:text-is('Results for "${typed}"')`));
-      await page.waitForSelector('.search-grid >> text=Found spid');
+      await page.waitForSelector('.search-grid img[alt="Found spid"]');
       await page.fill(BOX, '');
       await page.waitForSelector('.search-grid', { state: 'detached' });
     }));
