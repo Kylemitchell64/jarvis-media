@@ -108,10 +108,20 @@
       </div>
     </header>
 
-    <main id="content" tabindex="-1">
-    <div class="notice" v-if="notice && tab === 'home' && !detail && !offline" role="status">{{ notice }}</div>
-    <div class="notice" data-nav-bar v-if="health?.mainServer && !detail && !offline" role="status">This computer stores files and downloads for the main server. <a :href="health.mainServer">Open the main server</a></div>
-    <div class="offline" v-if="offline" role="status">Can't reach the Jarvis server. Check that Tailscale is on. Retrying…</div>
+    <!-- Soft artwork behind the Library, or behind every page by choice: of the selected title, or the first one (style.css). -->
+    <div class="art art-page" aria-hidden="true" v-if="look.choice.artEverywhere || (tab === 'library' && !searchQuery)">
+      <transition name="art-fade"><div class="art-img" v-if="pageArt" :key="pageArt" :style="{ backgroundImage: 'url(' + pageArt + ')' }"></div></transition>
+    </div>
+
+    <main id="content" tabindex="-1" @focusin="pickArt" @pointerover="pickArt">
+    <div class="notice down" data-nav-bar v-if="down.text && !sheetOpen && !offline" role="status">
+      {{ down.text }}
+      <button v-if="can.manage && down.here && restart.computer" @click="restartNow('computer')">{{ restart.ask === 'computer' ? 'Press again to restart the computer' : 'Restart' }}</button>
+      <button @click="closeDown">Close</button>
+    </div>
+    <div class="notice" v-if="notice && !down.text && tab === 'home' && !detail && !offline" role="status">{{ notice }}</div>
+    <div class="notice" data-nav-bar v-if="health?.mainServer && !down.text && !detail && !offline" role="status">This computer stores files and downloads for the main server. <a :href="health.mainServer">Open the main server</a></div>
+    <div class="offline" v-if="offline" role="status">Can't reach the Jarvis server. Check that Tailscale is on. Retrying…<a v-if="tailscaleLink" :href="tailscaleLink">Open Tailscale</a></div>
 
     <!-- Home Tab -->
     <div v-if="tab === 'home' || searchQuery">
@@ -698,6 +708,9 @@
     </div>
 
     <div class="detail-backdrop" data-layer="1" v-if="detail" @click.self="goBack">
+      <div class="art art-title" aria-hidden="true">
+        <div class="art-img" v-if="titleArt" :style="{ backgroundImage: 'url(' + titleArt + ')' }"></div>
+      </div>
       <div class="detail-modal" role="dialog" aria-modal="true" :aria-label="detail.title || detail.name">
         <div class="detail-hero" :style="{ backgroundImage: 'url(' + (backdrop(detail.backdrop_path) || (libItem ? libThumb(libItem) : '')) + ')' }">
           <button class="detail-close" @click="goBack" aria-label="Close">&times;</button>
@@ -725,8 +738,8 @@
             <button v-if="detailNotice && detail.id" class="btn btn-white" data-autofocus @click="toggleMyList(detail, detail.media_type)">
               {{ inMyList(detail, detail.media_type) ? '&#10003; In My List' : '+ My List' }}
             </button>
-            <button v-if="plexKey" class="btn btn-white" data-autofocus @click="openInPlex(plexKey)">&#9654; Play in Plex</button>
-            <button v-if="libItem?.jellyfinUrl || detailJellyfin" :class="['btn', plexKey ? 'btn-gray' : 'btn-white']" :data-autofocus="plexKey ? null : ''" @click="openInJellyfin(libItem?.jellyfinUrl || detailJellyfin)">&#9654; Play in Jellyfin</button>
+            <button v-if="plexKey" :class="['btn', fromJellyfin ? 'btn-gray' : 'btn-white']" :data-autofocus="fromJellyfin ? null : ''" @click="openInPlex(plexKey)">&#9654; Play in Plex</button>
+            <button v-if="libItem?.jellyfinUrl || detailJellyfin" :class="['btn', plexKey && !fromJellyfin ? 'btn-gray' : 'btn-white']" :data-autofocus="plexKey && !fromJellyfin ? null : ''" :style="fromJellyfin ? { order: -1 } : null" @click="openInJellyfin(libItem?.jellyfinUrl || detailJellyfin)">&#9654; Play in Jellyfin</button>
             <button v-if="trailerKey" class="btn btn-gray" @click="openTrailer">Trailer</button>
             <button v-if="detail.id && !detailNotice" class="btn btn-gray" @click="toggleMyList(detail, detail.media_type)">
               {{ inMyList(detail, detail.media_type) ? '&#10003; In My List' : '+ My List' }}
@@ -1176,6 +1189,16 @@
                 <span>Performance mode<small>No blur, lighter shadows, the device's own font. Best on older TVs.</small></span>
                 <span class="switch" :class="{ on: look.choice.performance }"></span>
               </button>
+              <button class="toggle-row" role="switch" :aria-checked="look.choice.artwork && look.choice.theme !== 'oled' ? 'true' : 'false'"
+                :disabled="look.choice.theme === 'oled'" @click="setLook({ artwork: !look.choice.artwork })">
+                <span>Artwork backgrounds<small>Pictures behind title pages and the Library. OLED stays black.</small></span>
+                <span class="switch" :class="{ on: look.choice.artwork && look.choice.theme !== 'oled' }"></span>
+              </button>
+              <button class="toggle-row" role="switch" :aria-checked="look.choice.artEverywhere ? 'true' : 'false'"
+                :disabled="!look.choice.artwork || look.choice.theme === 'oled'" @click="setLook({ artEverywhere: !look.choice.artEverywhere })">
+                <span>Artwork behind every page</span>
+                <span class="switch" :class="{ on: look.choice.artEverywhere && look.choice.artwork && look.choice.theme !== 'oled' }"></span>
+              </button>
               <div class="toggle-row" style="cursor: default">
                 <span>Text size</span>
                 <span class="seg" role="radiogroup" aria-label="Text size">
@@ -1453,6 +1476,7 @@
 
   <script src="/vendor/vue.js"></script>
   <script src="/release.js"></script>
+  <script src="/status.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

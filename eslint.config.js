@@ -25,6 +25,11 @@ module.exports = [
     rules: sharedRules,
   },
   {
+    files: ['public/sw.js'],
+    languageOptions: { ecmaVersion: 2022, sourceType: 'script', globals: globals.serviceworker },
+    rules: sharedRules,
+  },
+  {
     // Browser tests drive a real page: the functions passed to page.evaluate run in the browser.
     files: ['test/browser/**/*.js'],
     languageOptions: { ecmaVersion: 2023, sourceType: 'commonjs', globals: { ...globals.node, ...globals.browser } },
@@ -33,10 +38,11 @@ module.exports = [
   {
     // Browser code: plain scripts, no bundler. Vue comes from /vendor/vue.js.
     files: ['public/**/*.js'],
+    ignores: ['public/sw.js'],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'script',
-      globals: { ...globals.browser, Vue: 'readonly', JarvisLib: 'readonly', JarvisNav: 'readonly', JarvisRelease: 'readonly', module: 'readonly' },
+      globals: { ...globals.browser, Vue: 'readonly', JarvisLib: 'readonly', JarvisNav: 'readonly', JarvisStatus: 'readonly', JarvisRelease: 'readonly', module: 'readonly' },
     },
     rules: { ...sharedRules, 'no-implicit-globals': 'off' },
   },

@@ -14,7 +14,9 @@
  * @typedef {{ key: string, title: string, year: number | null, tmdbId: number | null, thumb: string, size: number,
  *   episodeCount: number, watchedCount: number, addedAt: number, lastViewedAt: number, seasons: Season[], slug: string }} Show
  * @typedef {{ type: 'movie' | 'show' | 'season' | 'episode', title: string, size: number, files: string[] }} Deletable
- * @typedef {{ ts: number, movies: Movie[], shows: Show[], index: Map<string, Deletable>, hidden: Set<string> }} Library
+ * @typedef {{ type: 'movie' | 'tv', tmdbId: number, title: string, year: string, value: number, at: number }} Stars
+ * @typedef {{ ts: number, movies: Movie[], shows: Show[], index: Map<string, Deletable>, hidden: Set<string>, stars: Map<string, Stars> }} Library
+ *   stars: the owner's ratings by ratingKey. Apart from movies and shows, which every person is sent.
  */
 
 /** @param {any} item */
@@ -67,6 +69,14 @@ async function buildLibrary(plexJson, now = Date.now, isHidden = () => false) {
   const index = new Map();
   /** Plex's keys of what is left out. @type {Set<string>} */
   const hidden = new Set();
+  /** @type {Map<string, Stars>} */
+  const stars = new Map();
+  /** @param {'movie' | 'tv'} type @param {any} item */
+  const rated = (type, item) => {
+    const tmdbId = tmdbIdOf(item);
+    if (typeof item.userRating !== 'number' || !tmdbId) return;
+    stars.set(String(item.ratingKey), { type, tmdbId, title: item.title || 'Untitled', year: item.year ? String(item.year) : '', value: item.userRating, at: item.lastRatedAt || 0 });
+  };
 
   for (const section of sections) {
     const sectionKey = String(section.key);
@@ -80,6 +90,7 @@ async function buildLibrary(plexJson, now = Date.now, isHidden = () => false) {
           continue;
         }
         const size = sizeOf(m);
+        rated('movie', m);
         movies.push({
           key: String(m.ratingKey),
           title: m.title || 'Untitled',
@@ -107,6 +118,7 @@ async function buildLibrary(plexJson, now = Date.now, isHidden = () => false) {
       /** @type {Map<string, Show>} */
       const showMap = new Map();
       for (const s of showItems) {
+        rated('tv', s);
         /** @type {Show} */
         const show = {
           key: String(s.ratingKey),
@@ -209,7 +221,7 @@ async function buildLibrary(plexJson, now = Date.now, isHidden = () => false) {
     }
   }
 
-  return { ts: now(), movies, shows: shows.filter((s) => !hidden.has(s.key)), index, hidden };
+  return { ts: now(), movies, shows: shows.filter((s) => !hidden.has(s.key)), index, hidden, stars };
 }
 
 /**

@@ -83,9 +83,37 @@ test('theme: every theme and accent keeps text readable', () => {
   }
 });
 
+/** The veil over one picture colour. @param {string} bg @param {number} veil @param {number} picture 0 or 255 */
+function over(bg, veil, picture) {
+  const channel = (/** @type {number} */ i) => Math.round(parseInt(bg.slice(i, i + 2), 16) * veil + picture * (1 - veil));
+  return `#${[1, 3, 5].map((i) => channel(i).toString(16).padStart(2, '0')).join('')}`;
+}
+
+test('theme: text over artwork stays readable, over a white picture and a black one', () => {
+  const { api } = loadTheme();
+  for (const theme of api.themes.map((/** @type {{ id: string }} */ t) => t.id)) {
+    const t = api.tokens({ ...api.defaults, theme });
+    for (const picture of [0, 255]) {
+      const surface = over(t['--bg'], Number(t['--veil']), picture);
+      assert.ok(contrast(t['--text'], surface) >= AA_BODY, `${theme} over ${picture}: text`);
+      // Muted text is drawn as dim over artwork (style.css).
+      assert.ok(contrast(t['--text-dim'], surface) >= AA_BODY, `${theme} over ${picture}: dim text`);
+    }
+  }
+});
+
+test('theme: artwork is off for OLED and when switched off', () => {
+  const { api, classes } = loadTheme();
+  assert.ok(!classes.has('no-art'));
+  api.set({ theme: 'oled' });
+  assert.ok(classes.has('no-art'));
+  api.set({ theme: 'cinema', artwork: false });
+  assert.ok(classes.has('no-art'));
+});
+
 test('theme: defaults to Cinema, which matches the stylesheet fallback', () => {
   const { api, props, classes } = loadTheme();
-  assert.deepEqual({ ...api.get() }, { theme: 'cinema', accent: 'classic', glass: true, performance: false, textSize: 'normal' });
+  assert.deepEqual({ ...api.get() }, { theme: 'cinema', accent: 'classic', glass: true, performance: false, textSize: 'normal', artwork: true, artEverywhere: false });
   assert.equal(props['--bg'], '#000000');
   assert.equal(props['--primary'], '#f5f5f7');
   assert.equal(props['--glass'], 'saturate(180%) blur(30px)');
@@ -102,7 +130,7 @@ test('theme: choices are saved, and bad saved values fall back to defaults', () 
   assert.ok(again.classes.has('text-large'));
 
   const junk = loadTheme({ stored: { theme: 'neon', accent: 'plaid', textSize: 'huge', glass: 'yes' } });
-  assert.deepEqual({ ...junk.api.get() }, { theme: 'cinema', accent: 'classic', glass: true, performance: false, textSize: 'normal' });
+  assert.deepEqual({ ...junk.api.get() }, { theme: 'cinema', accent: 'classic', glass: true, performance: false, textSize: 'normal', artwork: true, artEverywhere: false });
 });
 
 test('theme: performance mode drops blur and the web font; System follows the device', () => {

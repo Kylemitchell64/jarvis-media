@@ -29,7 +29,7 @@ const TV_VERSION_FILE = 'jarvis-tv.version';
  * @param {ReturnType<typeof import('../jellyfin').createJellyfin>} [deps.jellyfin]
  * @param {{ send: (message: string) => Promise<boolean>, enabled: boolean }} deps.notifier
  * @param {ReturnType<typeof import('../watchlist').createWatchlists>} deps.watchlists
- * @param {ReturnType<typeof import('../taste').createRatings>} deps.ratings
+ * @param {Pick<ReturnType<typeof import('../taste').createRatings>, 'forUser'>} deps.ratings
  * @param {import('../pinGuard').PinGuard} deps.pinGuard
  * @param {() => Promise<string>} deps.getMachineId
  * @param {() => Promise<{ free: number, total: number } | null | undefined>} [deps.extraSpace] room on the extra drive

@@ -4,14 +4,8 @@ What is being worked on, what comes after it, and what is only an idea so far. T
 
 A line is removed once it is released. To report a problem or suggest something, open an [issue](https://github.com/Kylemitchell64/jarvis-media/issues).
 
-## Next: finding and choosing
-
-- **Thumbs up and thumbs down shared with Plex** where Plex allows it.
-- **Artwork behind title pages** instead of plain black, with text that stays easy to read.
-
 ## Later
 
-- **Connection check in the apps.** If Tailscale is off on the device you are using, Jarvis says so and helps you turn it on.
 - **Better Jellyfin setup:** skipping intros and credits, and a look at which plugins are worth having.
 - **One installer for Windows** in place of the ZIP and script.
 

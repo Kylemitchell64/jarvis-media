@@ -1,4 +1,5 @@
 :root {
+  --veil: 0.85;
   --bg: #0a0a0a;
   --bg-card: #181818;
   --bg-hover: #252525;
@@ -970,6 +971,14 @@ html.tv .sk-card { width: 138px; }
 /* The offline banner sits under the header, like the notice bar, in the theme's red. */
 .offline { position: fixed; top: 56px; left: 0; right: 0; z-index: 70; background: var(--bg-glass); border-bottom: 2px solid var(--red); color: var(--text); font-size: 13px; font-weight: 600; text-align: center; padding: 8px 16px; }
 html.tv .offline { top: var(--tv-header); }
+.offline a { color: var(--accent); margin-left: 12px; }
+/* In the page, not over it: what follows needs no room for the header. */
+.notice.down { position: relative; top: 0; margin-top: 56px; }
+/* Sticky: a TV scrolls to centre the focus. */
+html.tv .notice.down { position: sticky; top: var(--tv-header); margin-top: var(--tv-header); }
+.notice.down ~ .dl-section, .notice.down ~ div .content-no-hero, .notice.down ~ div .hero { padding-top: 24px; }
+.notice.down ~ div .hero { margin-top: 0; }
+.notice.down button { margin-left: 12px; padding: 4px 12px; border: none; border-radius: 8px; background: #1a1400; color: #fff; font: inherit; cursor: pointer; }
 
 /* --- Accessibility, tablets and reduced motion -----------------------------
    Last, so these refine the rules above. The tablet rules cover 769-1180px
@@ -1047,3 +1056,28 @@ html.tv { scroll-padding-top: var(--tv-header); }
 .hold-menu .confirm-box { display: flex; flex-direction: column; gap: 8px; }
 .card-leaving { transition: opacity 0.25s, transform 0.25s; opacity: 0; transform: scale(0.8) !important; pointer-events: none; }
 .toast button { margin-left: 12px; }
+
+/* --- Artwork backgrounds -------------------------------------------------
+   A picture held still behind the page, under a veil of the theme's own
+   background (--veil, theme.js). The veil is a plain colour, so it needs no
+   blur. Off in the OLED theme and in Settings (html.no-art). Without a picture
+   the theme's accent shows through. */
+.art { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; background: linear-gradient(135deg, var(--accent), var(--bg) 70%); }
+.art-img { position: absolute; inset: 0; background-size: cover; background-position: center top; transition: opacity 1s; }
+.art-fade-enter-from, .art-fade-leave-to { opacity: 0; }
+.art-page::after { content: ''; position: absolute; inset: 0; background: rgb(var(--bg-rgb) / var(--veil)); }
+.art-title { z-index: 0; }
+html.no-art .art { display: none; }
+/* Muted text is too faint over a picture. */
+html:not(.no-art) main, html:not(.no-art) .detail-body { --text-muted: var(--text-dim); }
+/* The hero ends in the plain background; the rows below fade from it into the picture. */
+html:not(.no-art) .content:not(.content-no-hero) { background: linear-gradient(var(--bg), transparent 200px); }
+/* A title page: the picture is clear at the top and darkened where the text is. */
+html:not(.no-art) .detail-modal { background: transparent; z-index: 1; display: flex; flex-direction: column; }
+/* Less than full height only under the desktop sheet's 2vh gap. */
+@media (min-width: 769px) { html:not(.tv):not(.no-art) .detail-modal { min-height: 98vh; } }
+html:not(.no-art) .detail-hero { background-image: none !important; flex: none; }
+html:not(.no-art) .detail-hero::after { content: none; }
+html:not(.no-art) .detail-body { flex: 1; margin-top: -140px; padding-top: 80px; background: linear-gradient(to bottom, transparent, rgb(var(--bg-rgb) / var(--veil)) 80px); }
+html.tv:not(.no-art) .detail-body { margin-top: -152px; max-width: none; }
+html.tv:not(.no-art) .detail-body > * { max-width: 804px; }

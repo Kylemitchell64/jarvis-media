@@ -11,7 +11,7 @@
   'use strict';
 
   const STORAGE_KEY = 'jarvis.appearance';
-  const DEFAULTS = { theme: 'cinema', accent: 'classic', glass: true, performance: false, textSize: 'normal' };
+  const DEFAULTS = { theme: 'cinema', accent: 'classic', glass: true, performance: false, textSize: 'normal', artwork: true, artEverywhere: false };
 
   // A theme is a backdrop palette. "line" is how strongly text colour shows
   // through for borders and tints; "link" is the accent when the accent is
@@ -66,6 +66,9 @@
   const GLASS_ALPHA = 0.72;
   const TOAST_ALPHA = 0.85;
   const HEADER_ALPHA = 0.6;
+  // How much of the background colour covers artwork: enough that text stays
+  // readable over a white picture, or in the light theme over a black one.
+  const VEIL = { dark: 0.85, light: 0.92 };
   const FONT_URL = '/fonts/inter.css'; // served by Jarvis: nothing is fetched from another site
 
   function rgb(hex) {
@@ -99,6 +102,8 @@
     if (out.textSize !== 'large') out.textSize = 'normal';
     out.glass = out.glass !== false;
     out.performance = out.performance === true;
+    out.artwork = out.artwork !== false;
+    out.artEverywhere = out.artEverywhere === true;
     return out;
   }
 
@@ -140,6 +145,7 @@
       '--toast-bg': glass ? alpha(t.raised, TOAST_ALPHA) : t.raised,
       '--header-glass': glass ? alpha(t.bg, HEADER_ALPHA) : t.bg,
       '--glass': glass ? GLASS_BLUR : 'none',
+      '--veil': String(VEIL[t.scheme]),
     };
   }
 
@@ -167,6 +173,8 @@
     root.style.colorScheme = scheme;
     root.classList.toggle('theme-light', scheme === 'light');
     root.classList.toggle('perf', current.performance);
+    // OLED is chosen for true black.
+    root.classList.toggle('no-art', !current.artwork || current.theme === 'oled');
     root.classList.toggle('no-glass', !current.glass || current.performance);
     root.classList.toggle('text-large', current.textSize === 'large');
     // Performance mode uses the device's own font instead of downloading one.

@@ -7,11 +7,18 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.Settings;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -34,13 +41,16 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.IOException;
 import java.io.InputStream;
+import java.net.ConnectException;
 import java.net.HttpURLConnection;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
 import java.net.URL;
+import javax.net.ssl.SSLException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -66,11 +76,28 @@ import java.util.concurrent.TimeUnit;
  * address is saved yet, or the saved one stops answering (the PC got a new IP
  * from the router), the app looks for the server: first by its Tailscale name,
  * then on the TV's own network.
+ *
+ * When it still cannot be reached, one screen says why (no network, Tailscale,
+ * the computer, or Jarvis) with one button, and goes away by itself once the
+ * server answers. A Tailscale that is off is first asked to connect, with its
+ * own broadcast; if that brings no VPN within a few seconds, the screen offers
+ * to open it. Neither has been tried on a TV box.
  */
 public class MainActivity extends Activity {
     private static final String PREFS = "jarvis";
     private static final String PREF_SERVER_URL = "server_url";
     private static final String PLEX_PACKAGE = "com.plexapp.android";
+    private static final String TAILSCALE_PACKAGE = "com.tailscale.ipn";
+    private static final String TAILSCALE_RECEIVER = "com.tailscale.ipn.IPNReceiver";
+    private static final String TAILSCALE_CONNECT = "com.tailscale.ipn.CONNECT_VPN";
+    /** How long Tailscale has to connect before the screen about it shows. */
+    private static final long CONNECT_WAIT_MS = 6_000;
+    /** How often the problem screen looks again. */
+    private static final long RECHECK_MS = 5_000;
+    /** A restart of Jarvis is over within this, and needs no screen of its own. */
+    private static final long LOST_CONFIRM_MS = 8_000;
+    /** A new VPN network needs a moment before names resolve through it. */
+    private static final long SETTLE_MS = 1_000;
     /** As many addresses as the server takes. */
     private static final int MAX_ADDRESSES = 8;
     private static final int BACKGROUND = Color.rgb(10, 10, 10);
@@ -98,6 +125,30 @@ public class MainActivity extends Activity {
     };
     private ExecutorService search;
 
+    private LinearLayout problemView;
+    private TextView problemMessage;
+    private Button problemButton;
+    private ConnectivityManager network;
+    /** The page is up, so coming back is a matter of showing it again. */
+    private boolean pageLoaded;
+    /** The page failed to load although the server answered: once is tried again. */
+    private boolean retriedLoad;
+    private boolean resumed;
+    private boolean waitingForVpn;
+    /** When the wait for the connect broadcast ends; 0 before it is sent. */
+    private long connectDeadline;
+    /** Only the answer to the latest check counts. */
+    private int checkNumber;
+    private final Runnable recheck = this::check;
+    private final ConnectivityManager.NetworkCallback networkCallback = new ConnectivityManager.NetworkCallback() {
+        @Override
+        public void onAvailable(Network available) {
+            NetworkCapabilities caps = network.getNetworkCapabilities(available);
+            boolean vpn = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+            main.post(() -> onNetwork(vpn));
+        }
+    };
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -109,7 +160,15 @@ public class MainActivity extends Activity {
         setupView = buildSetupView();
         root.addView(webView, matchParent());
         root.addView(setupView, matchParent());
+        problemView = buildProblemView();
+        root.addView(problemView, matchParent());
         setContentView(root);
+
+        network = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        // A VPN is not among the networks a plain request asks for.
+        network.registerNetworkCallback(
+                new NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(),
+                networkCallback);
 
         if (savedInstanceState != null && webView.restoreState(savedInstanceState) != null) {
             showWeb();
@@ -130,6 +189,8 @@ public class MainActivity extends Activity {
     /** Pauses what plays in the page while another app is on the screen. */
     @Override
     protected void onPause() {
+        resumed = false;
+        main.removeCallbacks(recheck);
         webView.onPause();
         super.onPause();
     }
@@ -139,11 +200,15 @@ public class MainActivity extends Activity {
         super.onResume();
         webView.onResume();
         tellAddresses();
+        resumed = true;
+        // Back from Tailscale or the network settings.
+        if (problemView.getVisibility() == View.VISIBLE || connectDeadline != 0) check();
     }
 
     @Override
     protected void onDestroy() {
-        main.removeCallbacks(loadTimeout);
+        main.removeCallbacksAndMessages(null);
+        network.unregisterNetworkCallback(networkCallback);
         if (search != null) search.shutdownNow();
         ((ViewGroup) webView.getParent()).removeView(webView);
         webView.destroy();
@@ -163,6 +228,7 @@ public class MainActivity extends Activity {
             search = null;
         }
         loadFailed = false;
+        pageLoaded = false;
         showWeb();
         main.removeCallbacks(loadTimeout);
         main.postDelayed(loadTimeout, LOAD_TIMEOUT_MS);
@@ -173,8 +239,170 @@ public class MainActivity extends Activity {
         main.removeCallbacks(loadTimeout);
         if (loadFailed) return;
         loadFailed = true;
-        if (!searchedThisLaunch) findServer();
-        else showSetup(getString(R.string.cannot_reach, serverUrl()));
+        // Searching the home network only helps an address on it.
+        if (!searchedThisLaunch && !ServerAddress.needsTailscale(Uri.parse(serverUrl()).getHost())) findServer();
+        else check();
+    }
+
+    // --- why the server cannot be reached ---
+
+    /** Find out what is wrong, off the UI thread, then show it or come back. */
+    private void check() {
+        main.removeCallbacks(recheck);
+        final int number = ++checkNumber;
+        final String url = serverUrl();
+        new Thread(() -> {
+            Diagnosis.Reach reach = reach(url);
+            Diagnosis.Problem problem = Diagnosis.of(hasNetwork(),
+                    ServerAddress.needsTailscale(Uri.parse(url).getHost()), tailscaleLaunch() != null, vpnActive(), reach);
+            runOnUiThread(() -> {
+                if (number == checkNumber && !isDestroyed()) answer(problem);
+            });
+        }, "jarvis-check").start();
+    }
+
+    private void answer(Diagnosis.Problem problem) {
+        if (problem == Diagnosis.Problem.TAILSCALE_OFF && connectDeadline == 0) {
+            connectDeadline = SystemClock.elapsedRealtime() + CONNECT_WAIT_MS;
+            sendBroadcast(new Intent(TAILSCALE_CONNECT)
+                    .setClassName(TAILSCALE_PACKAGE, TAILSCALE_RECEIVER)
+                    .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES));
+        }
+        if (problem != Diagnosis.Problem.NONE && SystemClock.elapsedRealtime() < connectDeadline) {
+            main.removeCallbacks(loadTimeout);
+            if (!pageLoaded) webView.setVisibility(View.INVISIBLE);
+            if (resumed) main.postDelayed(recheck, SETTLE_MS);
+            return;
+        }
+        if (problem == Diagnosis.Problem.NONE) {
+            connectDeadline = 0;
+            waitingForVpn = false;
+            if (pageLoaded) showWeb();
+            else if (!retriedLoad) {
+                retriedLoad = true;
+                connect();
+            } else showSetup(getString(R.string.cannot_reach, serverUrl()));
+            return;
+        }
+        // First run with nothing wrong on the TV's side: the address is what is missing.
+        boolean serverSide = problem == Diagnosis.Problem.SERVER_OFF || problem == Diagnosis.Problem.JARVIS_DOWN;
+        if (serverSide && !prefs.contains(PREF_SERVER_URL)) {
+            showSetup(getString(R.string.not_found));
+            return;
+        }
+        showProblem(problem);
+    }
+
+    private void showProblem(Diagnosis.Problem problem) {
+        switch (problem) {
+            case NO_NETWORK:
+                problemText(R.string.no_network, R.string.network_settings, () -> open(new Intent(Settings.ACTION_SETTINGS)));
+                break;
+            case TAILSCALE_MISSING:
+                problemText(R.string.tailscale_missing, R.string.get_tailscale,
+                        () -> open(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + TAILSCALE_PACKAGE))));
+                break;
+            case TAILSCALE_OFF:
+                problemText(R.string.tailscale_off, R.string.open_tailscale, () -> {
+                    waitingForVpn = true;
+                    open(tailscaleLaunch());
+                });
+                break;
+            case JARVIS_DOWN:
+                problemText(R.string.jarvis_down, R.string.retry, this::connect);
+                break;
+            default:
+                problemText(R.string.server_off, R.string.retry, this::connect);
+        }
+        main.removeCallbacks(loadTimeout);
+        webView.setVisibility(View.INVISIBLE);
+        setupView.setVisibility(View.GONE);
+        if (problemView.getVisibility() != View.VISIBLE) {
+            problemView.setVisibility(View.VISIBLE);
+            problemButton.requestFocus();
+        }
+        if (resumed) main.postDelayed(recheck, RECHECK_MS);
+    }
+
+    private void problemText(int message, int button, Runnable action) {
+        problemMessage.setText(message);
+        problemButton.setText(button);
+        problemButton.setOnClickListener(v -> action.run());
+    }
+
+    private void open(Intent intent) {
+        if (intent == null) return;
+        try {
+            startActivity(intent);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Toast.makeText(this, e.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private Intent tailscaleLaunch() {
+        PackageManager packages = getPackageManager();
+        Intent launch = packages.getLeanbackLaunchIntentForPackage(TAILSCALE_PACKAGE);
+        return launch != null ? launch : packages.getLaunchIntentForPackage(TAILSCALE_PACKAGE);
+    }
+
+    private void onNetwork(boolean vpn) {
+        if (vpn && waitingForVpn) {
+            waitingForVpn = false;
+            // Android may refuse this from the background; the message then says what to press.
+            startActivity(new Intent(this, MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            main.postDelayed(() -> {
+                if (!resumed) Toast.makeText(this, R.string.tailscale_connected, Toast.LENGTH_LONG).show();
+            }, 2 * SETTLE_MS);
+        }
+        if (problemView.getVisibility() == View.VISIBLE) main.postDelayed(recheck, SETTLE_MS);
+    }
+
+    private boolean hasNetwork() {
+        for (Network each : network.getAllNetworks()) {
+            NetworkCapabilities caps = network.getNetworkCapabilities(each);
+            if (caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
+        }
+        return false;
+    }
+
+    private boolean vpnActive() {
+        for (Network each : network.getAllNetworks()) {
+            NetworkCapabilities caps = network.getNetworkCapabilities(each);
+            if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
+        }
+        return false;
+    }
+
+    /** What answers at the saved address; follows the one move to the server's own https name. */
+    private static Diagnosis.Reach reach(String base) {
+        HttpURLConnection conn = null;
+        try {
+            if (probe(base) != null) return Diagnosis.Reach.JARVIS;
+            conn = (HttpURLConnection) new URL(base + "/api/health").openConnection();
+            conn.setConnectTimeout(PROBE_READ_TIMEOUT_MS);
+            conn.setReadTimeout(PROBE_READ_TIMEOUT_MS);
+            conn.setInstanceFollowRedirects(false);
+            conn.getResponseCode();
+            String moved = conn.getHeaderField("Location");
+            if (moved != null) {
+                Uri target = Uri.parse(moved);
+                if (ServerAddress.isOwnHttpsName(Uri.parse(base).getHost(), target.getScheme(), target.getHost(), target.getPort())) {
+                    return reach(ServerAddress.origin("https", target.getHost(), target.getPort()));
+                }
+            }
+            return Diagnosis.Reach.NOT_JARVIS;
+        } catch (ConnectException e) {
+            // Refused is a computer that is on with nothing listening.
+            return String.valueOf(e.getMessage()).contains("ECONNREFUSED") ? Diagnosis.Reach.NOT_JARVIS : Diagnosis.Reach.NOTHING;
+        } catch (SSLException e) {
+            return Diagnosis.Reach.NOT_JARVIS;
+        } catch (IOException e) {
+            return Diagnosis.Reach.NOTHING;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     // --- finding the server on the local network ---
@@ -202,7 +430,7 @@ public class MainActivity extends Activity {
                     prefs.edit().putString(PREF_SERVER_URL, found).apply();
                     connect();
                 } else {
-                    showSetup(getString(R.string.not_found));
+                    check();
                 }
             });
         }, "jarvis-find-server").start();
@@ -343,6 +571,8 @@ public class MainActivity extends Activity {
                 if (!loadFailed) {
                     showWeb();
                     searchedThisLaunch = false;
+                    retriedLoad = false;
+                    pageLoaded = true;
                     tellAddresses();
                 }
             }
@@ -409,13 +639,39 @@ public class MainActivity extends Activity {
         return box;
     }
 
+    /** One sentence and one button. Back opens the menu with the address in it. */
+    private LinearLayout buildProblemView() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setBackgroundColor(BACKGROUND);
+        box.setPadding(dp(96), dp(48), dp(96), dp(48));
+        box.setVisibility(View.GONE);
+
+        problemMessage = new TextView(this);
+        problemMessage.setTextColor(Color.WHITE);
+        problemMessage.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        problemMessage.setGravity(Gravity.CENTER);
+        problemMessage.setPadding(0, 0, 0, dp(28));
+
+        problemButton = new Button(this);
+        box.addView(problemMessage);
+        box.addView(problemButton, new LinearLayout.LayoutParams(dp(320), ViewGroup.LayoutParams.WRAP_CONTENT));
+        return box;
+    }
+
     private void showWeb() {
+        main.removeCallbacks(recheck);
+        problemView.setVisibility(View.GONE);
         setupView.setVisibility(View.GONE);
         webView.setVisibility(View.VISIBLE);
         webView.requestFocus();
     }
 
     private void showSetup(String message) {
+        main.removeCallbacks(recheck);
+        checkNumber++;
+        problemView.setVisibility(View.GONE);
         setupMessage.setText(message);
         // Already on the screen: someone may be typing an address.
         if (setupView.getVisibility() != View.VISIBLE) addressInput.setText(serverUrl());
@@ -438,6 +694,10 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_BACK && problemView.getVisibility() == View.VISIBLE) {
+            confirmExit();
+            return true;
+        }
         if (keyCode == KeyEvent.KEYCODE_BACK && setupView.getVisibility() != View.VISIBLE) {
             // Let the page close an open sheet or step back a screen first.
             webView.evaluateJavascript(
@@ -506,6 +766,16 @@ public class MainActivity extends Activity {
                 String current = webView.getUrl();
                 if (current == null || !current.startsWith(serverUrl())) return;
                 launchPlex(machineId, ratingKey);
+            });
+        }
+
+        /** The page stopped getting answers. Look for the reason if that lasts. */
+        @JavascriptInterface
+        public void serverLost() {
+            runOnUiThread(() -> {
+                if (!pageLoaded || problemView.getVisibility() == View.VISIBLE) return;
+                main.removeCallbacks(recheck);
+                main.postDelayed(recheck, LOST_CONFIRM_MS);
             });
         }
 

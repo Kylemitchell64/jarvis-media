@@ -12,6 +12,7 @@ const { createPlex } = require('./plex');
 const { createNotifications } = require('./notifications');
 const { createWatchlists } = require('./watchlist');
 const { createRatings } = require('./taste');
+const { createPlexRatings } = require('./plexRatings');
 const { createRequests } = require('./requests');
 const { requestRoutes } = require('./routes/requests');
 const { createAccess } = require('./access');
@@ -382,10 +383,16 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     const left = files.filter((f) => !deviceFiles.isGone(f));
     return left.length ? deviceMedia.hidden(left) : files.length > 0;
   };
-  const plexApi = plexRoutes({ ratings, plex, tmdb, pinGuard, logger, now, sleep, fileExists, recycleBin, deviceFiles, isHidden, live: plexEvents.connected, plexBaseUrl: config.plexBaseUrl, onInvalidate: () => backups.forgetListings() });
+  // The owner's thumbs and Plex's ratings (plexRatings.js); everyone else's lists as they are.
+  const thumbs = createPlexRatings({
+    ratings, plex, dataDir: config.dataDir, now, logger,
+    library: () => plexApi.getLibrary(),
+    changed: () => plexApi.invalidate(),
+  });
+  const plexApi = plexRoutes({ ratings: thumbs, plex, tmdb, pinGuard, logger, now, sleep, fileExists, recycleBin, deviceFiles, isHidden, live: plexEvents.connected, plexBaseUrl: config.plexBaseUrl, onInvalidate: () => backups.forgetListings(), onListed: () => { thumbs.flush(); } });
   const jellyfinApi = jellyfinRoutes({ jellyfin, isHidden, now });
   const system = systemRoutes({
-    config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier, watchlists, ratings, pinGuard, now, statfs,
+    config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier, watchlists, ratings: thumbs, pinGuard, now, statfs,
     getMachineId: plexApi.getMachineId,
     plexEvents: plexEvents.connected,
     getSeeding: () => seeding.stopWhenDone,
@@ -463,7 +470,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   });
   api.use(access.authorizeMiddleware());
   api.use(accessRoutes({ access, audit, notifications: notifier, config, prefs, jellyfin, now }));
-  api.use(catalogRoutes({ tmdb, ratings }));
+  api.use(catalogRoutes({ tmdb, ratings: thumbs }));
   api.use(requestRoutes({
     requests: createRequests({ file: path.join(config.dataDir, 'requests.json'), now, logger }),
     notifier,

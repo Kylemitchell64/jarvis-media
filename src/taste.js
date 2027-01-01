@@ -5,6 +5,9 @@
  * turned down is not suggested again, and what TMDB lists as similar to it is
  * suggested less. Only suggestions change: nothing is hidden from the Library,
  * Continue watching, Downloads, collections or search.
+ *
+ * A thumb read from Plex's ratings (`fromPlex`) filters and orders what is here,
+ * and never causes a request to TMDB.
  */
 
 const { AppError } = require('./errors');
@@ -16,7 +19,7 @@ const RATINGS = ['up', 'down'];
 const SIMILAR_SEEDS = 20;
 const SIMILAR_TTL_MS = 12 * 60 * 60 * 1000;
 
-/** @typedef {import('./watchlist').WatchlistItem & { rating?: string }} Rated */
+/** @typedef {import('./watchlist').WatchlistItem & { rating?: string, fromPlex?: boolean }} Rated */
 /** "movie:949": a TMDB id alone names both a film and a show. @param {string} type @param {unknown} id */
 const keyOf = (type, id) => `${type}:${id}`;
 
@@ -38,7 +41,8 @@ const createRatings = (options) => createWatchlists({
  */
 async function tasteOf(tmdb, ratings) {
   const down = ratings.filter((r) => r.rating === 'down');
-  const asked = down.slice(0, SIMILAR_SEEDS);
+  const here = down.filter((r) => !r.fromPlex);
+  const asked = here.slice(0, SIMILAR_SEEDS);
   const answers = await Promise.all(asked.map((r) => tmdb.get(`/${r.media_type}/${r.id}/similar`, {}, { ttlMs: SIMILAR_TTL_MS }).catch(() => null)));
   /** @type {Map<string, number>} */
   const lower = new Map();
@@ -48,7 +52,8 @@ async function tasteOf(tmdb, ratings) {
       lower.set(key, (lower.get(key) || 0) + 1);
     }
   });
-  return { disliked: new Set(down.map((r) => keyOf(r.media_type, r.id))), lower };
+  const keys = (/** @type {Rated[]} */ list) => new Set(list.map((r) => keyOf(r.media_type, r.id)));
+  return { disliked: keys(down), given: keys(here), lower };
 }
 
 /**
@@ -60,11 +65,11 @@ async function tasteOf(tmdb, ratings) {
  */
 async function personalRows(tmdb, rows, ratings) {
   if (!ratings.some((r) => r.rating === 'down')) return rows;
-  const { disliked, lower } = await tasteOf(tmdb, ratings);
+  const { disliked, given, lower } = await tasteOf(tmdb, ratings);
   return Promise.all(rows.map(async (row, i) => {
     const out = (/** @type {{ id: number }} */ item) => disliked.has(keyOf(row.type, item.id));
     let items = row.items;
-    if (items.some(out)) {
+    if (items.some((item) => given.has(keyOf(row.type, item.id)))) {
       const next = await tmdb.get(HOME_ROWS[i].endpoint, { ...HOME_ROWS[i].params, page: '2' }).catch(() => null);
       let more = (next?.results || []).filter((/** @type {any} */ r) => r.poster_path && !row.items.some((x) => x.id === r.id));
       // The refill keeps the row's own rule.
