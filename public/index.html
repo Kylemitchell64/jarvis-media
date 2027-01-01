@@ -75,8 +75,8 @@
             placeholder="Titles, people, genres"
             aria-label="Search titles, people and genres"
             :inert="!searchOpen || null"
-            v-model="searchQuery"
-            @input="onSearch"
+            :value="searchQuery"
+            @input="searchQuery = $event.target.value; onSearch()"
             @keydown.escape.stop="goBack"
           >
         </div>
@@ -521,7 +521,7 @@
             <div class="import-file"><span>{{ f.name }}</span><small>{{ formatBytes(f.size) }}</small></div>
             <button v-if="imports.picking !== f.name" class="btn btn-ghost btn-xs" @click="pickImport(f)">Which movie?</button>
             <div v-else class="import-pick">
-              <input type="search" v-model="imports.query" @keydown.enter="searchImport" aria-label="Movie title">
+              <input type="search" :value="imports.query" @input="typeImport($event.target.value)" @keydown.enter="searchImport" aria-label="Movie title">
               <button class="btn btn-ghost btn-xs" @click="searchImport" :disabled="imports.searching">Search</button>
               <template v-for="m in imports.results" :key="'impm' + m.id">
                 <button v-if="m" class="btn btn-white btn-xs" @click="importMovie(f, m)" :disabled="busy.has('import:' + f.name)">{{ m.title }} ({{ m.release_date.slice(0, 4) }})</button>
@@ -541,7 +541,7 @@
           <button class="seg-btn" :class="{ active: library.view === 'movies' }" :aria-pressed="library.view === 'movies' ? 'true' : 'false'" @click="library.view = 'movies'">Movies<span class="seg-count" v-if="library.loaded">{{ library.movies.length }}</span></button>
           <button class="seg-btn" :class="{ active: library.view === 'shows' }" :aria-pressed="library.view === 'shows' ? 'true' : 'false'" @click="library.view = 'shows'">TV Shows<span class="seg-count" v-if="library.loaded">{{ library.shows.length }}</span></button>
         </div>
-        <input class="lib-filter" type="search" v-model="library.filter" placeholder="Search your library" aria-label="Search your library" @keydown.escape="library.filter && ($event.stopPropagation(), library.filter = '')">
+        <input class="lib-filter" type="search" :value="library.filter" @input="library.filter = $event.target.value" placeholder="Search your library" aria-label="Search your library" @keydown.escape="library.filter && ($event.stopPropagation(), library.filter = '')">
         <select class="lib-sort" v-model="library.sort" aria-label="Sort library">
           <option value="added">Recently added</option>
           <option value="size">Largest first</option>

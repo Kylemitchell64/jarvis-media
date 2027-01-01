@@ -58,7 +58,8 @@
 
   function candidates() {
     return [...scope().querySelectorAll(FOCUSABLE)].filter((el) => {
-      if (el.disabled || el.getAttribute('aria-hidden') === 'true') return false;
+      // An inert box (the search box while it closes) cannot take focus.
+      if (el.disabled || el.getAttribute('aria-hidden') === 'true' || el.closest('[inert]')) return false;
       const rect = el.getBoundingClientRect();
       return rect.width > 0 && rect.height > 0 && getComputedStyle(el).visibility !== 'hidden';
     });
