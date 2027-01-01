@@ -8,18 +8,20 @@ The layout is the one in `server-tools/linux/systemd`: Jarvis in `/var/lib/jarvi
 
 ### Install
 
-Once, from the live copy. The scripts run as root, so they run from root-owned copies, never from the folder the web server can write to. Run this again after an update that changes them.
+Once. The scripts run as root, so they run from root-owned copies, installed from a fresh clone that only you can write to: never from the live copy, which the web server can write to. Run this again, with a new clone, after an update that changes them.
 
 ```bash
-app=/var/lib/jarvis/app
+src=$(mktemp -d)
+git clone https://github.com/<owner>/<repository>.git "$src"
 sudo install -d -m 755 /opt/jarvis-tools
-sudo install -m 755 "$app/server-tools/linux/backup.sh" "$app/server-tools/linux/restore.sh" /opt/jarvis-tools/
-sudo install -m 644 "$app/scripts/backup-db.js" /opt/jarvis-tools/
-sudo install -m 644 "$app/server-tools/linux/systemd/jarvis-backup.service" "$app/server-tools/linux/systemd/jarvis-backup.timer" /etc/systemd/system/
+sudo install -m 755 "$src/server-tools/linux/backup.sh" "$src/server-tools/linux/restore.sh" /opt/jarvis-tools/
+sudo install -m 644 "$src/scripts/backup-db.js" /opt/jarvis-tools/
+sudo install -m 644 "$src/server-tools/linux/systemd/jarvis-backup.service" "$src/server-tools/linux/systemd/jarvis-backup.timer" /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now jarvis-backup.timer
 sudo systemctl start jarvis-backup     # the first backup, now
 journalctl -u jarvis-backup -n 20      # ends with RESULT: ok
+rm -rf "$src"
 ```
 
 It needs Node.js 22.16 or newer and Python 3.
@@ -28,6 +30,7 @@ It needs Node.js 22.16 or newer and Python 3.
 
 - Every night around 03:30, at the lowest priority and with nothing stopped. A night the computer was off is made up at the next start.
 - Into `/var/backups/jarvis/jarvis-<date>-<time>`, readable by root only. The newest 7 are kept. A new one is read back and compared before it counts.
+- It never runs beside an update: it waits up to 10 minutes for one to finish, then fails. An update started during a backup is refused.
 - It refuses when the drive would have less than 1 GB left.
 - Jarvis warns the owner when the last nightly backup failed, or the newest good one is over 3 days old. A `--to` copy does not count either way.
 
@@ -112,17 +115,25 @@ If the backup has a `tv-signing` folder, `sudo sh -c 'install -m 600 -o jarvis -
 
 A backup made without git holds only `code/version.txt`: clone that version from GitHub instead.
 
-Install Node.js into `/opt/jarvis-tools/node`: the version and checksum pinned at the top of `server-tools/linux/setup-spare.sh` (read it with `sudo less /var/lib/jarvis/app/server-tools/linux/setup-spare.sh`), from nodejs.org. Then:
+What root installs comes from a second clone that only you can write to, never from the live copy, which `jarvis` can write to:
 
 ```bash
-app=/var/lib/jarvis/app; tools=/opt/jarvis-tools
+src=$(mktemp -d)
+git clone https://github.com/<owner>/<repository>.git "$src"
+```
+
+Install Node.js into `/opt/jarvis-tools/node`: the version and checksum pinned at the top of `$src/server-tools/linux/setup-spare.sh`, from nodejs.org. Then, in the same terminal:
+
+```bash
+tools=/opt/jarvis-tools
 sudo -u jarvis env HOME=/var/lib/jarvis PATH=$tools/node/bin:/usr/bin:/bin sh -c 'cd /var/lib/jarvis/app && npm ci --omit=dev'
-sudo install -m 755 $app/server-tools/linux/{save-smart.sh,search-python,jarvis-devices.py,backup.sh,restore.sh} $tools/
-sudo install -m 644 $app/scripts/backup-db.js $tools/
+sudo install -m 755 "$src"/server-tools/linux/{save-smart.sh,search-python,jarvis-devices.py,backup.sh,restore.sh} $tools/
+sudo install -m 644 "$src/scripts/backup-db.js" $tools/
 for k in tunnel jarvis; do
   sudo install -d $tools/resolve-$k
-  for f in stub-resolv.conf resolv.conf; do sudo install -m 644 $app/server-tools/linux/resolv/$k.conf $tools/resolve-$k/$f; done
+  for f in stub-resolv.conf resolv.conf; do sudo install -m 644 "$src/server-tools/linux/resolv/$k.conf" $tools/resolve-$k/$f; done
 done
+rm -rf "$src"
 ```
 
 The downloads' tunnel and search helpers, at the versions in `versions.json`, in their Linux builds. Compare each download's `sha256sum` with the digest on its GitHub release page before using it.

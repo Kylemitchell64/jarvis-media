@@ -293,7 +293,7 @@ updater_note() {
   while read -r path installed; do
     g cat-file -e "$TO:$path" 2>/dev/null || continue
     g show "$TO:$path" | cmp -s - "$installed" && continue
-    printf '. The updater itself has changed; reinstall it with: sudo bash /var/lib/jarvis/app/server-tools/linux/install-updater.sh'
+    printf '. The updater itself has changed; reinstall it from a fresh clone (docs/DEVICES.md, Updating on Linux)'
     return
   done <<EOF
 server-tools/linux/update.sh $SELF
@@ -321,7 +321,7 @@ main() {
   install -d -m 700 "$STATE" || { say "RESULT: failed - $STATE could not be made"; exit 1; }
   exec 9>"$STATE/update.lock"
   # Not logged: the run that holds the lock writes the line.
-  flock -n 9 || { say 'RESULT: failed - another update is running; nothing changed'; exit 1; }
+  flock -n 9 || { say 'RESULT: failed - another update is running, or a backup; nothing changed'; exit 1; }
   trap cleanup EXIT
 
   PORT=$(live_port)

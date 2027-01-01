@@ -116,10 +116,13 @@ Plex and Jellyfin cannot fetch a list live when somebody opens the app: they sho
 
 For a Linux server whose live copy is a git checkout of `main` in `/var/lib/jarvis/app`, owned by the user `jarvis` and run by `jarvis-media.service`. A spare computer set up by the script below is not one: it is updated by running that script again.
 
-Install the updater once, as root (it needs git, curl, python3 and `flock`):
+Install the updater once, as root (it needs git, curl, python3 and `flock`). Do it from a fresh clone that only you can write to, never from the live copy: `jarvis` can write there, and this runs as root. As yourself, with the repository the live copy comes from:
 
 ```
-sudo bash /var/lib/jarvis/app/server-tools/linux/install-updater.sh
+src=$(mktemp -d)
+git clone https://github.com/<owner>/<repository>.git "$src"
+sudo bash "$src/server-tools/linux/install-updater.sh"
+rm -rf "$src"
 ```
 
 Then "Update available" works as it does on Windows, and the button starts `jarvis-update.service`. By hand:
@@ -129,14 +132,14 @@ sudo bash /opt/jarvis-tools/update.sh                  # the newest commit on ma
 sudo bash /opt/jarvis-tools/update.sh <full commit>    # that one: the way back to an older version
 ```
 
-- It refuses while something is playing, over local changes or local commits, and while another update runs. Live TV and files streaming to another computer count. A server that cannot say whether something is playing is refused too; `--even-if-down` is for repairing one that does not answer, and changes nothing while it does.
+- It refuses while something is playing, over local changes or local commits, and while another update or a [backup](RECOVERY-LINUX.md) runs. Live TV and files streaming to another computer count. A server that cannot say whether something is playing is refused too; `--even-if-down` is for repairing one that does not answer, and changes nothing while it does.
 - Before anything stops, the new version's packages are installed in a folder of their own and it is started on a spare port in trial mode. A failure here leaves the live site alone.
 - Then it stops Jarvis, saves the settings and `data/` (without `data/kept`) in `/var/lib/jarvis-update/backups`, ten kept, switches, starts and waits for `/api/health`. If the new version is not healthy, the old code, packages, settings and data go back by themselves; what the failed one wrote is kept as `failed-state.tar` beside the backup.
 - Cut off halfway (a power cut), the next run finishes the job. If Jarvis is healthy when that run starts, no settings or data are put back from an older backup, also after a rollback that did not finish: the result says so and names the backup that was kept.
 - If a rollback cannot put the settings and data back (a full disk), Jarvis is left stopped; free some space and run the command again, which finishes it from the same backup, as long as Jarvis still does not answer.
 - It ends with one `RESULT:` line, and each update is a line in `logs/deploy.log`. The full output of a run started by the button is in `journalctl -u jarvis-update`; a run by hand prints it in the terminal.
 
-The unit runs the copy in `/opt/jarvis-tools`, which belongs to root, never a script from the live folder that `jarvis` can write to. So a newer updater is not taken by itself: the result says when the repository has another one, and the install command above takes it. The polkit rule lets `jarvis` start that one unit and nothing else.
+The unit runs the copy in `/opt/jarvis-tools`, which belongs to root, never a script from the live folder that `jarvis` can write to. So a newer updater is not taken by itself: the result says when the repository has another one, and the install commands above, with a new clone, take it. The polkit rule lets `jarvis` start that one unit and nothing else.
 
 ## A spare computer without Plex
 

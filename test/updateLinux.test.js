@@ -18,7 +18,8 @@ const skip = process.platform !== 'linux' && 'the updater runs on Linux';
 const ORIGIN_URL = 'https://github.com/example/jarvis-media';
 
 const STUBS = {
-  runuser: '#!/bin/sh\nshift 3\nexec "$@"\n',
+  // "test" run as jarvis by itself is the installer asking what jarvis can write.
+  runuser: '#!/bin/sh\nshift 3\n[ "$1" != test ] || [ -e "$STUB/jarvis-can-write" ] || exit 1\nexec "$@"\n',
   tar: '#!/bin/sh\n[ "$1" != -xpf ] || [ ! -e "$STUB/disk-full" ] || exit 2\nPATH=/usr/bin:/bin exec tar "$@"\n',
   npm: '#!/bin/sh\n# npm ci --prefix <folder> ...\n[ ! -e "$STUB/no-registry" ] || exit 1\nmkdir -p "$3/node_modules" && cp "$3/package.json" "$3/node_modules/installed-for"\n',
   systemctl: `#!/usr/bin/env node
@@ -401,7 +402,16 @@ test('updater: a changed updater in the repository is mentioned, not installed',
   const s = server(t, { 'server-tools/linux/update.sh': '#!/bin/bash\necho newer\n' });
   const run = s.update();
   assert.equal(run.code, 0, run.out);
-  assert.match(run.result, /updater itself has changed; reinstall it with: sudo bash \S+install-updater\.sh$/);
+  assert.match(run.result, /updater itself has changed; reinstall it from a fresh clone \(docs\/DEVICES\.md, Updating on Linux\)$/);
+});
+
+test('updater: installing from a folder jarvis can write to is refused', { skip }, (t) => {
+  const s = server(t);
+  s.set('jarvis-can-write', '');
+  const run = spawnSync('bash', [path.join(LINUX_TOOLS, 'install-updater.sh')], { env: s.env, encoding: 'utf8' });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout, /^RESULT: failed - the user jarvis can write to .*fresh clone/);
+  assert.ok(!fs.existsSync(path.join(s.root, 'opt/jarvis-tools/update.sh')));
 });
 
 test('updater: installing puts the script, unit and rule in place, and can be run again', { skip }, (t) => {

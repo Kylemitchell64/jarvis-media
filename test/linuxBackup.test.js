@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync, execFileSync } = require('node:child_process');
+const { spawn, spawnSync, execFileSync } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
 
 const TOOLS = path.join(__dirname, '..', 'server-tools', 'linux');
@@ -94,7 +94,7 @@ function server(t) {
   const backups = path.join(root, 'var/backups/jarvis');
   const made = () => fs.readdirSync(backups).filter((n) => n.startsWith('jarvis-')).sort();
   const status = () => JSON.parse(read('var/lib/jarvis-backup/status.json'));
-  return { dir, root, at, write, read, run, stub, backups, made, status, calls: () => (fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8') : '') };
+  return { dir, root, env, at, write, read, run, stub, backups, made, status, calls: () => (fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8') : '') };
 }
 
 /** One backup, then everything on the server changes. @param {ReturnType<typeof server>} s */
@@ -216,6 +216,58 @@ test('linux backup: a TV signing key that is not here is listed as left out', { 
   assert.equal(code, 0, out);
   assert.match(result, /skipped, not found here: TV app signing key/);
   assert.match(fs.readFileSync(path.join(s.backups, s.made()[0], 'backup-info.txt'), 'utf8'), /TV app signing key/);
+});
+
+/** Holds the updater's lock, as a running update does. @param {ReturnType<typeof server>} s @param {import('node:test').TestContext} t */
+async function updating(s, t) {
+  const lock = s.at('var/lib/jarvis-update/update.lock');
+  fs.mkdirSync(path.dirname(lock), { recursive: true });
+  const holder = spawn('flock', [lock, 'sh', '-c', 'echo held; read _'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  t.after(() => holder.kill());
+  await new Promise((resolve) => holder.stdout.once('data', resolve));
+  return { lock, finish: () => holder.stdin.end('\n') };
+}
+const free = (/** @type {string} */ lock) => spawnSync('flock', ['-n', lock, 'true']).status === 0;
+
+test('linux backup: waits for a running update to finish', { skip }, async (t) => {
+  const s = server(t);
+  const update = await updating(s, t);
+  const backup = spawn('bash', [path.join(TOOLS, 'backup.sh')], { env: s.env, stdio: 'ignore' });
+  t.after(() => backup.kill());
+  const ended = new Promise((resolve) => backup.once('exit', resolve));
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  assert.equal(backup.exitCode, null, 'still waiting');
+  assert.deepEqual(s.made(), []);
+  update.finish();
+  assert.equal(await ended, 0);
+  assert.equal(s.made().length, 1);
+  assert.ok(free(update.lock));
+});
+
+test('linux backup: an update that does not finish in time is a failure that shows', { skip }, async (t) => {
+  const s = server(t);
+  const update = await updating(s, t);
+  s.env.JARVIS_LOCK_SECONDS = '1';
+  const { code, result, out } = s.run('backup.sh');
+  assert.equal(code, 1, out);
+  assert.match(result, /^RESULT: failed - an update was still running after/);
+  assert.equal(s.status().ok, false);
+  assert.deepEqual(s.made(), []);
+  update.finish();
+});
+
+test('linux backup: holds the update lock while it copies, and lets go of it', { skip }, (t) => {
+  const s = server(t);
+  execFileSync('sh', ['-c', 'git init -q -b main . && git add server.js && git -c user.name=t -c user.email=t@example.invalid commit -qm start'], { cwd: s.at(APP) });
+  const lock = s.at('var/lib/jarvis-update/update.lock');
+  const seen = path.join(s.dir, 'seen');
+  s.stub('dpkg-query', `flock -n "${lock}" true || echo held >> "${seen}"`);
+  // What runs as jarvis must not be handed the lock: it could keep it for good.
+  s.stub('runuser', `[ ! -e /proc/$$/fd/8 ] || echo inherited >> "${seen}"; shift 3; exec "$@"`);
+  const { code, out } = s.run('backup.sh');
+  assert.equal(code, 0, out);
+  assert.equal(fs.readFileSync(seen, 'utf8'), 'held\n');
+  assert.ok(free(lock));
 });
 
 test('linux restore: a damaged backup changes nothing', { skip }, (t) => {
