@@ -6,14 +6,12 @@ A line is removed once it is released. To report a problem or suggest something,
 
 ## Now: fixes
 
-- **Search opens on the first press.** On the TV the search box and keyboard need a second press today.
 - **The remote goes where you expect.** Moving down from search should land on the first result, and other pages with odd jumps get the same care.
 - **No visual glitches** when scrolling fast on the TV.
 - **Titles that are not out yet say so.** Unreleased movies get a clear notice instead of search results that cannot be right, and Now in Theaters says when nothing is available yet.
 
 ## Next: finding and choosing
 
-- **Search as you type**, with no need to press Search.
 - **Library filter by drive or computer**, for libraries spread over more than one.
 - **Fuller pages for titles you have:** the same description, genres and cast as in search, and which computer or drive the title is on.
 - **Thumbs up and thumbs down** on every title, used for Recommended for you, and shared with Plex where Plex allows it.
