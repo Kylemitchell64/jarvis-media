@@ -57,13 +57,21 @@ body {
 }
 .search-toggle:hover { color: var(--text); }
 
+/* The box slides open by uncovering itself, not by growing: a TV drops focus (and
+   its keyboard) from a text box that has no width yet. So it takes its size at
+   once when opening, and gives it up only after it has closed. The negative
+   insets keep the focus outline from being clipped. */
 .search-box {
   display: flex; align-items: center; gap: 8px;
   background: rgb(var(--bg-rgb) / 0.7); border: 1px solid var(--text-dim);
   border-radius: 4px; padding: 0 10px; width: 0; overflow: hidden;
-  transition: width 0.3s, opacity 0.3s; opacity: 0;
+  opacity: 0; clip-path: inset(-6px -6px -6px 100%);
+  transition: clip-path 0.3s, opacity 0.3s, width 0s 0.3s, padding 0s 0.3s, border-width 0s 0.3s;
 }
-.search-box.open { width: 250px; opacity: 1; }
+.search-box.open {
+  width: 250px; opacity: 1; clip-path: inset(-6px);
+  transition: clip-path 0.3s, opacity 0.3s;
+}
 .search-box input {
   background: none; border: none; color: var(--text);
   font-size: 13px; padding: 7px 0; width: 100%; outline: none;

@@ -1,6 +1,7 @@
 const { createApp, ref, reactive, computed, onMounted, nextTick, watch } = Vue;
 
 const CATCHUP_POLL_MS = 2500; // how often an open show checks on its Add whole show / Catch up
+const SEARCH_DELAY_MS = 400; // the pause in typing after which a search is sent
 
 // Every change this page makes carries X-Requested-With. Another web site
 // cannot add that header without permission, so the server refuses changes
@@ -871,7 +872,18 @@ createApp({
     const guessTitle = (name) => name.split('/').pop().replace(/\.[^.]+$/, '').replace(/[._]+/g, ' ')
       .replace(/\b(1080p|2160p|720p|480p|bluray|remux|web[- ]?dl|x26[45]|hevc|title\d+)\b.*$/i, '').trim();
     let importSeq = 0;
+    let importTimeout = null;
+    // The title box searches as you type, with the same pause as the header search.
+    function typeImport(text) {
+      imports.query = text;
+      clearTimeout(importTimeout);
+      importSeq += 1; // the answer for the old text is out of date
+      imports.results = [];
+      imports.searching = !!text.trim();
+      if (imports.searching) importTimeout = setTimeout(searchImport, SEARCH_DELAY_MS);
+    }
     async function searchImport() {
+      clearTimeout(importTimeout);
       const seq = ++importSeq; // an answer to an older search, or for another file, is not wanted any more
       const q = imports.query.trim();
       imports.searching = !!q;
@@ -2088,6 +2100,8 @@ createApp({
       if (searchOpen.value) { goBack(); return; }
       searchOpen.value = true;
       pushLayer(false);
+      // A microtask, so still inside the press that opened it: a TV shows its
+      // keyboard only then. The box is full width by now (style.css).
       nextTick(() => searchInput.value?.focus());
     }
 
@@ -2128,7 +2142,7 @@ createApp({
         } catch (err) {
           if (seq === searchSeq) searchState.value = `Couldn't search right now: ${err.message}`;
         }
-      }, 400);
+      }, SEARCH_DELAY_MS);
     }
 
     // Guards against answers arriving out of order when titles are opened quickly.
@@ -2734,7 +2748,7 @@ createApp({
       liveOn, watchLive, computers, takers, downloadTo, computerName, canAdd, computersOff,
       busy, torrentsState, openTorrent, askDeleteTorrent, refreshLibrary, removeTorrent, autoRemoveText, resultTorrent,
       rm, confirmRemove, togglePause, torrentPaused, seedsText, slowText,
-      upcoming, airLabel, recommended, collection, nowPlaying, playingNote, settingsPanel, devices, setupSteps, toggleSetup, findDevices, addDevice, removeDevice, openSettings, SETTINGS_PAGES, openSettingsPage, restart, restartNote, restartNow, saveSettings, toggleStopSharing, toggleCaptions, activity, showActivity, libraryMatches, imports, pickImport, searchImport, importMovie, serverStatus, SERVICE_NAMES, loadServices, week, showWeek, copyNote, toggleWarningsOnly,
+      upcoming, airLabel, recommended, collection, nowPlaying, playingNote, settingsPanel, devices, setupSteps, toggleSetup, findDevices, addDevice, removeDevice, openSettings, SETTINGS_PAGES, openSettingsPage, restart, restartNote, restartNow, saveSettings, toggleStopSharing, toggleCaptions, activity, showActivity, libraryMatches, imports, pickImport, searchImport, typeImport, importMovie, serverStatus, SERVICE_NAMES, loadServices, week, showWeek, copyNote, toggleWarningsOnly,
       requests, requestRow, requestLabel, requestButton, titleRequest, askers, toggleRequest, decideRequest, clearRequest,
       me, can, notif, openNotifications, sendTestNotification, timeAgo,
       look, setLook, resetLook,
