@@ -68,8 +68,9 @@ const defaultFileExists = (file) => fsp.access(file).then(() => true, () => fals
  * @param {() => boolean} [deps.live] whether Plex's event stream is connected
  * @param {string} deps.plexBaseUrl
  * @param {() => void} [deps.onInvalidate] the library changed
+ * @param {() => void} [deps.onListed] a new listing of the library was built
  */
-function plexRoutes({ ratings, plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileExists = defaultFileExists, recycleBin, deviceFiles, isHidden, live = () => false, plexBaseUrl, onInvalidate }) {
+function plexRoutes({ ratings, plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileExists = defaultFileExists, recycleBin, deviceFiles, isHidden, live = () => false, plexBaseUrl, onInvalidate, onListed }) {
   const router = express.Router();
   const wait = sleep ?? ((/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const player = createPlexPlayer({ plex, baseUrl: plexBaseUrl, sleep: wait });
@@ -91,7 +92,10 @@ function plexRoutes({ ratings, plex, tmdb, pinGuard, logger, now = Date.now, sle
       const startedIn = generation;
       const building = buildLibrary(plex.json, now, isHidden)
         .then((built) => {
-          if (startedIn === generation) library = built;
+          if (startedIn === generation) {
+            library = built;
+            onListed?.();
+          }
           return built;
         })
         .finally(() => {
@@ -175,7 +179,7 @@ function plexRoutes({ ratings, plex, tmdb, pinGuard, logger, now = Date.now, sle
       ...recent(lib.movies).map((m) => ({ type: 'movie', id: Number(m.tmdbId), at: m.lastViewedAt || m.addedAt || 0 })),
       ...recent(lib.shows).map((s) => ({ type: 'tv', id: Number(s.tmdbId), at: s.lastViewedAt || s.addedAt || 0 })),
     ].sort((a, b) => b.at - a.at).filter((s) => !disliked.has(keyOf(s.type, s.id))).slice(0, RECOMMEND_SEEDS);
-    const liked = rated.filter((r) => r.rating === 'up').slice(0, RECOMMEND_SEEDS).map((r) => ({ type: r.media_type, id: r.id }));
+    const liked = rated.filter((r) => r.rating === 'up' && !r.fromPlex).slice(0, RECOMMEND_SEEDS).map((r) => ({ type: r.media_type, id: r.id }));
     const seeds = [...new Map([...watched, ...liked].map((s) => [keyOf(s.type, s.id), s])).values()];
     const owned = new Set([...lib.movies, ...lib.shows].filter((x) => x.tmdbId).map((x) => String(x.tmdbId)));
     /** @type {Map<string, { item: any, votes: number }>} */

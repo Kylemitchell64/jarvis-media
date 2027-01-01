@@ -17,6 +17,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.InputType;
 import android.util.TypedValue;
@@ -78,13 +79,19 @@ import java.util.concurrent.TimeUnit;
  *
  * When it still cannot be reached, one screen says why (no network, Tailscale,
  * the computer, or Jarvis) with one button, and goes away by itself once the
- * server answers. Tailscale is only opened, never switched on from here.
+ * server answers. A Tailscale that is off is first asked to connect, with its
+ * own broadcast; if that brings no VPN within a few seconds, the screen offers
+ * to open it. Neither has been tried on a TV box.
  */
 public class MainActivity extends Activity {
     private static final String PREFS = "jarvis";
     private static final String PREF_SERVER_URL = "server_url";
     private static final String PLEX_PACKAGE = "com.plexapp.android";
     private static final String TAILSCALE_PACKAGE = "com.tailscale.ipn";
+    private static final String TAILSCALE_RECEIVER = "com.tailscale.ipn.IPNReceiver";
+    private static final String TAILSCALE_CONNECT = "com.tailscale.ipn.CONNECT_VPN";
+    /** How long Tailscale has to connect before the screen about it shows. */
+    private static final long CONNECT_WAIT_MS = 6_000;
     /** How often the problem screen looks again. */
     private static final long RECHECK_MS = 5_000;
     /** A restart of Jarvis is over within this, and needs no screen of its own. */
@@ -128,6 +135,8 @@ public class MainActivity extends Activity {
     private boolean retriedLoad;
     private boolean resumed;
     private boolean waitingForVpn;
+    /** When the wait for the connect broadcast ends; 0 before it is sent. */
+    private long connectDeadline;
     /** Only the answer to the latest check counts. */
     private int checkNumber;
     private final Runnable recheck = this::check;
@@ -193,7 +202,7 @@ public class MainActivity extends Activity {
         tellAddresses();
         resumed = true;
         // Back from Tailscale or the network settings.
-        if (problemView.getVisibility() == View.VISIBLE) check();
+        if (problemView.getVisibility() == View.VISIBLE || connectDeadline != 0) check();
     }
 
     @Override
@@ -253,7 +262,20 @@ public class MainActivity extends Activity {
     }
 
     private void answer(Diagnosis.Problem problem) {
+        if (problem == Diagnosis.Problem.TAILSCALE_OFF && connectDeadline == 0) {
+            connectDeadline = SystemClock.elapsedRealtime() + CONNECT_WAIT_MS;
+            sendBroadcast(new Intent(TAILSCALE_CONNECT)
+                    .setClassName(TAILSCALE_PACKAGE, TAILSCALE_RECEIVER)
+                    .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES));
+        }
+        if (problem != Diagnosis.Problem.NONE && SystemClock.elapsedRealtime() < connectDeadline) {
+            main.removeCallbacks(loadTimeout);
+            if (!pageLoaded) webView.setVisibility(View.INVISIBLE);
+            if (resumed) main.postDelayed(recheck, SETTLE_MS);
+            return;
+        }
         if (problem == Diagnosis.Problem.NONE) {
+            connectDeadline = 0;
             waitingForVpn = false;
             if (pageLoaded) showWeb();
             else if (!retriedLoad) {

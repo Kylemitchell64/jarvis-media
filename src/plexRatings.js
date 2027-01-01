@@ -8,7 +8,8 @@
  * A thumb up is 10 and a thumb down 2 on Plex's scale of 0 to 10. Jarvis writes
  * only where Plex has no rating or still has the one Jarvis set, so stars given
  * by hand stay. The thumb itself is saved first (taste.js); what Plex has yet
- * to hear is kept in data/plex-ratings.json and tried again until it has.
+ * to hear is kept in data/plex-ratings.json and tried again until it has. A
+ * thumb on a title the library does not list waits for a listing that does.
  */
 
 const path = require('node:path');
@@ -60,10 +61,12 @@ function createPlexRatings({ ratings, plex, library, changed, dataDir, now = Dat
   let askedAt = -Infinity;
   /** @type {Promise<unknown>} */
   let reading = Promise.resolve();
+  let writes = 0;
   async function readStars() {
     if (now() - askedAt >= STARS_TTL_MS) {
       askedAt = now();
-      reading = library().then((lib) => { stars = lib.stars; }, () => undefined);
+      const before = writes;
+      reading = library().then((lib) => { if (before === writes) stars = lib.stars; }, () => undefined);
     }
     /** @type {NodeJS.Timeout | undefined} */
     let timer;
@@ -72,19 +75,23 @@ function createPlexRatings({ ratings, plex, library, changed, dataDir, now = Dat
     return stars;
   }
 
-  /** Bring one title's copies in Plex to `want`. @param {string} title "movie:949" @param {number | null} want */
+  /**
+   * Bring one title's copies in Plex to `want`; false while they are not listed.
+   * @param {string} title "movie:949" @param {number | null} want
+   */
   async function write(title, want) {
     const { set } = await state();
     const [type, id] = title.split(':');
     const lib = await library();
     const copies = (type === 'tv' ? lib.shows : lib.movies).filter((x) => x.tmdbId === Number(id));
-    // Not in the library: nothing to rate, unless its computer is only off.
-    if (!copies.length && want !== null && lib.hidden.size) throw new Error('not listed while a computer is off');
+    // A rating to take back is only waited for while a computer is off.
+    if (!copies.length && (want !== null || lib.hidden.size)) return false;
     for (const { key } of copies) {
       const value = (await plex.json(`/library/metadata/${key}`)).Metadata?.[0]?.userRating;
       const current = typeof value === 'number' ? value : null;
       const ours = current !== null && current === set[key];
       if (want === null ? !ours : current !== null && !ours) {
+        if (stars.get(key)?.value === set[key]) stars.delete(key);
         delete set[key]; // rated by hand, or nothing of Jarvis's to take back
         continue;
       }
@@ -92,12 +99,15 @@ function createPlexRatings({ ratings, plex, library, changed, dataDir, now = Dat
         const res = await plex.raw(`/:/rate?key=${key}&identifier=com.plexapp.plugins.library&rating=${want ?? NO_RATING}`, { method: 'PUT', retries: 0 });
         await res.arrayBuffer().catch(() => undefined);
         if (!res.ok) throw new Error(`Plex answered ${res.status}`);
+        writes += 1;
+        stars.delete(key);
         changed();
         askedAt = -Infinity;
       }
       if (want === null) delete set[key];
       else set[key] = want;
     }
+    return true;
   }
 
   /** @type {Promise<unknown>} */
@@ -112,9 +122,8 @@ function createPlexRatings({ ratings, plex, library, changed, dataDir, now = Dat
       const { pending } = await state();
       for (const [title, want] of Object.entries(pending)) {
         try {
-          await write(title, want);
           // Changed again meanwhile: the flush that change started writes it.
-          if (pending[title] === want) delete pending[title];
+          if (await write(title, want) && pending[title] === want) delete pending[title];
         } catch (/** @type {any} */ err) {
           logger?.debug?.('Plex has not taken a rating yet', { error: String(err?.message || err) });
           retry ??= setTimeout(flush, RETRY_MS).unref();
@@ -144,8 +153,6 @@ function createPlexRatings({ ratings, plex, library, changed, dataDir, now = Dat
       /** Thumbs given in Jarvis, then those read from Plex's ratings. */
       async list() {
         const [given, starred, saved] = await Promise.all([own.list(), readStars(), state()]);
-        // Left from before a restart: try again now that somebody is here.
-        if (!retry && Object.keys(saved.pending).length) flush();
         const titles = new Set(given.map((r) => keyOf(r.media_type, r.id)));
         /** @type {Rated[]} */
         const read = [];
@@ -154,7 +161,7 @@ function createPlexRatings({ ratings, plex, library, changed, dataDir, now = Dat
           const rating = s.value >= LIKED_FROM ? 'up' : s.value <= DISLIKED_TO ? 'down' : '';
           if (!rating || titles.has(title) || saved.set[key] === s.value || saved.ignored[title] === s.value) continue;
           titles.add(title);
-          read.push({ id: s.tmdbId, media_type: s.type, title: s.title, year: s.year, poster_path: '', backdrop_path: '', vote_average: 0, addedAt: s.at * 1000, rating });
+          read.push({ id: s.tmdbId, media_type: s.type, title: s.title, year: s.year, poster_path: '', backdrop_path: '', vote_average: 0, addedAt: s.at * 1000, rating, fromPlex: true });
         }
         return [...given, ...read].sort((a, b) => b.addedAt - a.addedAt);
       },

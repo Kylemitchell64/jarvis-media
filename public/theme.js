@@ -11,7 +11,7 @@
   'use strict';
 
   const STORAGE_KEY = 'jarvis.appearance';
-  const DEFAULTS = { theme: 'cinema', accent: 'classic', glass: true, performance: false, textSize: 'normal', artwork: true };
+  const DEFAULTS = { theme: 'cinema', accent: 'classic', glass: true, performance: false, textSize: 'normal', artwork: true, artEverywhere: false };
 
   // A theme is a backdrop palette. "line" is how strongly text colour shows
   // through for borders and tints; "link" is the accent when the accent is
@@ -103,6 +103,7 @@
     out.glass = out.glass !== false;
     out.performance = out.performance === true;
     out.artwork = out.artwork !== false;
+    out.artEverywhere = out.artEverywhere === true;
     return out;
   }
 

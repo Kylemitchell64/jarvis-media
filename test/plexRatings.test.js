@@ -141,3 +141,50 @@ test('the app sends the owner\'s thumb to the local Plex server and reads its ra
   for (let i = 0; i < 100 && !rated.length; i++) await new Promise((resolve) => setTimeout(resolve, 20));
   assert.deepEqual(rated, ['PUT ?key=10&identifier=com.plexapp.plugins.library&rating=10']);
 });
+
+test('thumbs read from Plex ratings never cause a request to TMDB', async (t) => {
+  const fixture = plexFixture();
+  const films = /** @type {any} */ (fixture['/library/sections/1/all?includeGuids=1']).Metadata;
+  Object.assign(films[0], { userRating: 10, lastViewedAt: 0, addedAt: 1 });
+  // Enough newer films that the rated one is no seed for having been watched.
+  for (let n = 1; n <= 6; n++) films.push({ ...films[0], ratingKey: `90${n}`, Guid: [{ id: `tmdb://90${n}` }], userRating: n === 1 ? 2 : undefined, lastViewedAt: 2000000000 + n });
+  const app = await startApp({
+    upstream: (call) => {
+      if (call.url.port === '32400') return plexHandler(fixture)(call);
+      if (call.url.host === 'api.themoviedb.org') return json({ results: [{ id: 901, poster_path: '/abcdefgh1.jpg' }] });
+      return undefined;
+    },
+  });
+  t.after(() => app.close());
+  const listed = await app.api('/api/ratings');
+  assert.deepEqual(listed.data.items.map((/** @type {any} */ r) => [r.id, r.rating]).sort(), [[901, 'down'], [949, 'up']]);
+  await app.api('/api/home');
+  await app.api('/api/plex/recommendations');
+  const asked = app.calls.filter((c) => c.url.host === 'api.themoviedb.org').map((c) => `${c.url.pathname}?page=${c.url.searchParams.get('page')}`);
+  assert.ok(asked.some((url) => url.includes('/recommendations')), 'watched titles are still asked about');
+  assert.deepEqual(asked.filter((url) => /\/(949|901)\/(similar|recommendations)|page=2/.test(url)), []);
+});
+
+test('a thumb given before the title is in the library reaches Plex with the listing that has it', async (t) => {
+  const fixture = plexFixture();
+  const films = /** @type {any} */ (fixture['/library/sections/1/all?includeGuids=1']).Metadata;
+  const [film] = films.splice(0, 1);
+  /** @type {string[]} */
+  const rated = [];
+  const app = await startApp({
+    upstream: (call) => {
+      if (call.url.port !== '32400') return undefined;
+      if (call.url.pathname === '/:/rate') { rated.push(call.url.search); return json({}); }
+      if (call.url.pathname === '/library/metadata/10') return json({ MediaContainer: { Metadata: [{}] } });
+      return plexHandler(fixture)(call);
+    },
+  });
+  t.after(() => app.close());
+  await app.api('/api/ratings/movie/949', { method: 'PUT', headers: { 'x-requested-with': 'jarvis' }, body: { ...HEAT, rating: 'up' } });
+  await app.api('/api/plex/library?fresh=1');
+  assert.deepEqual(rated, []);
+  films.unshift(film);
+  await app.api('/api/plex/library?fresh=1');
+  for (let i = 0; i < 100 && !rated.length; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(rated, ['?key=10&identifier=com.plexapp.plugins.library&rating=10']);
+});

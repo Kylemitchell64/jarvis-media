@@ -113,7 +113,7 @@ test('theme: artwork is off for OLED and when switched off', () => {
 
 test('theme: defaults to Cinema, which matches the stylesheet fallback', () => {
   const { api, props, classes } = loadTheme();
-  assert.deepEqual({ ...api.get() }, { theme: 'cinema', accent: 'classic', glass: true, performance: false, textSize: 'normal', artwork: true });
+  assert.deepEqual({ ...api.get() }, { theme: 'cinema', accent: 'classic', glass: true, performance: false, textSize: 'normal', artwork: true, artEverywhere: false });
   assert.equal(props['--bg'], '#000000');
   assert.equal(props['--primary'], '#f5f5f7');
   assert.equal(props['--glass'], 'saturate(180%) blur(30px)');
@@ -130,7 +130,7 @@ test('theme: choices are saved, and bad saved values fall back to defaults', () 
   assert.ok(again.classes.has('text-large'));
 
   const junk = loadTheme({ stored: { theme: 'neon', accent: 'plaid', textSize: 'huge', glass: 'yes' } });
-  assert.deepEqual({ ...junk.api.get() }, { theme: 'cinema', accent: 'classic', glass: true, performance: false, textSize: 'normal', artwork: true });
+  assert.deepEqual({ ...junk.api.get() }, { theme: 'cinema', accent: 'classic', glass: true, performance: false, textSize: 'normal', artwork: true, artEverywhere: false });
 });
 
 test('theme: performance mode drops blur and the web font; System follows the device', () => {

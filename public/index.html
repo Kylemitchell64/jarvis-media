@@ -105,8 +105,8 @@
       </div>
     </header>
 
-    <!-- Soft artwork behind the page: of the selected title, or the first one (style.css). -->
-    <div class="art art-page" aria-hidden="true">
+    <!-- Soft artwork behind the Library, or behind every page by choice: of the selected title, or the first one (style.css). -->
+    <div class="art art-page" aria-hidden="true" v-if="look.choice.artEverywhere || (tab === 'library' && !searchQuery)">
       <transition name="art-fade"><div class="art-img" v-if="pageArt" :key="pageArt" :style="{ backgroundImage: 'url(' + pageArt + ')' }"></div></transition>
     </div>
 
@@ -723,8 +723,8 @@
             <button v-if="detailNotice && detail.id" class="btn btn-white" data-autofocus @click="toggleMyList(detail, detail.media_type)">
               {{ inMyList(detail, detail.media_type) ? '&#10003; In My List' : '+ My List' }}
             </button>
-            <button v-if="plexKey" class="btn btn-white" data-autofocus @click="openInPlex(plexKey)">&#9654; Play in Plex</button>
-            <button v-if="libItem?.jellyfinUrl || detailJellyfin" :class="['btn', plexKey ? 'btn-gray' : 'btn-white']" :data-autofocus="plexKey ? null : ''" @click="openInJellyfin(libItem?.jellyfinUrl || detailJellyfin)">&#9654; Play in Jellyfin</button>
+            <button v-if="plexKey" :class="['btn', fromJellyfin ? 'btn-gray' : 'btn-white']" :data-autofocus="fromJellyfin ? null : ''" @click="openInPlex(plexKey)">&#9654; Play in Plex</button>
+            <button v-if="libItem?.jellyfinUrl || detailJellyfin" :class="['btn', plexKey && !fromJellyfin ? 'btn-gray' : 'btn-white']" :data-autofocus="plexKey && !fromJellyfin ? null : ''" :style="fromJellyfin ? { order: -1 } : null" @click="openInJellyfin(libItem?.jellyfinUrl || detailJellyfin)">&#9654; Play in Jellyfin</button>
             <button v-if="trailerKey" class="btn btn-gray" @click="openTrailer">Trailer</button>
             <button v-if="detail.id && !detailNotice" class="btn btn-gray" @click="toggleMyList(detail, detail.media_type)">
               {{ inMyList(detail, detail.media_type) ? '&#10003; In My List' : '+ My List' }}
@@ -1156,8 +1156,13 @@
               </button>
               <button class="toggle-row" role="switch" :aria-checked="look.choice.artwork && look.choice.theme !== 'oled' ? 'true' : 'false'"
                 :disabled="look.choice.theme === 'oled'" @click="setLook({ artwork: !look.choice.artwork })">
-                <span>Artwork backgrounds<small>Pictures behind pages. OLED stays black.</small></span>
+                <span>Artwork backgrounds<small>Pictures behind title pages and the Library. OLED stays black.</small></span>
                 <span class="switch" :class="{ on: look.choice.artwork && look.choice.theme !== 'oled' }"></span>
+              </button>
+              <button class="toggle-row" role="switch" :aria-checked="look.choice.artEverywhere ? 'true' : 'false'"
+                :disabled="!look.choice.artwork || look.choice.theme === 'oled'" @click="setLook({ artEverywhere: !look.choice.artEverywhere })">
+                <span>Artwork behind every page</span>
+                <span class="switch" :class="{ on: look.choice.artEverywhere && look.choice.artwork && look.choice.theme !== 'oled' }"></span>
               </button>
               <div class="toggle-row" style="cursor: default">
                 <span>Text size</span>

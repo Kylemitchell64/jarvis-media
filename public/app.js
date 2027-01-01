@@ -1969,6 +1969,12 @@ createApp({
       if (item && request === detailRequest && detail.value) showCopy({ ...item, kind }, request);
     }
     const plexKey = computed(() => (libItem.value?.source === 'plex' ? libItem.value.key : detailOwned.value?.key));
+    // Opened from the Jellyfin library, so Play in Jellyfin leads. The TV app has no such button.
+    const fromJellyfin = computed(() => !isTvApp && libItem.value?.source === 'jellyfin');
+    // Its address arrives after the page has opened: the focus moves to it then.
+    watch(() => fromJellyfin.value && !!(libItem.value.jellyfinUrl || detailJellyfin.value), (ready) => {
+      if (ready) nextTick(() => JarvisNav.focusFirst());
+    });
 
     const storage = reactive({ open: false });
     async function loadStorage(key) {
@@ -2977,7 +2983,7 @@ createApp({
       plexThumb, hideOwned, ownedLabel, posterLabel, notOut, releaseText, detailNotice, mostSeeds, topScore, detailOwned, airedSeasons, detailSeasons, detailMissing, getMissing, findSeason, catchUp,
       visibleSources, bestSource, hiddenSources, hiddenSingles, seasonResults, episodeChosen, toggleEpisode, partialPack, audioUnstated, checkAudio, shownSizeGB, showBundle, hasComplete, allSeasonsWanted, catchUpState, qualityNotice, setSeeding,
       sortedLibrary, libraryTotals, canFree, showCanFree, STALE_DAYS, formatRes, formatDate,
-      setTab, loadLibrary, openLibItem, copy, plexKey,
+      setTab, loadLibrary, openLibItem, copy, plexKey, fromJellyfin,
       confirmDelete,
       delMovie, delShow, delSeason, delEpisode, storage, openStorage,
       places, placeOptions, onPlace,
