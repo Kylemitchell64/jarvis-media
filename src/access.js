@@ -124,6 +124,8 @@ const RULES = [
   // Personal data: each person's own.
   { methods: ['GET'], path: /^\/watchlist$/, roles: ['owner', 'member'] },
   { methods: ['PUT', 'DELETE'], path: /^\/watchlist\/(movie|tv)\/\d+$/, roles: ['owner', 'member'] },
+  { methods: ['GET'], path: /^\/ratings$/, roles: ['owner', 'member'] },
+  { methods: ['PUT', 'DELETE'], path: /^\/ratings\/(movie|tv)\/\d+$/, roles: ['owner', 'member'] },
   { methods: ['GET'], path: /^\/notifications$/, roles: ['owner', 'member'] },
   { methods: ['POST'], path: /^\/notifications\/read$/, roles: ['owner', 'member'] },
   // Requests: anyone may ask for a title or take back their ask; only the owner decides.

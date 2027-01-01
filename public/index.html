@@ -172,7 +172,7 @@
               <div v-if="m" class="card card-plex" tabindex="0" role="button" @click="openLibItem(m.item, m.kind)">
                 <img v-if="m.item.thumb" class="card-img" :src="libThumb(m.item)" :alt="m.item.title" loading="lazy">
                 <div v-else class="card-img lib-poster-blank">{{ m.item.title }}</div>
-                <div class="card-caption"><strong>{{ m.item.title }}</strong><span>{{ m.kind === 'movie' ? (m.item.year || 'Movie') : 'TV show' }}</span></div>
+                <div class="card-caption"><strong>{{ m.item.title }}</strong><span>{{ m.kind === 'movie' ? (m.item.year || 'Movie') : 'TV show' }}{{ turnedDownKeys.has(m.item.key) ? ' · 👎' : '' }}</span></div>
               </div>
             </template>
           </div>
@@ -189,6 +189,7 @@
               <div class="card" tabindex="0" role="button" v-if="item.poster_path" @click="openDetail(item)">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.title || item.name" loading="lazy">
                 <span v-if="ownedLabel(item, item.media_type)" class="card-owned">{{ ownedLabel(item, item.media_type) }}</span>
+                <span v-if="thumbOf(item, item.media_type)" class="card-rank" :aria-label="thumbOf(item, item.media_type) === 'up' ? 'Thumbs up' : 'Thumbs down'">{{ thumbOf(item, item.media_type) === 'up' ? '👍' : '👎' }}</span>
               </div>
             </template>
           </div>
@@ -256,7 +257,7 @@
           </div>
           <div class="row-scroll">
             <template v-for="u in upcoming" :key="'up' + u.id">
-              <div v-if="u" class="card" tabindex="0" role="button" @click="openDetail(u)" :title="u.name">
+              <div v-if="u && thumbOf(u, 'tv') !== 'down'" class="card" tabindex="0" role="button" @click="openDetail(u)" :title="u.name">
                 <img v-if="u.poster_path" class="card-img" :src="poster(u.poster_path)" :alt="u.title" loading="lazy">
                 <div v-else class="card-img lib-poster-blank">{{ u.title }}</div>
                 <span class="card-owned">{{ airLabel(u) }}</span>
@@ -284,7 +285,7 @@
           <div class="row-header"><h2 class="row-title">Recently Added to Your Library</h2></div>
           <div class="row-scroll">
             <template v-for="c in plexHome.recentlyAdded" :key="'ra' + c.key">
-              <div v-if="c" class="card card-plex" tabindex="0" role="button" @click="openHomeCard(c)">
+              <div v-if="c && !turnedDownKeys.has(c.libraryKey)" class="card card-plex" tabindex="0" role="button" @click="openHomeCard(c)">
                 <img v-if="c.thumb" class="card-img" :src="plexThumb(c.thumb)" :alt="c.title" loading="lazy">
                 <div class="card-caption"><strong>{{ c.title }}</strong><span>{{ c.subtitle }}</span></div>
               </div>
@@ -704,6 +705,10 @@
             <button v-if="detail.id" class="btn btn-gray" @click="toggleMyList(detail, detail.media_type)">
               {{ inMyList(detail, detail.media_type) ? '&#10003; In My List' : '+ My List' }}
             </button>
+            <template v-if="detail.id">
+              <button v-for="t in ['up', 'down']" :key="t" class="btn" :class="thumbOf(detail, detail.media_type) === t ? 'btn-white' : 'btn-gray'"
+                :aria-pressed="thumbOf(detail, detail.media_type) === t ? 'true' : 'false'" :aria-label="t === 'up' ? 'Thumbs up' : 'Thumbs down'" @click="rate(detail, detail.media_type, t)">{{ t === 'up' ? '👍' : '👎' }}</button>
+            </template>
             <button v-if="can.request && detail.id && !detailOwned && !libItem" class="btn btn-gray" @click="toggleRequest(detail, detail.media_type)">{{ requestButton }}</button>
           </div>
           <!-- A request waiting for the owner -->
@@ -1055,7 +1060,7 @@
         <div class="notif-head">
           <div>
             <h3 class="notif-title" id="settings-title">{{ SETTINGS_PAGES[settingsPanel.page]?.[0] || 'Settings' }}</h3>
-            <div class="panel-sub">{{ settingsPanel.page === 'theme' ? 'Saved on this device' : 'For the whole server' }}</div>
+            <div class="panel-sub">{{ settingsPanel.page === 'theme' ? 'Saved on this device' : settingsPanel.page === 'turned' ? 'Only yours' : 'For the whole server' }}</div>
           </div>
           <button class="btn btn-ghost btn-sm" @click="goBack">{{ settingsPanel.page && can.manage ? 'Back' : 'Done' }}</button>
         </div>
@@ -1123,6 +1128,17 @@
             <div class="appearance-section">
               <button class="btn btn-ghost btn-sm" @click="resetLook">Reset to default</button>
             </div>
+          </div>
+          <!-- Everyone's own: on its page for the owner, under the theme for the others -->
+          <div class="appearance-section" v-if="settingsPanel.page === 'turned' || (!can.manage && settingsPanel.page === 'theme')">
+            <div class="appearance-label">Turned down</div>
+            <p class="panel-sub" v-if="!turnedDown.length">Nothing. A thumb down on a title puts it here.</p>
+            <template v-for="r in turnedDown" :key="r.media_type + r.id">
+              <div class="setting-row" v-if="r">
+                <span>{{ r.title }}<small>{{ r.media_type === 'tv' ? 'TV show' : 'Movie' }}{{ r.year ? ' · ' + r.year : '' }}</small></span>
+                <button class="btn btn-ghost btn-sm" :aria-label="'Undo ' + r.title" @click="rate(r, r.media_type, 'down')">Undo</button>
+              </div>
+            </template>
           </div>
           <template v-if="settingsPanel.loaded">
             <div class="appearance-section" v-show="settingsPanel.page === 'storage'">

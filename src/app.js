@@ -11,6 +11,7 @@ const { createTorrentSync } = require('./qbtSync');
 const { createPlex } = require('./plex');
 const { createNotifications } = require('./notifications');
 const { createWatchlists } = require('./watchlist');
+const { createRatings } = require('./taste');
 const { createRequests } = require('./requests');
 const { requestRoutes } = require('./routes/requests');
 const { createAccess } = require('./access');
@@ -155,6 +156,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   });
   const notifier = createNotifications({ file: path.join(config.dataDir, 'notifications.json'), now, logger, trial: config.trial });
   const watchlists = createWatchlists({ dataDir: config.dataDir, firstOwner: config.accessOwners[0], now, logger });
+  const ratings = createRatings({ dataDir: config.dataDir, firstOwner: config.accessOwners[0], now, logger });
   const prefs = createPrefs({ dataDir: config.dataDir, logger });
   const access = createAccess({
     mode: config.accessMode,
@@ -375,10 +377,10 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     const left = files.filter((f) => !deviceFiles.isGone(f));
     return left.length ? deviceMedia.hidden(left) : files.length > 0;
   };
-  const plexApi = plexRoutes({ plex, tmdb, pinGuard, logger, now, sleep, fileExists, recycleBin, deviceFiles, isHidden, live: plexEvents.connected, plexBaseUrl: config.plexBaseUrl });
+  const plexApi = plexRoutes({ ratings, plex, tmdb, pinGuard, logger, now, sleep, fileExists, recycleBin, deviceFiles, isHidden, live: plexEvents.connected, plexBaseUrl: config.plexBaseUrl });
   const jellyfinApi = jellyfinRoutes({ jellyfin, isHidden, now });
   const system = systemRoutes({
-    config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier, watchlists, pinGuard, now, statfs,
+    config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier, watchlists, ratings, pinGuard, now, statfs,
     getMachineId: plexApi.getMachineId,
     plexEvents: plexEvents.connected,
     getSeeding: () => seeding.stopWhenDone,
@@ -456,7 +458,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   });
   api.use(access.authorizeMiddleware());
   api.use(accessRoutes({ access, audit, notifications: notifier, config, prefs, jellyfin, now }));
-  api.use(catalogRoutes({ tmdb }));
+  api.use(catalogRoutes({ tmdb, ratings }));
   api.use(requestRoutes({
     requests: createRequests({ file: path.join(config.dataDir, 'requests.json'), now, logger }),
     notifier,

@@ -12,7 +12,7 @@ A line is removed once it is released. To report a problem or suggest something,
 
 ## Next: finding and choosing
 
-- **Thumbs up and thumbs down** on every title, used for Recommended for you, and shared with Plex where Plex allows it.
+- **Thumbs up and thumbs down shared with Plex** where Plex allows it.
 - **Hold a title for quick choices:** add it to My List, or do not recommend it. A title you turn down leaves the rows and is not suggested again, but search still finds it.
 - **Artwork behind title pages** instead of plain black, with text that stays easy to read.
 

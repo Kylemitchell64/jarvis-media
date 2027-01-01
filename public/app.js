@@ -232,6 +232,7 @@ createApp({
       downloads: ['Downloads', 'What happens when one is done'],
       livetv: ['Live TV', 'Shows, movies and ads on the channel'],
       devices: ['Devices', 'Your computers running Jarvis'],
+      turned: ['Turned down', 'Titles that are not suggested again'],
       theme: ['Theme', 'Colors, effects and text size'],
       status: ['Server status', 'Services, crashes and the log'],
     };
@@ -573,10 +574,49 @@ createApp({
     const backdrop = (path) => path ? `/api/img/backdrop${path}` : '';
     const plexThumb = (path) => path ? `/api/plex/thumb?w=240&path=${encodeURIComponent(path)}` : '';
 
+    // Thumbs up and down, each person's own. A thumb down keeps a title out of
+    // every suggestion; search and what you have still show it.
+    const ratings = ref([]);
+    const thumbOf = (item, type) => (item && ratings.value.find(r => r.id === item.id && r.media_type === type)?.rating) || '';
+    const turnedDown = computed(() => ratings.value.filter(r => r.rating === 'down'));
+    // Plex's keys of those, for the rows that come from Plex.
+    const turnedDownKeys = computed(() => new Set(turnedDown.value.map(r => owned[r.media_type === 'tv' ? 'shows' : 'movies'][r.id]?.key)));
+    async function loadRatings() {
+      try {
+        ratings.value = (await getJson('/api/ratings')).items || [];
+      } catch (err) {
+        console.error('Ratings error:', err);
+      }
+    }
+    // The same thumb again takes it back.
+    const rate = (item, type, value) => once(`rate:${type}:${item.id}`, async () => {
+      const again = thumbOf(item, type) === value;
+      try {
+        const res = await fetch(`/api/ratings/${type}/${item.id}`, again ? { method: 'DELETE' } : {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            rating: value,
+            title: item.title || item.name,
+            poster_path: item.poster_path,
+            year: (item.release_date || item.first_air_date || item.year || '').slice(0, 4),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Could not save that');
+        await loadRatings();
+        loadHome();
+        loadRecommended();
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
     // A movie you have is hidden from the browse rows. A show is hidden only
     // when you have every aired episode; otherwise it stays, with a count.
     function hideOwned(item, type) {
       if (!item) return false;
+      if (thumbOf(item, type) === 'down') return true;
       if (type === 'tv') return owned.shows[item.id]?.complete === true;
       return !!owned.movies[item.id];
     }
@@ -1300,6 +1340,7 @@ createApp({
       loadUpcoming();
       loadRecommended();
       loadMyList();
+      loadRatings();
       loadDisk();
       return loadHome();
     }
@@ -2782,6 +2823,7 @@ createApp({
       confirmDelete,
       delMovie, delShow, delSeason, delEpisode, storage, openStorage,
       places, placeOptions, onPlace,
+      thumbOf, rate, turnedDown, turnedDownKeys,
       health, notice, plexHome, myList, trailer, trailerKey, providers, freeProviders,
       heroPool, heroIndex, heroGo, heroLoading, heroHold, homeFailed, offline, loadHome, detailLoading,
       goBack, inMyList, toggleMyList, openInPlex, plexNote, openHomeCard, openTrailer, detailJellyfin, openInJellyfin,
