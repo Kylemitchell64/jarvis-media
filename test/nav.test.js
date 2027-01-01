@@ -30,6 +30,8 @@ function page({ tv = true, reducedMotion = false } = {}) {
   /** @type {Function[]} */
   let frames = [];
   let clock = 0;
+  /** What the page calls when its content changes. */
+  let changed = () => {};
   const document = /** @type {any} */ ({
     addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); },
     querySelectorAll: (selector) => document.documentElement.querySelectorAll(selector),
@@ -46,7 +48,7 @@ function page({ tv = true, reducedMotion = false } = {}) {
       intoView: 0,
       get isConnected() { return node === document.documentElement || Boolean(node.parentElement?.isConnected); },
       get dataset() { return Object.fromEntries(Object.entries(rest).filter(([k]) => k.startsWith('data-')).map(([k, v]) => [k.slice(5).replace(/-(\w)/g, (_, c) => c.toUpperCase()), v])); },
-      classList: { contains: (c) => node.classes.includes(c), add: (c) => node.classes.push(c) },
+      classList: { contains: (c) => node.classes.includes(c), add: (c) => node.classes.push(c), toggle: (c, on) => { node.classes = [...node.classes.filter((x) => x !== c), ...(on ? [c] : [])]; } },
       getAttribute: (name) => rest[name] ?? null,
       matches: (selector) => selector.split(', ').some((s) => matchesOne(node, s)),
       closest: (selector) => { let n = node; while (n && !n.matches(selector)) n = n.parentElement; return n; },
@@ -76,7 +78,7 @@ function page({ tv = true, reducedMotion = false } = {}) {
     window, document, URLSearchParams, setTimeout, location: { search: tv ? '?tv=1' : '' },
     navigator: { userAgent: '' }, sessionStorage: { setItem() {}, getItem: () => (tv ? '1' : null) },
     getComputedStyle: (node) => node.style,
-    MutationObserver: class { observe() {} },
+    MutationObserver: class { constructor(fn) { changed = fn; } observe() {} },
     requestAnimationFrame: (fn) => frames.push(fn), cancelAnimationFrame: () => {},
   });
 
@@ -84,6 +86,8 @@ function page({ tv = true, reducedMotion = false } = {}) {
   const here = () => document.activeElement.id;
   return {
     el, nav, document, here, body: document.body,
+    key: (key) => { for (const fn of listeners.keydown) fn({ key, preventDefault() {} }); },
+    change: () => changed(),
     press: (...directions) => { for (const d of directions) nav.move(d); return here(); },
     /** Run animation frames until nothing asks for another, or `most` of them. */
     run(most = 200) {
@@ -236,6 +240,27 @@ test('a button inside a card comes back to that card, or to the one in its place
   cards[1].remove();
   back();
   assert.equal(p.here(), 'c', 'the card is gone');
+});
+
+test('a card removed after its dialog closed hands focus to the one that takes its place', () => {
+  const p = page();
+  const { cards, open } = downloads(p);
+  const remove = open(1)[2];
+  remove.focus();
+  const back = p.nav.bookmark();
+  // The dialog sits low on the screen, nearer the third card's place than the second's.
+  const confirm = button(p, 'confirm', 40, 560);
+  const dialog = p.el('div', { 'data-layer': '1' }, [0, 0, 1000, 600], [confirm]);
+  p.body.append(dialog);
+  confirm.focus();
+  p.key('Enter');
+  dialog.remove();
+  back();
+  cards[1].remove();
+  cards.slice(2).forEach((c) => { c.box = [c.box[0], c.box[1] - 200, 100, 150]; });
+  p.change();
+  p.run();
+  assert.equal(p.here(), 'c');
 });
 
 test('opening a card does not make its row forget where it was left', () => {

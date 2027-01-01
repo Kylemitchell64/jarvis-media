@@ -1,9 +1,8 @@
 /**
  * Remote-control and keyboard navigation.
  *
- * Arrow keys move focus to the nearest focusable element in that direction
- * (spatial navigation), Enter or Space activates it. This is what makes the site usable
- * with a TV remote's D-pad; it also works with a keyboard on a computer.
+ * Arrow keys move focus to the nearest focusable element that way (spatial
+ * navigation), Enter or Space activates it: for a TV remote's D-pad, or a keyboard.
  *
  * The template steers it with attributes, not with code per page:
  *   data-nav-bar    a fixed bar (header, notice, tab bar): Up and Down reach it only when
@@ -234,6 +233,8 @@
       if (!to) { if (isTV) focusFirst(); return; }
       to.focus({ preventScroll: true });
       const box = to.getBoundingClientRect();
+      // If this card goes, keep() measures from it.
+      place = box;
       if (isTV && !to.closest(BAR) && (box.bottom <= 0 || box.top >= window.innerHeight)) center(to);
     };
   }
