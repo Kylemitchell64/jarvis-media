@@ -105,7 +105,12 @@
       </div>
     </header>
 
-    <main id="content" tabindex="-1">
+    <!-- Soft artwork behind the page: of the selected title, or the first one (style.css). -->
+    <div class="art art-page" aria-hidden="true">
+      <transition name="art-fade"><div class="art-img" v-if="pageArt" :key="pageArt" :style="{ backgroundImage: 'url(' + pageArt + ')' }"></div></transition>
+    </div>
+
+    <main id="content" tabindex="-1" @focusin="pickArt" @pointerover="pickArt">
     <div class="notice down" data-nav-bar v-if="down.text && !sheetOpen && !offline" role="status">
       {{ down.text }}
       <button v-if="can.manage && down.here && restart.computer" @click="restartNow('computer')">{{ restart.ask === 'computer' ? 'Press again to restart the computer' : 'Restart' }}</button>
@@ -681,6 +686,9 @@
     </div>
 
     <div class="detail-backdrop" data-layer="1" v-if="detail" @click.self="goBack">
+      <div class="art art-title" aria-hidden="true">
+        <div class="art-img" v-if="titleArt" :style="{ backgroundImage: 'url(' + titleArt + ')' }"></div>
+      </div>
       <div class="detail-modal" role="dialog" aria-modal="true" :aria-label="detail.title || detail.name">
         <div class="detail-hero" :style="{ backgroundImage: 'url(' + (backdrop(detail.backdrop_path) || (libItem ? libThumb(libItem) : '')) + ')' }">
           <button class="detail-close" @click="goBack" aria-label="Close">&times;</button>
@@ -1135,6 +1143,11 @@
                 @click="setLook({ performance: !look.choice.performance })">
                 <span>Performance mode<small>No blur, lighter shadows, the device's own font. Best on older TVs.</small></span>
                 <span class="switch" :class="{ on: look.choice.performance }"></span>
+              </button>
+              <button class="toggle-row" role="switch" :aria-checked="look.choice.artwork && look.choice.theme !== 'oled' ? 'true' : 'false'"
+                :disabled="look.choice.theme === 'oled'" @click="setLook({ artwork: !look.choice.artwork })">
+                <span>Artwork backgrounds<small>Pictures behind pages. OLED stays black.</small></span>
+                <span class="switch" :class="{ on: look.choice.artwork && look.choice.theme !== 'oled' }"></span>
               </button>
               <div class="toggle-row" style="cursor: default">
                 <span>Text size</span>

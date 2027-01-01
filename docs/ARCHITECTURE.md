@@ -94,6 +94,7 @@ Vue 3 without a build step: `index.html` is the template, `app.js` the logic, `n
 - **Arrows**: the template steers `nav.js` with attributes, not with code per page: `data-nav-bar` (header, notice, tab bar), `data-nav-row` (a row or grid of cards, which is re-entered on the card left), `data-nav-group` and `data-nav-side` (a section and its side buttons, which Up and Down pass by and Right reaches). Give a new row or side button the same.
 - **TV mode**: `nav.js` adds `html.tv` when the user agent is a TV, the Jarvis TV app, or the URL has `?tv=1`.
 - **Something is down**: `status.js` words the one line from health, the tunnel and the other computers. `sw.js` keeps only `offline.html`, shown by the installed app when nothing answers (not registered in the TV app).
+- **Artwork backgrounds**: `.art` layers under a veil of the theme's background (`--veil`, contrast tested in `theme.test.js`). Pages use the small `soft` and `softposter` image presets; no blur is involved. `html.no-art` (OLED, or the switch in Settings) turns them off.
 - All `v-for` loops use a `<template v-for>` wrapper with `v-if` on the inner element.
 - On phones the header links are hidden; add new tabs to the bottom `.tabbar` as well.
 

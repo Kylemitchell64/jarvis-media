@@ -1275,6 +1275,36 @@ createApp({
     const tailscaleLink = !window.JarvisTVBridge && /Android/.test(navigator.userAgent)
       ? 'intent://navigate#Intent;scheme=tailscale;package=com.tailscale.ipn;end' : '';
 
+    // Artwork behind the pages. Small copies, which look soft when stretched.
+    const softOf = (src) => (src || '')
+      .replace('/api/img/poster/', '/api/img/softposter/')
+      .replace('/api/img/backdrop/', '/api/img/soft/')
+      .replace(/thumb\?w=\d+/, 'thumb?w=60');
+    const picked = ref('');
+    let pickTimer = 0;
+    // The selected title's, once the selection rests on it.
+    function pickArt(event) {
+      const src = event.target.closest?.('.card, .dl-card')?.querySelector('img')?.getAttribute('src');
+      if (!src) return;
+      clearTimeout(pickTimer);
+      pickTimer = setTimeout(() => { picked.value = softOf(src); }, 500);
+    }
+    watch([tab, searchQuery], () => { clearTimeout(pickTimer); picked.value = ''; });
+    const pageArt = computed(() => {
+      if (picked.value) return picked.value;
+      let first = backdrop(hero.value?.backdrop_path);
+      if (searchQuery.value) first = poster(searchResults.value[0]?.poster_path);
+      else if (tab.value === 'library' && library.movies[0]?.thumb) first = libThumb(library.movies[0]);
+      else if (tab.value === 'mylist') first = poster(myList.value[0]?.poster_path) || first;
+      return softOf(first);
+    });
+    // A title page: its backdrop, else its poster, stretched.
+    const titleArt = computed(() => {
+      const t = detail.value;
+      if (!t) return '';
+      return backdrop(t.backdrop_path) || softOf(poster(t.poster_path) || (libItem.value ? libThumb(libItem.value) : ''));
+    });
+
     // Something else is down (status.js). Closed stays closed until it changes.
     const CLOSED_KEY = 'jarvis-down-closed';
     const closedDown = ref((() => {
@@ -2918,7 +2948,7 @@ createApp({
       goBack, inMyList, toggleMyList, openInPlex, plexNote, openHomeCard, openTrailer, detailJellyfin, openInJellyfin,
       librarySource, librarySourceName, jellyfinUp, chooseLibrary, libThumb,
       detailTorrents, torrentDone, torrentLabel, formatEta, resultInDownloads, viewInDownloads, highlightHash,
-      down, closeDown, sheetOpen, tailscaleLink, liveOn, watchLive, computers, takers, downloadTo, computerName, canAdd, computersOff,
+      pageArt, titleArt, pickArt, down, closeDown, sheetOpen, tailscaleLink, liveOn, watchLive, computers, takers, downloadTo, computerName, canAdd, computersOff,
       busy, torrentsState, openTorrent, askDeleteTorrent, refreshLibrary, removeTorrent, autoRemoveText, resultTorrent,
       rm, confirmRemove, togglePause, torrentPaused, seedsText, slowText,
       upcoming, airLabel, recommended, collection, nowPlaying, playingNote, settingsPanel, devices, setupSteps, toggleSetup, findDevices, addDevice, removeDevice, openSettings, SETTINGS_PAGES, openSettingsPage, restart, restartNote, restartNow, saveSettings, toggleStopSharing, toggleCaptions, activity, showActivity, libraryMatches, imports, pickImport, searchImport, typeImport, importMovie, serverStatus, SERVICE_NAMES, loadServices, week, showWeek, copyNote, toggleWarningsOnly,
