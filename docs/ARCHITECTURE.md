@@ -26,7 +26,7 @@ Naming trap: `/api/library/*` is the qBittorrent search/add API. The Plex librar
 | `http.js` | `createRequest`: per-attempt timeout (headers only with `stream: true`), retries with exponential backoff and jitter for GET/HEAD only, honours `Retry-After`. `CircuitBreaker` |
 | `cache.js` | `TtlCache`: TTL, LRU bound, one loader call per key for concurrent callers, stale-if-error, `refresh` for background warms |
 | `tmdb.js` | TMDB client: cache + retry + breaker. A 404 is an answer, not an outage |
-| `home.js` | The home screen's rows (`HOME_ROWS`) and `loadHomeRows`, used by `/api/home` and the warmup |
+| `home.js` | The home screen's rows (`HOME_ROWS`) and `loadHomeRows`, used by `/api/home` and the warmup. Now in Theaters is filtered by cached release dates (`public/release.js`, shared with the page) |
 | `warmup.js` | Refreshes the home rows every 12 minutes (inside the 15-minute TTL) and puts their posters on disk, starting 5 s after launch |
 | `plex.js` | Plex client. Holds the token (registry or `PLEX_TOKEN`); it is sent as a header only |
 | `plexPlayer.js` | Brings the Plex app on one TV to a title, with companion commands through the local Plex server. Picks a local player by the TV's address, does nothing when that is not clear, and leaves alone one that is playing from this server. Playback from another source (a shared server, Plex's own streaming titles) is not detected, so such a player looks idle |

@@ -4,10 +4,6 @@ What is being worked on, what comes after it, and what is only an idea so far. T
 
 A line is removed once it is released. To report a problem or suggest something, open an [issue](https://github.com/Kylemitchell64/jarvis-media/issues).
 
-## Now: fixes
-
-- **Titles that are not out yet say so.** Unreleased movies get a clear notice instead of search results that cannot be right, and Now in Theaters says when nothing is available yet.
-
 ## Next: finding and choosing
 
 - **Thumbs up and thumbs down shared with Plex** where Plex allows it.

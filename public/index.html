@@ -128,6 +128,7 @@
               <span>{{ (hero.release_date || hero.first_air_date || '').slice(0,4) }}</span>
               <span>{{ hero.media_type === 'tv' ? 'TV Series' : 'Movie' }}</span>
             </div>
+            <div class="release-note" v-if="notOut(hero, hero.media_type)">{{ releaseText(hero) }}</div>
             <p class="hero-overview">{{ hero.overview }}</p>
             <div class="hero-actions">
               <button class="btn btn-white" @click="openDetail(hero)" v-hold="hero">
@@ -188,7 +189,7 @@
             <template v-for="item in searchResults" :key="item.id">
               <div class="card" tabindex="0" role="button" v-if="item.poster_path" @click="openDetail(item)" v-hold="item">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.title || item.name" loading="lazy">
-                <span v-if="ownedLabel(item, item.media_type)" class="card-owned">{{ ownedLabel(item, item.media_type) }}</span>
+                <span v-if="posterLabel(item, item.media_type)" class="card-owned">{{ posterLabel(item, item.media_type) }}</span>
                 <span v-if="thumbOf(item, item.media_type)" class="card-rank" :aria-label="thumbOf(item, item.media_type) === 'up' ? 'Thumbs up' : 'Thumbs down'">{{ thumbOf(item, item.media_type) === 'up' ? '👍' : '👎' }}</span>
               </div>
             </template>
@@ -275,7 +276,7 @@
             <template v-for="w in myList" :key="'ml' + w.media_type + w.id">
               <div v-if="w && w.poster_path" class="card" tabindex="0" role="button" @click="openDetail(w)" v-hold="w">
                 <img class="card-img" :src="poster(w.poster_path)" :alt="w.title" loading="lazy">
-                <span v-if="ownedLabel(w, w.media_type)" class="card-owned">{{ ownedLabel(w, w.media_type) }}</span>
+                <span v-if="posterLabel(w, w.media_type)" class="card-owned">{{ posterLabel(w, w.media_type) }}</span>
               </div>
             </template>
           </div>
@@ -304,6 +305,7 @@
               <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })" v-hold.out="held(item, 'movie')">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.title" loading="lazy">
                 <span v-if="i < 10" class="card-rank">{{ i + 1 }}</span>
+                <span v-if="posterLabel(item, 'movie')" class="card-owned">{{ posterLabel(item, 'movie') }}</span>
               </div>
             </template>
           </div>
@@ -320,7 +322,7 @@
               <div v-if="item && !hideOwned(item, 'tv')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'tv' })" v-hold.out="held(item, 'tv')">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.name" loading="lazy">
                 <span v-if="i < 10" class="card-rank">{{ i + 1 }}</span>
-                <span v-if="ownedLabel(item, 'tv')" class="card-owned">{{ ownedLabel(item, 'tv') }}</span>
+                <span v-if="posterLabel(item, 'tv')" class="card-owned">{{ posterLabel(item, 'tv') }}</span>
               </div>
             </template>
           </div>
@@ -336,6 +338,7 @@
             <template v-for="item in popularMovies" :key="item.id">
               <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })" v-hold.out="held(item, 'movie')">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.title" loading="lazy">
+                <span v-if="posterLabel(item, 'movie')" class="card-owned">{{ posterLabel(item, 'movie') }}</span>
               </div>
             </template>
           </div>
@@ -356,6 +359,7 @@
             <template v-for="item in hotPicks" :key="item.id">
               <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })" v-hold.out="held(item, 'movie')">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.title" loading="lazy">
+                <span v-if="posterLabel(item, 'movie')" class="card-owned">{{ posterLabel(item, 'movie') }}</span>
               </div>
             </template>
           </div>
@@ -369,6 +373,7 @@
             <template v-for="item in recommended" :key="'rc' + item.media_type + item.id">
               <div v-if="item && !hideOwned(item, item.media_type)" class="card" tabindex="0" role="button" @click="openDetail(item)" v-hold.out="item">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.title || item.name" loading="lazy">
+                <span v-if="posterLabel(item, item.media_type)" class="card-owned">{{ posterLabel(item, item.media_type) }}</span>
               </div>
             </template>
           </div>
@@ -376,15 +381,16 @@
 
         <!-- Dynamic Category Rows -->
         <template v-for="row in extraRows" :key="row.title">
-          <div v-if="!searchQuery && row.items.length" class="row-section row-lazy" data-nav-group>
+          <div v-if="!searchQuery && row.items.some(item => !hideOwned(item, row.type))" class="row-section row-lazy" data-nav-group>
             <div class="row-header">
               <h2 class="row-title">{{ row.title }}</h2>
+              <span v-if="row.note" class="row-note">{{ row.note }}</span>
             </div>
             <div class="row-scroll" data-nav-row>
               <template v-for="item in row.items" :key="item.id">
                 <div v-if="item && !hideOwned(item, row.type)" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: row.type })" v-hold.out="held(item, row.type)">
                   <img class="card-img" :src="poster(item.poster_path)" :alt="item.title || item.name" loading="lazy">
-                  <span v-if="ownedLabel(item, row.type)" class="card-owned">{{ ownedLabel(item, row.type) }}</span>
+                  <span v-if="posterLabel(item, row.type)" class="card-owned">{{ posterLabel(item, row.type) }}</span>
                 </div>
               </template>
             </div>
@@ -403,6 +409,7 @@
             <template v-for="item in browseMovies" :key="item.id">
               <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })" v-hold.out="held(item, 'movie')">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.title" loading="lazy">
+                <span v-if="posterLabel(item, 'movie')" class="card-owned">{{ posterLabel(item, 'movie') }}</span>
               </div>
             </template>
           </div>
@@ -421,7 +428,7 @@
             <template v-for="item in recommendations" :key="item.id">
               <div v-if="item && !hideOwned(item, item.media_type || 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: item.media_type || 'movie' })" v-hold.out="held(item, item.media_type || 'movie')">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.title || item.name" loading="lazy">
-                <span v-if="ownedLabel(item, item.media_type || 'movie')" class="card-owned">{{ ownedLabel(item, item.media_type || 'movie') }}</span>
+                <span v-if="posterLabel(item, item.media_type || 'movie')" class="card-owned">{{ posterLabel(item, item.media_type || 'movie') }}</span>
               </div>
             </template>
           </div>
@@ -611,7 +618,7 @@
           <div v-if="w" class="card" tabindex="0" role="button" @click="openDetail(w)" v-hold="w">
             <img v-if="w.poster_path" class="card-img" :src="poster(w.poster_path)" :alt="w.title" loading="lazy">
             <div v-else class="card-img lib-poster-blank">{{ w.title }}</div>
-            <span v-if="ownedLabel(w, w.media_type)" class="card-owned">{{ ownedLabel(w, w.media_type) }}</span>
+            <span v-if="posterLabel(w, w.media_type)" class="card-owned">{{ posterLabel(w, w.media_type) }}</span>
           </div>
         </template>
       </div>
@@ -698,11 +705,15 @@
             Cast: <span>{{ detail.credits.cast.slice(0, 6).map(c => c.name).join(', ') }}</span>
           </div>
 
+          <div class="release-note release-banner" v-if="detailNotice" role="status">{{ detailNotice }}</div>
           <div class="detail-actions">
+            <button v-if="detailNotice && detail.id" class="btn btn-white" data-autofocus @click="toggleMyList(detail, detail.media_type)">
+              {{ inMyList(detail, detail.media_type) ? '&#10003; In My List' : '+ My List' }}
+            </button>
             <button v-if="plexKey" class="btn btn-white" data-autofocus @click="openInPlex(plexKey)">&#9654; Play in Plex</button>
             <button v-if="libItem?.jellyfinUrl || detailJellyfin" :class="['btn', plexKey ? 'btn-gray' : 'btn-white']" :data-autofocus="plexKey ? null : ''" @click="openInJellyfin(libItem?.jellyfinUrl || detailJellyfin)">&#9654; Play in Jellyfin</button>
             <button v-if="trailerKey" class="btn btn-gray" @click="openTrailer">Trailer</button>
-            <button v-if="detail.id" class="btn btn-gray" @click="toggleMyList(detail, detail.media_type)">
+            <button v-if="detail.id && !detailNotice" class="btn btn-gray" @click="toggleMyList(detail, detail.media_type)">
               {{ inMyList(detail, detail.media_type) ? '&#10003; In My List' : '+ My List' }}
             </button>
             <template v-if="detail.id">
@@ -819,9 +830,9 @@
           <button v-if="can.download && (detailTorrents.length || detailOwned || libItem)" class="btn btn-ghost btn-sm" @click="findSources" :disabled="sources.loading">
             {{ sources.loading ? 'Searching...' : 'Find another version' }}
           </button>
-          <button v-else-if="can.download" class="btn btn-accent" @click="findSources" :disabled="sources.loading">
+          <button v-else-if="can.download" class="btn" :class="detailNotice ? 'btn-ghost btn-sm' : 'btn-accent'" @click="findSources" :disabled="sources.loading">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            {{ sources.loading ? 'Searching...' : 'Find Downloads' }}
+            {{ sources.loading ? 'Searching...' : detailNotice ? 'Search anyway' : 'Find Downloads' }}
           </button>
 
           <!-- Which computer downloads it, when more than one runs Jarvis -->
@@ -911,8 +922,8 @@
                   <div class="quality-badges">
                     <span class="quality-badge badge-scope" v-if="detail.media_type === 'tv' && r.scope?.label">{{ r.scope.label }}</span>
                     <span class="quality-badge badge-best" v-if="r === bestSource">BEST</span>
-                    <span class="quality-badge badge-fastest" v-if="visibleSources.length > 1 && r.nbSeeders === Math.max(...visibleSources.map(s => s.nbSeeders)) && r !== bestSource">FASTEST</span>
-                    <span class="quality-badge badge-hq" v-if="visibleSources.length > 1 && r.quality.score === Math.max(...visibleSources.map(s => s.quality.score)) && r !== bestSource">HQ</span>
+                    <span class="quality-badge badge-fastest" v-if="visibleSources.length > 1 && !r.tooSmall && r.nbSeeders === mostSeeds && r !== bestSource">FASTEST</span>
+                    <span class="quality-badge badge-hq" v-if="visibleSources.length > 1 && !r.tooSmall && r.quality.score === topScore && r !== bestSource">HQ</span>
                     <span class="quality-badge badge-res" v-if="r.quality.resolution">{{ r.quality.resolution }}</span>
                     <span class="quality-badge badge-src" v-if="r.quality.source">{{ r.quality.source }}</span>
                     <span class="quality-badge badge-codec" v-if="r.quality.codec">{{ r.quality.codec }}</span>
@@ -983,8 +994,7 @@
                 <div v-if="part" class="card" :class="{ 'card-current': part.id === detail.id }" tabindex="0" role="button" @click="part.id !== detail.id && openDetail({ ...part, media_type: 'movie' })" v-hold="held(part, 'movie')">
                   <img v-if="part.poster_path" class="card-img" :src="poster(part.poster_path)" :alt="part.title" loading="lazy">
                   <div v-else class="card-img lib-poster-blank">{{ part.title }}</div>
-                  <span v-if="ownedLabel(part, 'movie')" class="card-owned">{{ ownedLabel(part, 'movie') }}</span>
-                  <span v-else-if="!part.release_date" class="card-owned">Coming</span>
+                  <span v-if="posterLabel(part, 'movie')" class="card-owned">{{ posterLabel(part, 'movie') }}</span>
                 </div>
               </template>
             </div>
@@ -997,7 +1007,7 @@
               <template v-for="item in detail.recommendations.results.slice(0, 12)" :key="item.id">
                 <div class="card" tabindex="0" role="button" v-if="item.poster_path && !hideOwned(item, item.media_type || detail.media_type || 'movie')" @click="openDetail({ ...item, media_type: item.media_type || detail.media_type || 'movie' })" v-hold.out="held(item, item.media_type || detail.media_type || 'movie')">
                   <img class="card-img" :src="poster(item.poster_path)" :alt="item.title || item.name" loading="lazy">
-                  <span v-if="ownedLabel(item, item.media_type || detail.media_type || 'movie')" class="card-owned">{{ ownedLabel(item, item.media_type || detail.media_type || 'movie') }}</span>
+                  <span v-if="posterLabel(item, item.media_type || detail.media_type || 'movie')" class="card-owned">{{ posterLabel(item, item.media_type || detail.media_type || 'movie') }}</span>
                 </div>
               </template>
             </div>
@@ -1407,6 +1417,7 @@
   </div>
 
   <script src="/vendor/vue.js"></script>
+  <script src="/release.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

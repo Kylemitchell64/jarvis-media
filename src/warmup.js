@@ -19,7 +19,7 @@ const IMAGE_CONCURRENCY = 2;
  * nineteen TMDB calls and a few hundred poster conversions.
  *
  * @param {object} deps
- * @param {{ configured: boolean, get: (endpoint: string, params?: Record<string, string>, options?: { refresh?: boolean }) => Promise<any> }} deps.tmdb
+ * @param {{ configured: boolean, get: (endpoint: string, params?: Record<string, string>, options?: { refresh?: boolean }) => Promise<any>, peek: (endpoint: string) => { value: any, fresh: boolean } | undefined }} deps.tmdb
  * @param {{ get: (preset: string, file: string, webp: boolean) => Promise<unknown> }} deps.images
  * @param {import('./logger').Logger} deps.logger
  * @param {() => number} [deps.now]
@@ -38,7 +38,7 @@ function createWarmup({ tmdb, images, logger, now = Date.now }) {
     running = true;
     const started = now();
     try {
-      const rows = await loadHomeRows(tmdb, { refresh });
+      const rows = await loadHomeRows(tmdb, { refresh, wait: true });
       /** @type {Array<[string, string]>} preset and file */
       const wanted = [];
       const seen = new Set();

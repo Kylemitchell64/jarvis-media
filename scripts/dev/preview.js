@@ -86,11 +86,29 @@ function title(n, type) {
   return type === 'tv' ? { ...common, name, first_air_date: `${year}-03-01` } : { ...common, title: name, release_date: `${year}-03-01` };
 }
 
+/** Where a list's ids start, so rows do not all look the same. @param {string} list */
+const listOffset = (list) => [...list].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 400, 7);
+
+// Every other film in theaters is out digitally too, so the row has some to leave out.
+/** @param {number} id */
+function releaseDates(id) {
+  const recently = new Date(Date.now() - 20 * 24 * 60 * 60 * 1000).toISOString();
+  return { results: [{ iso_3166_1: 'US', release_dates: (id % 2 ? [3, 4] : [3]).map((type) => ({ type, release_date: recently })) }] };
+}
+
+/** The films in theaters say so on their own page too, as TMDB's details would. @param {number} id */
+const inTheatersList = (id) => {
+  const first = 1000 + listOffset('/movie/now_playing?');
+  return id >= first && id < first + 20;
+};
+
 /** @param {string} pathname @param {URLSearchParams} query */
 function tmdb(pathname, query) {
   const p = pathname.replace(/^\/3/, '');
   const type = /\/tv/.test(p) ? 'tv' : 'movie';
   if (p === '/search/multi' && /nothing/i.test(query.get('query') || '')) return { page: 1, results: [], total_pages: 1 };
+  const dates = /^\/movie\/(\d+)\/release_dates$/.exec(p);
+  if (dates) return { id: Number(dates[1]), ...releaseDates(Number(dates[1])) };
   const details = /^\/(movie|tv)\/(\d+)$/.exec(p);
   if (details) {
     const n = Number(details[2]) - 1000;
@@ -99,11 +117,13 @@ function tmdb(pathname, query) {
       credits: { cast: [1, 2, 3, 4, 5, 6].map((c) => ({ id: c, name: `Actor ${c}`, character: `Role ${c}`, profile_path: null })), crew: [] },
       videos: { results: [] }, recommendations: { results: [] }, similar: { results: Array.from({ length: 12 }, (_, i) => title(n + i + 1, 'movie')) },
       seasons: details[1] === 'tv' ? [1, 2].map((s) => ({ id: s, season_number: s, episode_count: 8, name: `Season ${s}`, air_date: '2020-01-01' })) : undefined,
-      number_of_seasons: 2, 'watch/providers': { results: {} }, external_ids: {}, release_dates: { results: [] },
+      number_of_seasons: 2, 'watch/providers': { results: {} }, external_ids: {},
+      release_dates: details[1] === 'movie' && inTheatersList(Number(details[2])) ? releaseDates(Number(details[2])) : { results: [] },
     };
   }
   // Offset per list, so rows do not all look the same.
-  const offset = [...`${p}?${query.get('with_genres') || ''}${query.get('with_watch_providers') || ''}`].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 400, 7);
+  const filter = `${query.get('with_genres') || ''}${query.get('with_watch_providers') || ''}`;
+  const offset = listOffset(`${p}?${filter}`);
   return { page: 1, total_pages: 5, results: Array.from({ length: 20 }, (_, i) => title(offset + i, type)) };
 }
 
@@ -262,6 +282,8 @@ async function startPreview({ root = path.join(__dirname, '..', '..'), port = 0,
     updateOptions: previewUpdate(root),
     tailnet: { status: async () => ({ self: 'jarvis.example.ts.net', computers: [new URL(OTHER_COMPUTER).hostname, 'spare.example.ts.net'].map((host) => ({ host, name: host.split('.')[0], os: 'linux', online: true })) }) },
   });
+  // As after the warm-up: the first visit already has the release dates Now in Theaters needs.
+  if (mode === 'normal') await require(path.join(root, 'src', 'home')).loadHomeRows(services.tmdb, { wait: true });
   const server = http.createServer((req, res) => {
     // What Tailscale Serve would add.
     req.headers['tailscale-user-login'] = role === 'member' ? MEMBER : OWNER;
