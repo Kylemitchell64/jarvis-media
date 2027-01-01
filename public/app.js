@@ -37,8 +37,17 @@ const loadPart = (name, made) => new Promise((resolve, reject) => {
 });
 const LiveTv = Vue.defineAsyncComponent(() => loadPart('livetv', 'JarvisLiveTv'));
 
+// v-hold="title" lets a title be held (nav.js); .out marks a suggestion, which leaves when turned down.
+const holdTitle = (el, { value, modifiers }) => {
+  el.jarvisTitle = value;
+  el.toggleAttribute('data-hold', !!value);
+  el.toggleAttribute('data-out', !!modifiers.out);
+};
+const LEAVE_MS = 250;
+
 createApp({
   components: { LiveTv },
+  directives: { hold: holdTitle },
   setup() {
     const liveOn = ref(false);
     function watchLive() {
@@ -74,7 +83,7 @@ createApp({
     const qbt = reactive({ connected: false, version: '' });
     // The WARP tunnel for torrents and searches: 'on', 'off', 'unconfigured' (no dot), or '' (not checked yet).
     const vpn = reactive({ state: '' });
-    const toast = reactive({ show: false, message: '', error: false });
+    const toast = reactive({ show: false, message: '', error: false, undo: null });
     const loading = reactive({ trendingMovies: true, trendingTV: true, popularMovies: true });
 
     const hotPicks = ref([]);
@@ -93,6 +102,7 @@ createApp({
       movies: [], shows: [], view: 'movies', sort: 'added',
       onlyFinished: false, // Storage: only titles watched and untouched for a while
       filter: '', // the Library's own search box: titles in Plex only
+      place: '', // one computer or drive, by the value of its choice; '' is all
     });
     const disk = ref(null);
     const libItem = ref(null);
@@ -231,6 +241,7 @@ createApp({
       downloads: ['Downloads', 'What happens when one is done'],
       livetv: ['Live TV', 'Shows, movies and ads on the channel'],
       devices: ['Devices', 'Your computers running Jarvis'],
+      turned: ['Turned down', 'Titles that are not suggested again'],
       theme: ['Theme', 'Colors, effects and text size'],
       status: ['Server status', 'Services, crashes and the log'],
     };
@@ -572,10 +583,54 @@ createApp({
     const backdrop = (path) => path ? `/api/img/backdrop${path}` : '';
     const plexThumb = (path) => path ? `/api/plex/thumb?w=240&path=${encodeURIComponent(path)}` : '';
 
+    // Thumbs up and down, each person's own. A thumb down keeps a title out of
+    // every suggestion; search and what you have still show it.
+    const ratings = ref([]);
+    const thumbOf = (item, type) => (item && ratings.value.find(r => r.id === item.id && r.media_type === type)?.rating) || '';
+    const turnedDown = computed(() => ratings.value.filter(r => r.rating === 'down'));
+    // Plex's keys of those, for the rows that come from Plex.
+    const turnedDownKeys = computed(() => new Set(turnedDown.value.map(r => owned[r.media_type === 'tv' ? 'shows' : 'movies'][r.id]?.key)));
+    async function loadRatings() {
+      try {
+        ratings.value = (await getJson('/api/ratings')).items || [];
+      } catch (err) {
+        console.error('Ratings error:', err);
+      }
+    }
+    /** A Library or Plex card has no TMDB artwork or date of its own, which a saved list needs. */
+    const withArtwork = async (item, type) => (item.poster_path ? item : { ...item, ...await getJson(`/api/details/${type}/${item.id}`) });
+    // The same thumb again takes it back.
+    const rate = (item, type, value) => once(`rate:${type}:${item.id}`, async () => {
+      const again = thumbOf(item, type) === value;
+      try {
+        const what = again ? item : await withArtwork(item, type).catch(() => item);
+        const res = await fetch(`/api/ratings/${type}/${item.id}`, again ? { method: 'DELETE' } : {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            rating: value,
+            title: what.title || what.name,
+            poster_path: what.poster_path,
+            year: (what.release_date || what.first_air_date || what.year || '').slice(0, 4),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Could not save that');
+        await loadRatings();
+        // Taking a thumb down back brings the title into the rows again. A new one
+        // only hides it: reading the rows now would move them under the selection.
+        if (again && value === 'down') loadHome();
+        loadRecommended();
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
     // A movie you have is hidden from the browse rows. A show is hidden only
     // when you have every aired episode; otherwise it stays, with a count.
     function hideOwned(item, type) {
       if (!item) return false;
+      if (thumbOf(item, type) === 'down') return true;
       if (type === 'tv') return owned.shows[item.id]?.complete === true;
       return !!owned.movies[item.id];
     }
@@ -593,6 +648,12 @@ createApp({
       if (!t) return '';
       return torrentDone(t) ? 'Downloaded' : `Downloading ${Math.floor(t.progress * 100)}%`;
     }
+
+    // --- Films that are not out yet (release.js) ---
+    const releaseText = (item) => JarvisRelease.releaseNotice(JarvisRelease.releaseState(item));
+    const notOut = (item, type) => type === 'movie' && JarvisRelease.releaseState(item).state === 'upcoming';
+    // The one label a poster has room for.
+    const posterLabel = (item, type) => ownedLabel(item, type) || (notOut(item, type) ? 'Not out yet' : '');
 
     // --- Matching qBittorrent torrents to a title ---
     // Release names start with the title and usually carry the year, which tells two films of one name apart.
@@ -682,7 +743,9 @@ createApp({
     const homeFailed = computed(() => !!catalogError.value && !trendingMovies.value.length && !loading.trendingMovies);
     const heroHold = ref(false);
     const pageHidden = ref(document.hidden);
-    const sheetOpen = computed(() => !!(liveOn.value || detail.value || libItem.value || trailer.value || del.show || rm.show || notif.open || settingsPanel.open || storage.open || connectOpen.value || about.open || guide.open));
+    /** The held title while its menu is up. */
+    const holding = ref(null);
+    const sheetOpen = computed(() => !!(holding.value || liveOn.value || detail.value || libItem.value || trailer.value || del.show || rm.show || notif.open || settingsPanel.open || storage.open || connectOpen.value || about.open || guide.open));
     const heroAuto = computed(() => !isTV && !REDUCED_MOTION && !pageHidden.value && !sheetOpen.value && !heroHold.value && heroPool.value.length > 1);
     function heroGo(i) {
       const n = heroPool.value.length;
@@ -766,6 +829,10 @@ createApp({
       });
     });
 
+    // Why the open film cannot be had yet. Not said of one that is here or on its way.
+    const detailNotice = computed(() => (detail.value?.media_type === 'movie' && !detailOwned.value && !libItem.value && !detailJellyfin.value && !detailTorrents.value.length
+      ? releaseText(detail.value) : ''));
+
     const detailMissing = computed(() => detailSeasons.value.filter(s => s.missingList.length));
 
     // Movies: hide anything below 1080p while a 1080p or 4K release exists. When
@@ -805,7 +872,11 @@ createApp({
     const byRank = (a, b) => scopeGroup(a) - scopeGroup(b) || (b.rank ?? 0) - (a.rank ?? 0);
     // The best of the rows on screen, wherever it sits: while sites are still
     // answering, a better one can arrive below the first.
-    const bestSource = computed(() => visibleSources.value.reduce((best, r) => (!best || byRank(r, best) < 0 ? r : best), null));
+    // A file far too small for the film's length is listed, but never recommended.
+    const fullSize = computed(() => visibleSources.value.filter(r => !r.tooSmall));
+    const bestSource = computed(() => fullSize.value.reduce((best, r) => (!best || byRank(r, best) < 0 ? r : best), null));
+    const mostSeeds = computed(() => Math.max(...fullSize.value.map(r => r.nbSeeders)));
+    const topScore = computed(() => Math.max(...fullSize.value.map(r => r.quality.score)));
     const hiddenSources = computed(() => sources.season !== null ? 0 : sources.results.length - visibleSources.value.length);
     const hiddenSingles = computed(() => {
       const { packs, singles } = seasonResults.value;
@@ -838,17 +909,18 @@ createApp({
     const qualityNotice = computed(() => {
       if (!lowQualityMovie.value) return '';
       const name = detail.value.title || 'This movie';
-      // 1080p copies appear once a movie is out digitally (TMDB release type 4),
-      // so judge "new" by that date; without one, by its first release.
-      const us = (detail.value.release_dates?.results || []).find(r => r.iso_3166_1 === 'US')?.release_dates || [];
-      const digital = us.filter(r => r.type === 4).map(r => Date.parse(r.release_date)).filter(Number.isFinite).sort()[0];
+      // 1080p copies appear once a movie is out digitally, so judge "new" by that
+      // date; without one, by its first release.
+      const release = JarvisRelease.releaseState(detail.value);
+      const digital = Date.parse(release.digitalDate);
       const first = Date.parse(detail.value.release_date || '');
       const day = 24 * 3600 * 1000;
-      const age = Date.now() - (digital ?? first);
-      if (!digital && Number.isFinite(first) && Date.now() - first < 150 * day) {
+      const soon = release.state === 'upcoming' || release.state === 'theaters'
+        || (release.state !== 'digital' && Number.isNaN(digital) && Date.now() - first < 150 * day);
+      if (soon) {
         return `No 1080p release of ${name} yet. It isn't out on digital yet; 1080p copies usually appear within days of its streaming or digital release. Check back later.`;
       }
-      if (digital && age < 45 * day) {
+      if (Date.now() - digital < 45 * day) {
         return `No 1080p release of ${name} yet. It came out on digital recently, and higher quality usually turns up within a few weeks. Check back later.`;
       }
       return `No 1080p release of ${name} on the search sources Jarvis can reach right now. A better copy may exist on sites that aren't available, so try again in a few days.`;
@@ -935,7 +1007,8 @@ createApp({
       const fold = foldTitle;
       const want = fold(library.filter);
       const source = library.onlyFinished ? canFree.value : library;
-      const list = (library.view === 'movies' ? source.movies : source.shows).filter(x => !want || fold(x.title).includes(want));
+      const list = (library.view === 'movies' ? source.movies : source.shows)
+        .filter(x => (!want || fold(x.title).includes(want)) && (!library.place || onPlace(x, library.place)));
       const untouched = (x) => x.lastViewedAt || x.addedAt || 0;
       if (library.sort === 'title') list.sort((a, b) => a.title.localeCompare(b.title));
       else if (library.sort === 'size') list.sort((a, b) => b.size - a.size);
@@ -943,6 +1016,30 @@ createApp({
       else list.sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
       return list;
     });
+
+    // Which computer and drive each title is on (/api/places). The filter shows
+    // only when there is more than one to choose from.
+    const places = reactive({ choices: [], titles: {} });
+    const onPlace = (item, value) => places.titles[item.key]?.[value] || 0;
+    const placeOptions = computed(() => {
+      const list = library.view === 'movies' ? library.movies : library.shows;
+      return places.choices.map((c) => {
+        const count = list.filter(x => onPlace(x, c.value)).length;
+        return { ...c, count, text: `${c.part ? '\u2003' : ''}${c.label}${c.off ? ' (off)' : ''} \u00b7 ${count}` };
+      });
+    });
+    async function loadPlaces(fresh = false) {
+      const source = librarySource.value;
+      let data = null;
+      try {
+        const res = await fetch(`/api/places?source=${source}${fresh ? '&fresh=1' : ''}`);
+        if (res.ok) data = await res.json();
+      } catch { /* the filter just stays hidden */ }
+      if (source !== librarySource.value) return;
+      places.choices = data?.choices || [];
+      places.titles = data?.titles || {};
+      if (!places.choices.some(c => c.value === library.place)) library.place = '';
+    }
 
     // Storage: what has been watched and left alone for a while, and so could
     // go to free space. Only a suggestion; deleting stays one title at a time.
@@ -985,13 +1082,30 @@ createApp({
     // One toast at a time: a new one restarts the timer instead of being hidden
     // early by the previous one's. Failures get the error style.
     let toastTimer = null;
+    /** On a TV, where the remote goes back to from a message with Undo. */
+    let afterToast = null;
+    const onMessage = () => !!document.activeElement?.closest('.toast');
+    function closeToast() {
+      clearTimeout(toastTimer);
+      toast.show = false;
+      if (onMessage()) {
+        document.activeElement.blur();
+        afterToast?.();
+      }
+      afterToast = null;
+    }
     const FAILURE = /^(failed|error|could not|couldn't|not enough|too many|wrong pin)|refused|expired|offline/i;
-    function showToast(msg) {
+    function showToast(msg, undo = null) {
+      closeToast();
+      toast.undo = undo;
       toast.message = msg;
       toast.error = FAILURE.test(msg);
       toast.show = true;
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => { toast.show = false; }, toast.error ? 5000 : 3000);
+      toastTimer = setTimeout(closeToast, undo ? 8000 : toast.error ? 5000 : 3000);
+      if (undo && isTV) {
+        afterToast = JarvisNav.bookmark();
+        nextTick(() => document.querySelector('.toast button')?.focus({ preventScroll: true }));
+      }
     }
 
     function formatBytes(bytes) {
@@ -1001,6 +1115,58 @@ createApp({
       const i = Math.floor(Math.log(bytes) / Math.log(k));
       return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
     }
+
+    // --- Holding a title ---
+    // What a Library or Plex card is, as the rest of the page names a title.
+    // Without a TMDB match its menu has Details only.
+    const held = (item, type, more) => ({ ...item, media_type: type, ...more });
+    const heldCopy = (item, kind) => ({ id: item.tmdbId, media_type: kind === 'show' ? 'tv' : 'movie', title: item.title, release_date: item.year ? String(item.year) : '' });
+    const heldCard = (card) => {
+      const type = card.kind === 'show' ? 'tv' : 'movie';
+      const id = Object.entries(owned[type === 'tv' ? 'shows' : 'movies']).find(([, mine]) => mine.key === card.libraryKey)?.[0];
+      return { id: Number(id) || null, media_type: type, title: card.title };
+    };
+    let afterHold = null;
+    document.addEventListener('jarvis-hold', (event) => {
+      const el = event.target;
+      if (holding.value) return;
+      el.focus({ preventScroll: true }); // where Back returns to
+      holding.value = { el, item: el.jarvisTitle, type: el.jarvisTitle.media_type };
+      pushLayer();
+    });
+    function closeHold() {
+      holding.value = null;
+      if (afterHold) setTimeout(afterHold); // once the card has the focus again
+      afterHold = null;
+    }
+    function holdThen(run) {
+      const what = holding.value;
+      if (!what || afterHold) return;
+      afterHold = () => run(what);
+      goBack();
+    }
+    const holdList = () => holdThen(({ item, type }) => toggleMyList(item, type));
+    const holdUp = () => holdThen(({ item, type }) => rate(item, type, 'up'));
+    const holdDetails = () => holdThen(({ el }) => el.click());
+    const holdDislike = () => holdThen(async ({ el, item, type }) => {
+      if (thumbOf(item, type) === 'down') return rate(item, type, 'down'); // "Recommend again"
+      const leaves = el.hasAttribute('data-out');
+      const row = leaves ? [...el.parentElement.querySelectorAll(':scope > [data-hold]')] : [];
+      const next = row[row.indexOf(el) + 1] || row[row.indexOf(el) - 1];
+      if (leaves) {
+        el.classList.add('card-leaving');
+        await new Promise((resolve) => setTimeout(resolve, LEAVE_MS));
+      }
+      await rate(item, type, 'down');
+      el.classList.remove('card-leaving'); // still there when saving failed
+      if (thumbOf(item, type) !== 'down') return;
+      await nextTick();
+      if (leaves) {
+        if (next?.isConnected) next.focus();
+        else if (isTV) JarvisNav.focusFirst();
+      }
+      showToast('Not recommended any more', () => rate(item, type, 'down'));
+    });
 
     // --- Back handling ---
     // Every sheet, dialog and non-home tab is a "layer". Opening one adds a
@@ -1035,6 +1201,7 @@ createApp({
     // Close whatever is on top. Returns false when there was nothing to close.
     function closeTop() {
       if (window.JarvisStorage?.close());
+      else if (holding.value) closeHold();
       else if (liveOn.value) liveOn.value = false;
       else if (guide.open) closeGuide();
       else if (about.open) about.open = false;
@@ -1047,7 +1214,6 @@ createApp({
       else if (rm.show) closeRemove();
       else if (del.show) cancelDelete();
       else if (trailer.value) trailer.value = null;
-      else if (libItem.value) closeLibItem();
       else if (detail.value) closeDetail();
       else if (searchOpen.value) closeSearch();
       else if (tab.value !== 'home') { tab.value = 'home'; window.scrollTo(0, 0); }
@@ -1058,6 +1224,7 @@ createApp({
 
     // What every close button and the Back key call.
     function goBack() {
+      if (onMessage()) { closeToast(); return true; }
       if (layers > 0) { history.back(); return true; }
       return closeTop();
     }
@@ -1275,6 +1442,7 @@ createApp({
       loadUpcoming();
       loadRecommended();
       loadMyList();
+      loadRatings();
       loadDisk();
       return loadHome();
     }
@@ -1440,15 +1608,17 @@ createApp({
       if (!item) return;
       const saved = inMyList(item, type);
       try {
+        const what = saved ? item : await withArtwork(item, type);
         const res = await fetch(`/api/watchlist/${type}/${item.id}`, saved ? { method: 'DELETE' } : {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            title: item.title || item.name,
-            poster_path: item.poster_path,
-            backdrop_path: item.backdrop_path,
-            year: (item.release_date || item.first_air_date || '').slice(0, 4),
-            vote_average: item.vote_average,
+            title: what.title || what.name,
+            poster_path: what.poster_path,
+            backdrop_path: what.backdrop_path,
+            year: (what.release_date || what.first_air_date || '').slice(0, 4),
+            vote_average: what.vote_average,
+            release_date: what.release_date,
           }),
         });
         const data = await res.json();
@@ -1564,21 +1734,25 @@ createApp({
     function openHomeCard(card) {
       openPlexItem(card.libraryKey, card.kind, 'That title is no longer in the library');
     }
+    async function findPlexItem(key, kind) {
+      let data = library;
+      if (librarySource.value !== 'plex') data = tagLibrary('plex', await getJson('/api/plex/library'));
+      else if (!library.loaded) {
+        await loadLibrary();
+        if (!library.loaded) throw new Error(library.error || 'Could not reach Plex');
+      }
+      const find = () => (kind === 'movie' ? data.movies : data.shows).find(x => x.key === key);
+      let item = find();
+      if (!item && data === library) { // the home rows are newer than a Library opened a while ago
+        await loadLibrary();
+        if (library.error) throw new Error(library.error);
+        item = find();
+      }
+      return item;
+    }
     const openPlexItem = (key, kind, goneText) => once(`open:${key}`, async () => {
       try {
-        let data = library;
-        if (librarySource.value !== 'plex') data = tagLibrary('plex', await getJson('/api/plex/library'));
-        else if (!library.loaded) {
-          await loadLibrary();
-          if (!library.loaded) throw new Error(library.error || 'Could not reach Plex');
-        }
-        const find = () => (kind === 'movie' ? data.movies : data.shows).find(x => x.key === key);
-        let item = find();
-        if (!item && data === library) { // the home rows are newer than a Library opened a while ago
-          await loadLibrary();
-          if (library.error) throw new Error(library.error);
-          item = find();
-        }
+        const item = await findPlexItem(key, kind);
         if (item) openLibItem(item, kind);
         else showToast(goneText);
       } catch (err) {
@@ -1642,7 +1816,10 @@ createApp({
       if (libItem.value?.source !== source) return;
       const fresh = (libItem.value.kind === 'movie' ? data.movies : data.shows).find(x => x.key === libItem.value.key);
       if (fresh) libItem.value = { ...fresh, kind: libItem.value.kind, jellyfinUrl: libItem.value.jellyfinUrl };
-      else if (!del.show) { closeLibItem(); dropLayers(1); }
+      else if (!del.show) {
+        libItem.value = null;
+        if (!detail.value?.id) { closeDetail(); dropLayers(1); } // nothing else to show about it
+      }
     }
 
     let librarySeq = 0;
@@ -1667,6 +1844,7 @@ createApp({
         library.canDelete = next.canDelete;
         library.loaded = true;
         renewLibItem(source, library);
+        loadPlaces(skipCache);
       } catch (err) {
         if (source === librarySource.value && seq > libraryShown) library.error = err.message;
       } finally {
@@ -1690,6 +1868,8 @@ createApp({
         library.shows = [];
         library.loaded = false;
         library.error = '';
+        places.choices = [];
+        library.place = '';
         showToast(`Library now comes from ${LIBRARY_SOURCE_LABEL[value]}`);
         loadLibrary();
       } catch (err) {
@@ -1706,14 +1886,38 @@ createApp({
       }
     }
 
+    // A title from the Library or the Plex rows: the same page as anywhere else.
+    // Without a TMDB match it says what Plex or Jellyfin says about it.
     function openLibItem(item, kind) {
-      for (const k of Object.keys(openSeasons)) delete openSeasons[k];
-      if (!libItem.value) pushLayer();
-      libItem.value = { ...item, kind };
-      document.body.style.overflow = 'hidden';
+      openDetail({
+        id: item.tmdbId || null, media_type: kind === 'show' ? 'tv' : 'movie',
+        title: item.title, name: item.title, release_date: item.year ? String(item.year) : '',
+      }, { ...item, kind });
+    }
+
+    // What the title's page says about the copy on disk.
+    const copy = reactive({ place: '', info: null });
+    function showCopy(item, request) {
+      libItem.value = item;
       if (item.source === 'jellyfin') findLibraryInJellyfin(item.key);
       else loadStorage(item.key);
+      const api = item.source === 'jellyfin' ? '/api/jellyfin' : '/api/plex';
+      getJson(`${api}/info/${encodeURIComponent(item.key)}`).then((info) => { if (request === detailRequest) copy.info = info; }).catch(() => {});
+      getJson(`/api/places?source=${item.source}`).then(({ choices, titles }) => {
+        if (request !== detailRequest) return;
+        const counts = titles[item.key] || {};
+        const on = choices.filter(c => counts[c.value] && !c.value.includes('+'));
+        copy.place = on.map(c => (item.kind === 'show' && on.length > 1 ? `${c.label} (${counts[c.value]} episodes)` : c.label)).join(', ');
+      }).catch(() => {});
     }
+    async function findCopy(type, id, request) {
+      const mine = owned[type === 'tv' ? 'shows' : 'movies'][id];
+      if (!mine) return;
+      const kind = type === 'tv' ? 'show' : 'movie';
+      const item = await findPlexItem(mine.key, kind).catch(() => null);
+      if (item && request === detailRequest && detail.value) showCopy({ ...item, kind }, request);
+    }
+    const plexKey = computed(() => (libItem.value?.source === 'plex' ? libItem.value.key : detailOwned.value?.key));
 
     const storage = reactive({ open: false });
     async function loadStorage(key) {
@@ -1742,11 +1946,6 @@ createApp({
         const stillOpen = libItem.value && libItem.value.key === key;
         if (stillOpen && /^https?:\/\//.test(data.url || '')) libItem.value = { ...libItem.value, jellyfinUrl: data.url };
       } catch { /* no button */ }
-    }
-
-    function closeLibItem() {
-      libItem.value = null;
-      if (!detail.value) document.body.style.overflow = '';
     }
 
     // "Get missing" on one season of the open show.
@@ -1824,26 +2023,6 @@ createApp({
         showToast(err.message);
       }
     });
-
-    // From a show in the Library: open its title page, where missing episodes can be fetched.
-    function openMissingFor(item) {
-      const entry = Object.entries(owned.shows).find(([, s]) => s.key === item.key);
-      if (!entry) return showToast("Couldn't match this show to TMDB, so missing episodes can't be checked.");
-      const id = Number(entry[0]);
-      // Opened from that show's title page ("Manage"): its page is right underneath.
-      if (detail.value?.id === id) { goBack(); return; }
-      closeLibItem();
-      dropLayers(1);
-      // Let the browser finish going back before the title page adds its own history entry.
-      setTimeout(() => openDetail({ id, media_type: 'tv', name: item.title }), 250);
-    }
-
-    // From a title's detail page: jump to the copy Plex has.
-    function manageOwned() {
-      const mine = detailOwned.value;
-      // Opens on top of the detail page; Back returns to it.
-      if (mine) openPlexItem(mine.key, mine.type === 'tv' ? 'show' : 'movie', 'Could not find it in the Plex library');
-    }
 
     // Delete targets. The title strings mirror the names server.js builds for each key.
     const pad2 = (n) => String(n).padStart(2, '0');
@@ -2073,7 +2252,7 @@ createApp({
           return;
         }
         const closeSheet = libItem.value?.key === del.target.key;
-        if (closeSheet) closeLibItem();
+        if (closeSheet) closeDetail();
         del.show = false;
         del.target = null;
         del.pin = '';
@@ -2166,7 +2345,10 @@ createApp({
       if (url) window.open(url, '_blank', 'noopener');
     }
 
-    async function openDetail(item) {
+    async function openDetail(item, onDisk) {
+      for (const k of Object.keys(openSeasons)) delete openSeasons[k];
+      libItem.value = null;
+      Object.assign(copy, { place: '', info: null });
       sourcesRequest += 1;
       sources.results = [];
       sources.loading = false;
@@ -2189,7 +2371,10 @@ createApp({
       detail.value = { ...item, media_type: type };
       detailLoading.value = true;
       document.body.style.overflow = 'hidden';
+      if (onDisk) showCopy(onDisk, request);
       if (!wasOpen) pushLayer();
+      if (!item.id) { detailLoading.value = false; return; }
+      if (!onDisk) findCopy(type, item.id, request);
       findInJellyfin(type, item.id, request);
       try {
         const res = await fetch(`/api/details/${type}/${item.id}`);
@@ -2225,11 +2410,12 @@ createApp({
       detailRequest += 1;
       sourcesRequest += 1;
       detail.value = null;
+      libItem.value = null;
       sources.results = [];
       sources.loading = false;
       sources.searchId = null; // stops any poll still running for this title
       sources.message = '';
-      if (!libItem.value) document.body.style.overflow = '';
+      document.body.style.overflow = '';
     }
 
     // Raised whenever the open title or the search changes, so a slow answer cannot land on another title.
@@ -2326,6 +2512,7 @@ createApp({
           if (name) params.set('title', name);
           const movieYear = detail.value?.media_type === 'movie' ? Number(String(detail.value.release_date || '').slice(0, 4)) : 0;
           if (movieYear) params.set('year', movieYear);
+          if (detail.value?.media_type === 'movie') params.set('type', 'movie');
           if (sources.season !== null) params.set('season', sources.season);
           if (epRuntime && sources.total) {
             params.set('epRuntime', epRuntime);
@@ -2734,12 +2921,15 @@ createApp({
       openDetail, findSources, download, toggleSourceDetail,
       loadTorrents, refreshHotPicks, openBrowse, loadMoreBrowse,
       owned, library, disk, space, libItem, openSeasons, del, pinInput,
-      plexThumb, hideOwned, ownedLabel, detailOwned, airedSeasons, detailSeasons, detailMissing, getMissing, findSeason, catchUp, openMissingFor,
+      plexThumb, hideOwned, ownedLabel, posterLabel, notOut, releaseText, detailNotice, mostSeeds, topScore, detailOwned, airedSeasons, detailSeasons, detailMissing, getMissing, findSeason, catchUp,
       visibleSources, bestSource, hiddenSources, hiddenSingles, seasonResults, episodeChosen, toggleEpisode, partialPack, audioUnstated, checkAudio, shownSizeGB, showBundle, hasComplete, allSeasonsWanted, catchUpState, qualityNotice, setSeeding,
       sortedLibrary, libraryTotals, canFree, showCanFree, STALE_DAYS, formatRes, formatDate,
-      setTab, loadLibrary, openLibItem, manageOwned,
+      setTab, loadLibrary, openLibItem, copy, plexKey,
       confirmDelete,
       delMovie, delShow, delSeason, delEpisode, storage, openStorage,
+      places, placeOptions, onPlace,
+      thumbOf, rate, turnedDown, turnedDownKeys,
+      closeToast, held, heldCopy, heldCard, holding, holdList, holdUp, holdDislike, holdDetails,
       health, notice, plexHome, myList, trailer, trailerKey, providers, freeProviders,
       heroPool, heroIndex, heroGo, heroLoading, heroHold, homeFailed, offline, loadHome, detailLoading,
       goBack, inMyList, toggleMyList, openInPlex, plexNote, openHomeCard, openTrailer, detailJellyfin, openInJellyfin,

@@ -21,6 +21,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const { TtlCache } = require('./cache');
 const { AppError } = require('./errors');
 const { sizeOf, copyChecked, writeChecked } = require('./fileCopy');
 const { replaceFile, setAside } = require('./replaceFile');
@@ -28,6 +29,7 @@ const { route } = require('./security');
 const { KEPT } = require('./share');
 
 const CHECK_INTERVAL_MS = 60 * 1000;
+const LISTING_TTL_MS = 60 * 1000;
 /** How long a file that could not be copied is left alone. */
 const RETRY_MS = 60 * 60 * 1000;
 /** How often another computer is asked how far a file is. */
@@ -43,7 +45,7 @@ const DRIVE = 'drive';
 
 /**
  * A drive that titles can be on. The folders are there for the ones on this computer.
- * @typedef {{ id: string, name: string, how: 'direct' | 'network', online: boolean, receives: boolean, failing?: boolean, busy?: boolean, free: number, total?: number, keep: number, movies?: string, tv?: string, incomplete?: string }} Place
+ * @typedef {{ id: string, name: string, how: 'direct' | 'network', online: boolean, receives: boolean, computer?: string, failing?: boolean, busy?: boolean, free: number, total?: number, keep: number, movies?: string, tv?: string, incomplete?: string }} Place
  */
 /** @typedef {{ from: string, to: string, rest: string }} Copy */
 /** @typedef {{ kind: 'movie' | 'tv', roots: string[], items: any[] }} Library */
@@ -70,6 +72,7 @@ const versions = (item) => (item.deletedAt ? [] : (item.Media || []).filter((/**
  * @param {() => Promise<any[]>} deps.downloads what qBittorrent has
  * @param {() => Promise<boolean>} deps.idle whether nobody is watching anything
  * @param {() => Promise<Library[]>} deps.libraries the films and episodes Plex lists
+ * @param {() => Promise<{ title: string, files: string[] }[]>} [deps.jellyfinFiles] the films and episodes Jellyfin lists, by title
  * @param {() => Promise<Set<string> | null>} deps.watchedElsewhere files watched in Jellyfin; null when it does not say
  * @param {(id: string, file: { kind: string, path: string[], size: number, file: string }) => Promise<{ state: string, error?: string }>} deps.send offer a file to another computer, or ask how far it is
  * @param {(key: string) => Promise<Response>} deps.deleteItem
@@ -84,9 +87,11 @@ const versions = (item) => (item.deletedAt ? [] : (item.Media || []).filter((/**
  * @param {number} [deps.testBytes]
  */
 function createBackups({
-  places, placeOf, downloads, idle, libraries, watchedElsewhere, send, deleteItem, scanFolder, dataFile, onDeleted, notify, now = Date.now, logger, copy = copyChecked, testBytes = TEST_BYTES,
+  places, placeOf, downloads, idle, libraries, jellyfinFiles, watchedElsewhere, send, deleteItem, scanFolder, dataFile, onDeleted, notify, now = Date.now, logger, copy = copyChecked, testBytes = TEST_BYTES,
   sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref(); }),
 }) {
+  /** The listings behind `spread`: reading them is slow, and a title's page asks each time. @type {TtlCache<any[]>} */
+  const listings = new TtlCache({ maxEntries: 2, now });
   /** By Plex's lasting id. @type {Record<string, Chosen>} */
   let chosen = {};
   /** Copies made and compared: where each is, and what it was made from. @type {Record<string, { from: string, size: number }>} */
@@ -403,6 +408,39 @@ function createBackups({
     };
   }
 
+  /**
+   * Where the library's titles are, for the page: each computer and then each of
+   * its drives, and for every title how many of its films or episodes are on
+   * each. Counted as on the Storage page. No path is in the answer.
+   * @param {'plex' | 'jellyfin'} source whose library keys the titles are
+   * @param {{ fresh?: boolean }} [options] fresh: read the listing again
+   */
+  async function spread(source, { fresh = false } = {}) {
+    const listed = (/** @type {() => Promise<any[]>} */ read) => listings.wrap(source, { ttlMs: LISTING_TTL_MS, refresh: fresh }, read);
+    const drives = await places();
+    /** @type {Map<string, Place[]>} */
+    const computers = new Map();
+    for (const p of drives) computers.set(p.computer || p.name, [...(computers.get(p.computer || p.name) || []), p]);
+    // "part": one drive of a computer listed just before it.
+    const choices = [...computers].flatMap(([label, its]) => [
+      { value: its.map((p) => p.id).join('+'), label, part: false, off: its.every((p) => !p.online), ids: its.map((p) => p.id) },
+      ...(its.length > 1 ? its.map((p) => ({ value: p.id, label: p.name, part: true, off: !p.online, ids: [p.id] })) : []),
+    ]);
+    const leaves = !choices.length ? [] : source === 'jellyfin'
+      ? (await listed(async () => (await jellyfinFiles?.()) || [])).map(({ title, files }) => ({ title, on: files.map(placeOf) }))
+      : (await listed(libraries)).flatMap((/** @type {Library} */ library) => library.items.map((item) => ({ title: titleKey(item), on: drives.filter((p) => isThere(item, p, library)).map((p) => p.id) })));
+    /** @type {Record<string, Record<string, number>>} */
+    const titles = {};
+    for (const { title, on } of leaves) {
+      for (const choice of choices) {
+        if (!choice.ids.some((id) => on.includes(id))) continue;
+        const counts = (titles[title] ??= {});
+        counts[choice.value] = (counts[choice.value] || 0) + 1;
+      }
+    }
+    return { choices: choices.map(({ ids: _ids, ...choice }) => choice), titles };
+  }
+
   /** @param {string} key @param {string} to @param {boolean} on */
   async function choose(key, to, on) {
     const { id, page } = await look(key);
@@ -549,7 +587,7 @@ function createBackups({
   }));
 
   return {
-    router, check, choose, useDrive, overview, setOptions, testDrive,
+    router, check, choose, useDrive, overview, setOptions, testDrive, spread, forgetListings: () => listings.clear(),
     look: async (/** @type {string} */ key) => (await look(key)).page,
     start() {
       if (timer) return;

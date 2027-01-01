@@ -41,6 +41,8 @@ const MULTI_PENALTY = 15;
 const VIDEO_TRANSCODE = /(?!)/;
 const AUDIO_TRANSCODE = /(?!)/;
 const VIDEO_TRANSCODE_PENALTY = 20;
+/** Under this share of the bitrate a good encode needs, the file cannot be the whole film at that resolution. */
+const TOO_SMALL_RATIO = 0.25;
 
 /** The other language a release name says it is in, or '' for English (the default). @param {string} upper */
 function releaseLanguage(upper) {
@@ -176,13 +178,15 @@ function rankResult(result, runtimeMinutes) {
   const seeds = Math.max(0, Number(result.nbSeeders) || 0);
   let rank = result.quality.score + 12 * Math.log10(seeds + 1);
   const mbps = bitrateMbps(Number(result.fileSize) || 0, runtimeMinutes || 0);
+  let tooSmall = false;
   if (mbps !== null) {
     const ratio = mbps / targetMbps(result.quality.resolution, result.quality.codec);
+    tooSmall = ratio < TOO_SMALL_RATIO;
     if (ratio < 0.5) rank -= 25;
     else if (ratio < 0.8) rank -= 8;
     else rank += 8 * Math.min(ratio, 1.5);
   }
-  return { rank: +rank.toFixed(1), bitrateMbps: mbps };
+  return { rank: +rank.toFixed(1), bitrateMbps: mbps, ...(tooSmall ? { tooSmall } : {}) };
 }
 
 module.exports = { parseQuality, rankResult, bitrateMbps };

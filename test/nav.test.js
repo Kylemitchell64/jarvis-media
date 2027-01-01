@@ -75,7 +75,7 @@ function page({ tv = true, reducedMotion = false } = {}) {
   document.activeElement = document.body;
   const window = /** @type {any} */ ({ matchMedia: () => ({ matches: reducedMotion }), innerHeight: 600 });
   vm.runInNewContext(SOURCE, {
-    window, document, URLSearchParams, setTimeout, location: { search: tv ? '?tv=1' : '' },
+    window, document, URLSearchParams, setTimeout, clearTimeout, location: { search: tv ? '?tv=1' : '' },
     navigator: { userAgent: '' }, sessionStorage: { setItem() {}, getItem: () => (tv ? '1' : null) },
     getComputedStyle: (node) => node.style,
     MutationObserver: class { constructor(fn) { changed = fn; } observe() {} },

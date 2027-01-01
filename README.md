@@ -58,10 +58,11 @@ Everything about one install lives in **`jarvis-config.json`**: TMDB key, delete
 ## What it does
 
 - **Browse**: trending, popular, genres, streaming services, Hot Picks, and a 100+ movie browser. Titles you already have are marked or hidden.
-- **Title page**: cast, trailer, where it streams, Play in Plex, My List, and what you have per season (aired episodes only).
+- **Title page**: cast, trailer, where it streams, Play in Plex, My List, thumbs up and down, and what you have per season (aired episodes only). A title you have also says which computer or drive it is on.
+- **Thumbs and holding a title**: a title you turn down leaves the suggestions but stays in search and your Library; the *Turned down* list in Settings undoes it. Thumbs are each person's own. Hold a title (long press, right click or the menu key) to add it to My List or turn it down.
 - **Import**: files your own rips into the Movies library under the right title and year.
 - **Downloads (optional)**: manage downloads in qBittorrent, with progress on the title page ([docs/DOWNLOADS.md](docs/DOWNLOADS.md)).
-- **Library**: everything in Plex with sizes and free space. Refresh asks Plex to scan for new files.
+- **Library**: everything in Plex with sizes and free space, filtered by computer or drive when there is more than one. Refresh asks Plex to scan for new files.
 - **Delete**: remove a movie, show, season or episode, or a download and its file. Deletes ask for your PIN, and 5 wrong tries lock deleting for 15 minutes.
 - **My List**, **TV mode** (remote-friendly), and **notifications** under the bell.
 

@@ -170,7 +170,7 @@ test('warmup: fills the home rows and their posters, and a refresh asks TMDB aga
   await app.api('/api/home');
   assert.equal(tmdbCalls(), afterWarm, 'a visitor after the warm costs no TMDB call');
   await app.services.warmup.warm({ refresh: true });
-  assert.equal(tmdbCalls(), afterWarm * 2, 'the timed refresh reloads every row');
+  assert.equal(tmdbCalls(), afterWarm * 2 - 1, 'the timed refresh reloads every row; release dates keep their own, longer life');
 });
 
 test('warmup: does nothing without a TMDB key, and a failed refresh keeps the old rows', async (t) => {
@@ -1438,4 +1438,13 @@ test('an address with a broken %-code is a bad request, not a server error', asy
   const { status, data } = await app.api('/api/details/movie/%E0%A4%A');
   assert.equal(status, 400);
   assert.equal(data.error, 'That address is not valid');
+});
+
+test('a title page: what Plex says about the copy on disk, without a path; nothing for a title that is gone', async (t) => {
+  const item = { ratingKey: '11', summary: 'Our holiday.', Media: [{ videoCodec: 'hevc', audioCodec: 'eac3', audioChannels: 6, Part: [{ file: 'C:\\m\\home.mp4', Stream: [{ streamType: 1 }, { streamType: 3, language: 'English' }, { streamType: 3, language: 'English' }] }] }] };
+  const app = await startApp({ upstream: plexHandler({ '/library/metadata/11': { Metadata: [item] }, '/library/metadata/12': { Metadata: [] } }) });
+  t.after(() => app.close());
+  assert.deepEqual((await app.api('/api/plex/info/11')).data, { summary: 'Our holiday.', video: 'HEVC', audio: 'EAC3 6ch', subtitles: ['English'] });
+  assert.deepEqual((await app.api('/api/plex/info/12')).data, { summary: '', video: '', audio: '', subtitles: [] });
+  assert.equal((await app.api('/api/plex/info/abc')).status, 400);
 });

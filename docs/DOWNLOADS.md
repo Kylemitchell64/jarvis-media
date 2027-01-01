@@ -6,10 +6,11 @@ Jarvis comes with no search plugins or site lists. Find Downloads uses whatever 
 
 ## What it does
 
-- **Find Downloads**: searches every working source and ranks results by quality and seeds. Results from slower sites keep arriving for about 30 seconds.
+- **Find Downloads**: searches every working source and ranks results by quality and seeds. Results from slower sites keep arriving for about 30 seconds. A movie search leaves out releases named as a season or episode (unless the movie's own title reads that way), and a file far too small for the movie's length is listed but never marked BEST, FASTEST or HQ.
+- **Movies that are not out yet**: posters say *Not out yet*, and the title page says so (or that it is in theaters only), with *Search anyway* in place of Find Downloads. The Now in Theaters row holds only movies that are in theaters and nowhere else, judged by TMDB's release dates.
 - **Quality rules**: cam, telesync and telecine releases are never shown. For movies, anything below 1080p is hidden while a 1080p or 4K release exists; when none does yet, a banner says why (not out on digital yet, just released, or the sources don't have it), and the lower ones are a tap away.
 - **Download progress**: a progress bar with speed and time left on the title page, on poster badges, and on the Downloads tab. Things you already have show **View download**, not Add.
-- **Missing episodes**: *Get missing* on a season searches that season and downloads only the episodes you don't have (ones you have are skipped inside a season pack, whatever their quality). *Catch up* finds and adds the best download for every incomplete season by itself. In the Library, *Missing episodes* on a show opens this view.
+- **Missing episodes**: *Get missing* on a season searches that season and downloads only the episodes you don't have (ones you have are skipped inside a season pack, whatever their quality). *Catch up* finds and adds the best download for every incomplete season by itself. A show opened from the Library has the same seasons on its page.
 
 ## How a download flows
 
