@@ -110,3 +110,16 @@ it('outside a season there is no icon and no question', () => on('2026-06-10', a
   assert.equal(await page.locator('.holiday-btn').count(), 0);
   assert.equal(await page.locator('.holiday-ask').count(), 0);
 }));
+
+it('a holiday request card shows the whole of who asked and for what', () => on('2026-12-18', async (page, url) => {
+  const askers = [{ id: 'sam', name: 'Sam', at: 1, holidays: { halloween: 1, christmas: 1 } }];
+  await page.route(/\/api\/requests$/, (route) => route.fulfill({ json: { items: [{ id: 1001, media_type: 'tv', title: 'The Long Orchard', year: '2019', poster_path: '', status: 'pending', askers }] } }));
+  await openHome(page, url);
+  const badge = page.locator('.card-owned', { hasText: 'Sam · incl. Halloween, Christmas episodes' });
+  await badge.waitFor();
+  const outside = await badge.evaluate((b) => {
+    const card = /** @type {Element} */ (b.closest('.card')).getBoundingClientRect(), box = b.getBoundingClientRect();
+    return Math.max(card.left - box.left, box.right - card.right, box.bottom - card.bottom);
+  });
+  assert.ok(outside <= 0, `the badge is clipped by ${outside}px`);
+}, { width: 360, height: 740 }));

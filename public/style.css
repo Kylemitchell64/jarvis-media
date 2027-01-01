@@ -436,7 +436,9 @@ html:not(.tv) .row-lazy { content-visibility: auto; contain-intrinsic-size: auto
   position: absolute; top: 6px; right: 6px;
   padding: 3px 7px; border-radius: 3px;
   background: rgba(0,0,0,0.78); color: var(--green);
-  font-size: 10px; font-weight: 700; letter-spacing: 0.2px; white-space: nowrap;
+  font-size: 10px; font-weight: 700; letter-spacing: 0.2px;
+  /* Who asked and for which holidays can be longer than the card is wide: wrap, never clip. */
+  max-width: calc(100% - 12px); overflow-wrap: anywhere;
 }
 
 .owned-box {
