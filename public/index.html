@@ -273,7 +273,7 @@
               <div v-if="r" class="card" tabindex="0" role="button" @click="openDetail(r)" v-hold="r">
                 <img v-if="r.poster_path" class="card-img" :src="poster(r.poster_path)" :alt="r.title" loading="lazy">
                 <div v-else class="card-img lib-poster-blank">{{ r.title }}</div>
-                <span class="card-owned">{{ (can.manage && holidayAsk(r)) || ownedLabel(r, r.media_type) || (can.manage ? askers(r) : requestLabel(r)) }}</span>
+                <span class="card-owned">{{ can.manage && holidayAsk(r) ? askers(r) + ' · ' + holidayAsk(r) : ownedLabel(r, r.media_type) || (can.manage ? askers(r) : requestLabel(r)) }}</span>
               </div>
             </template>
           </div>

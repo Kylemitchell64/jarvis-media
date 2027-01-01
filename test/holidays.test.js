@@ -170,6 +170,7 @@ test('holidays: adding brings only the chosen missing episodes, after the size i
   const ready = (await app.api(`/api/holidays/plan/${planned.data.id}`)).data;
   assert.equal(ready.state, 'ready');
   assert.equal(added.length, 0, 'nothing is added before it is confirmed');
+  assert.deepEqual(ready.ids, [`${SHOW}.1.3`, `${SHOW}.2.1`]);
   // Season 1 has no single of episode 3, so its pack: a fourth of it (one of four aired). Season 2 the single.
   assert.equal(ready.bytes, 2e9 + 1e9);
   assert.equal(ready.found, 2);
@@ -243,7 +244,7 @@ test('holidays: a member is asked too, may not add, and asks for the show instea
   // Already asked for the show: its Christmas episodes are a new ask.
   assert.equal((await ask({ holiday: 'christmas' })).data.request.status, 'pending');
   const notices = (await owner('/api/notifications')).data;
-  assert.match(JSON.stringify(notices), /asked for the Christmas episodes of The Wire/);
+  assert.match(JSON.stringify(notices), /asked for The Wire, including Christmas episodes/);
 });
 
 test('holidays: an ask repeats only while it waits, or within the same year', async (t) => {
@@ -261,7 +262,7 @@ test('holidays: an ask repeats only while it waits, or within the same year', as
   assert.equal(await ask('christmas'), 'approved', 'decided this year');
   day = '2027-12-10';
   assert.equal(await ask('christmas'), 'pending', 'next year');
-  assert.match(JSON.stringify((await app.api('/api/notifications')).data), /Approved: the Halloween and Christmas episodes of The Wire/);
+  assert.match(JSON.stringify((await app.api('/api/notifications')).data), /Approved: The Wire, including Halloween and Christmas episodes/);
 
   day = '2026-12-28';
   await ask('newyear');

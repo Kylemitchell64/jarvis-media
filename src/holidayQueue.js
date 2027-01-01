@@ -15,11 +15,15 @@ const MAX_PLANS = 10;
 /**
  * @typedef {{ tmdbId: number, title: string, year: number | null, country: string, season: number, episodes: number[], aired: number }} Wanted
  * @typedef {{ id: string, state: 'searching' | 'ready' | 'adding' | 'done', done: number, total: number, episodes: number,
- *   found: number, bytes: number, message: string, added: string[], cancelled?: boolean, picks: { wanted: Wanted, result: any, bytes: number }[] }} Plan
+ *   found: number, bytes: number, message: string, ids: string[], added: string[], cancelled?: boolean, picks: { wanted: Wanted, result: any, bytes: number }[] }} Plan
  */
 
 /** @param {Wanted} w */
 const label = (w) => `${w.title} S${w.season}`;
+
+/** The wanted episodes a release holds, as the page names them. @param {any} result @param {Wanted} wanted */
+const idsOf = (result, wanted) => (result.eps.episodes.length ? wanted.episodes.filter((e) => result.eps.episodes.includes(e)) : wanted.episodes)
+  .map((e) => `${wanted.tmdbId}.${wanted.season}.${e}`);
 
 /**
  * How much of a release will be downloaded: of a season pack, only the wanted
@@ -66,6 +70,7 @@ function createHolidayQueue({ bestForSeason, addTorrent, notifier, logger }) {
       for (const result of results) {
         const bytes = shareOf(result, w);
         plan.picks.push({ wanted: w, result, bytes });
+        plan.ids.push(...idsOf(result, w));
         plan.bytes += bytes;
       }
       plan.done += 1;
@@ -85,8 +90,7 @@ function createHolidayQueue({ bestForSeason, addTorrent, notifier, logger }) {
           year: wanted.year, releaseName: result.fileName, season: wanted.season, wantEpisodes: wanted.episodes,
         }, { sizeBytes: bytes });
         added += 1;
-        const covered = result.eps.episodes.length ? wanted.episodes.filter((e) => result.eps.episodes.includes(e)) : wanted.episodes;
-        plan.added.push(...covered.map((e) => `${wanted.tmdbId}.${wanted.season}.${e}`));
+        plan.added.push(...idsOf(result, wanted));
       } catch (/** @type {any} */ err) { // one site that does not answer must not cost the other episodes
         logger?.warn('holiday episodes: a download could not be added', { title: wanted.title, release: result.fileName, error: String(err?.message || err) });
         problem = err instanceof AppError ? err.message : 'Some could not be added.';
@@ -114,7 +118,7 @@ function createHolidayQueue({ bestForSeason, addTorrent, notifier, logger }) {
       /** @type {Plan} */
       const plan = {
         id: crypto.randomBytes(8).toString('hex'), state: 'searching', done: 0, total: wanted.length,
-        episodes: wanted.reduce((n, w) => n + w.episodes.length, 0), found: 0, bytes: 0, message: '', added: [], picks: [],
+        episodes: wanted.reduce((n, w) => n + w.episodes.length, 0), found: 0, bytes: 0, message: '', ids: [], added: [], picks: [],
       };
       plans.set(plan.id, plan);
       while (plans.size > MAX_PLANS) plans.delete(/** @type {string} */ (plans.keys().next().value));

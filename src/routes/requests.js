@@ -8,6 +8,9 @@ const { HOLIDAYS, holidayById } = require('../holidays');
 /** @param {{ title: string, year: string }} r */
 const label = (r) => (r.year ? `${r.title} (${r.year})` : r.title);
 
+/** The title, and the holidays whose episodes were named with it. @param {{ title: string, year: string }} r @param {string[]} holidays */
+const asked = (r, holidays) => (holidays.length ? `${label(r)}, including ${holidays.join(' and ')} episodes` : label(r));
+
 /**
  * Requests: members ask for a title, the owner approves or declines.
  * Approving records the decision and tells whoever asked; it does not add
@@ -34,8 +37,7 @@ function requestRoutes({ requests, notifier }) {
     const { request, created, joined } = await requests.ask(user, type, id, req.body);
     if ((created || joined) && user.role !== 'owner') {
       const holiday = holidayById(String(req.body?.holiday));
-      const what = holiday ? `the ${holiday.name} episodes of ${label(request)}` : label(request);
-      await notifier.send(`${user.name} asked for ${what}.`, { audience: 'owner' });
+      await notifier.send(`${user.name} asked for ${asked(request, holiday ? [holiday.name] : [])}.`, { audience: 'owner' });
     }
     res.json({ request: shownTo(user, request) });
   }));
@@ -55,7 +57,7 @@ function requestRoutes({ requests, notifier }) {
     const request = await requests.decide(type, id, req.body.approve);
     for (const asker of request.askers) {
       const names = HOLIDAYS.filter((h) => (asker.holidays?.[h.id] ?? 0) > (before?.decidedAt ?? 0)).map((h) => h.name);
-      const what = names.length ? `the ${names.join(' and ')} episodes of ${label(request)}` : label(request);
+      const what = asked(request, names);
       const message = req.body.approve
         ? `Approved: ${what}. It shows up in the library once it has been added.`
         : `Not this time: ${what}.`;

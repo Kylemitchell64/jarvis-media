@@ -1694,7 +1694,7 @@ createApp({
     // The holidays whose episodes were asked for and not yet answered.
     function holidayAsk(r) {
       const names = (holidayStatus.value?.settings.holidays || []).filter(h => r.askers.some(a => a.holidays?.[h.id] > (r.decidedAt || 0))).map(h => h.name);
-      return names.length ? `${names.join(', ')} episodes` : '';
+      return names.length ? `incl. ${names.join(', ')} episodes` : '';
     }
 
     async function sendRequest(url, options, done) {

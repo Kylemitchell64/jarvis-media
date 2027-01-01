@@ -257,14 +257,14 @@
         clearTimeout(planTimer);
         try {
           const next = await call(`/holidays/plan/${id}`);
-          if (gone || plan.value?.id !== id) return;
+          if (plan.value?.id !== id) return;
           const was = plan.value.state;
           plan.value = next;
           if (next.state === 'searching' || next.state === 'adding') planTimer = setTimeout(() => followPlan(id), PLAN_POLL_MS);
           else if (next.state === 'ready' && was !== 'ready') nextTick(() => confirmButton.value?.focus());
           else if (next.state === 'done') {
-            for (const id of next.added) { added.add(id); ticked.delete(id); }
-            load();
+            for (const key of next.ids.filter((x) => !next.added.includes(x))) { added.delete(key); ticked.add(key); }
+            if (!gone) load();
           }
         } catch (err) {
           plan.value = null;
@@ -289,6 +289,7 @@
         const { id } = plan.value;
         try {
           plan.value = await call(`/holidays/plan/${id}/add`, 'POST', { computer: props.downloadTo });
+          for (const key of plan.value.ids) { added.add(key); ticked.delete(key); }
           followPlan(id);
         } catch (err) {
           emit('toast', err.message);
@@ -359,8 +360,7 @@
       onBeforeUnmount(() => {
         gone = true;
         clearTimeout(scanTimer);
-        clearTimeout(planTimer);
-        // One that is being added goes on; a search nobody waits for stops.
+        // One that is being added goes on, and is followed to see what it added; a search nobody waits for stops.
         if (plan.value && plan.value.state !== 'adding' && plan.value.state !== 'done') dropPlan();
       });
 
