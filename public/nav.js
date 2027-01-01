@@ -24,9 +24,9 @@
   // The skip link is for Tab only: arrow keys and the TV should not land on it.
   const FOCUSABLE = 'button, [tabindex="0"], input, select, summary, a[href]:not(.skip-link)';
   const TV_AGENT = /JarvisTV|Android TV|GoogleTV|Google TV|CrKey|BRAVIA|AFT[A-Z]|SMART-TV|Tizen|Web0S/i;
-  /** Items whose top edges are within this many pixels count as one row. */
+  /** Top edges this many pixels apart or less make one row. */
   const ROW_TOLERANCE = 40;
-  /** How far one press scrolls the server log, in pixels. */
+  /** One press scrolls the server log this many pixels. */
   const LOG_STEP = 120;
   const BAR = '[data-nav-bar]';
   const ROW = '[data-nav-row]';
@@ -150,7 +150,7 @@
   /** The first thing on the page itself, in reading order. */
   const firstItem = (all) => all.find((el) => !el.closest(BAR) && !isSide(el, all));
 
-  // The card each row was left on, and what the row held then.
+  // Each row's last card, and its cards then.
   /** @type {WeakMap<Element, {card: Element, cards: Element[]}>} */
   const memory = new WeakMap();
   /** The card an element is, or sits in: the outermost focusable within its row. */
@@ -375,6 +375,7 @@
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const el = document.activeElement;
     left = null;
+    document.documentElement.classList.toggle('held', event.repeat);
     if (el && el === trail[0]) place = el.getBoundingClientRect();
     const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
     const direction = ARROWS[event.key];

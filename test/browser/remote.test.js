@@ -220,4 +220,19 @@ describe('the remote on a TV', () => {
       return Boolean(box) && Math.abs((box?.left || 0) + (box?.width || 0) / 2 - window.innerWidth / 2) < 20;
     });
   }));
+
+  it('rings a card at full strength at once under a held button, and fades it in for one press', () => onTv(async (page) => {
+    await page.locator('.row-section:has-text("Hot Picks") .row-scroll .card').first().focus();
+    await settled(page);
+    // Read straight after the press: a ring still fading in is not yet 3px wide.
+    const full = () => page.evaluate(() => getComputedStyle(/** @type {Element} */ (document.activeElement)).boxShadow.includes('0px 0px 0px 3px'));
+    await page.keyboard.down('ArrowRight');
+    assert.equal(await full(), false, 'first press');
+    await page.keyboard.down('ArrowRight'); // down again without up is a repeat
+    assert.equal(await full(), true, 'repeat');
+    await page.keyboard.up('ArrowRight');
+    await page.keyboard.down('ArrowRight');
+    assert.equal(await full(), false, 'one press after holding');
+    await page.keyboard.up('ArrowRight');
+  }));
 });
