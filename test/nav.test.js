@@ -210,6 +210,62 @@ test('closing a sheet returns to the card it was opened from, or the one now in 
   assert.equal(p.here(), 'a3');
 });
 
+/** Downloads: a grid of cards, each able to open and show its own buttons. */
+function downloads(p) {
+  const cards = ['a', 'b', 'c', 'd'].map((id, i) => card(p, id, 40, 100 + i * 200));
+  p.body.append(p.el('div', { 'data-nav-row': '' }, [0, 100, 1000, 800], cards));
+  const open = (i) => {
+    const buttons = ['pause', 'stop', 'delete'].map((name, n) => button(p, `${cards[i].id}-${name}`, 40 + n * 90, 210 + i * 200));
+    cards[i].append(...buttons);
+    return buttons;
+  };
+  return { cards, open };
+}
+
+test('a button inside a card comes back to that card, or to the one in its place', () => {
+  const p = page();
+  const { cards, open } = downloads(p);
+  const buttons = open(1);
+  buttons[2].focus();
+  const back = p.nav.bookmark();
+  back();
+  assert.equal(p.here(), 'b-delete', 'a dialog closed with nothing done');
+  buttons.forEach((b) => b.remove());
+  back();
+  assert.equal(p.here(), 'b', 'the card closed, and is still there');
+  cards[1].remove();
+  back();
+  assert.equal(p.here(), 'c', 'the card is gone');
+});
+
+test('opening a card does not make its row forget where it was left', () => {
+  const p = page();
+  p.body.append(button(p, 'refresh', 40, 20));
+  const { cards, open } = downloads(p);
+  cards[0].focus();
+  p.press('up');
+  open(0);
+  const below = button(p, 'below', 40, 1000);
+  p.body.append(below);
+  cards[3].focus();
+  assert.equal(p.press('down'), 'below');
+  open(1);
+  assert.equal(p.press('up'), 'd');
+});
+
+test('a notice under the header is passed by going down, and reached going up', () => {
+  const p = page();
+  const { header } = home(p, [{ name: 'result' }]);
+  const link = p.el('a', { id: 'main', href: '/' }, [450, 65, 100, 20]);
+  p.body.append(p.el('div', { 'data-nav-bar': '' }, [0, 60, 1000, 30], [link]));
+  const input = p.el('input', { id: 'box' }, [700, 15, 180, 30]);
+  header.append(input);
+  input.focus();
+  assert.equal(p.press('down'), 'result0');
+  assert.equal(p.press('up'), 'main');
+  assert.equal(p.press('down'), 'result0');
+});
+
 /** A row wider than the screen. */
 function wideRow(p) {
   const { sections } = home(p, [{ name: 'a', count: 30 }]);

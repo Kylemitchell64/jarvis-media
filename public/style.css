@@ -639,11 +639,11 @@ html.tv .card:focus-visible, html.tv .lib-card:focus-visible {
 /* Rings fade in, not out. */
 html.tv .card:focus-visible { transition: transform 0.18s ease, box-shadow 0.18s ease; }
 html.tv .btn:not(:focus-visible) { transition-property: color, background-color, border-color, opacity, transform; }
-html.tv .dl-card:not(.highlight):not(:focus-visible) { transition: none; }
 html.tv .search-grid { padding: 14px var(--tv-x) 22px; gap: 18px; }
 
 html.tv .dl-section { padding: calc(var(--tv-header) + 24px) var(--tv-x) 48px; }
-html.tv .dl-card:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus); }
+html.tv .dl-card:focus-visible { outline-offset: 0; animation: ring 0.3s; }
+@keyframes ring { from { outline-color: transparent; } }
 /* A title fills the screen, Apple TV style: a shorter backdrop so the text and
    buttons are on screen at once, and the page underneath never peeks out. */
 html.tv .detail-backdrop { background: var(--bg); }

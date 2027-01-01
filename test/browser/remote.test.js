@@ -104,6 +104,40 @@ describe('the remote on a TV', () => {
     await walk(page, 'Up', 'search');
   }));
 
+  it('passes the main server notice by going down from search, and reaches it going up', () => onTv(async (page) => {
+    await page.route('**/api/health', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), mainServer: 'http://main.invalid' } });
+    });
+    await page.reload();
+    await page.waitForSelector('.notice a');
+    await page.locator('.search-toggle').focus();
+    await key(page, 'Enter');
+    await page.waitForFunction(() => document.activeElement?.matches('.search-box input'));
+    await page.keyboard.type('harbour');
+    await page.waitForSelector('.search-grid .card');
+    await settled(page);
+    await key(page, 'ArrowDown');
+    assert.equal(await page.evaluate(() => document.activeElement === document.querySelector('main .row-section [data-nav-row] [role="button"]')), true);
+    await key(page, 'ArrowUp');
+    assert.equal(await page.evaluate(() => document.activeElement?.matches('.notice a')), true);
+  }));
+
+  it('drops a download card\'s ring at once, and still fades its highlight', () => onTv(async (page) => {
+    await openTab(page, 'Downloads');
+    const cards = page.locator('.dl-card');
+    await cards.nth(0).focus();
+    await settled(page);
+    await cards.nth(1).focus();
+    assert.deepEqual(await cards.nth(0).evaluate((el) => [getComputedStyle(el).outlineStyle, getComputedStyle(el).boxShadow]), ['none', 'none']);
+    await cards.nth(0).evaluate((el) => el.classList.add('highlight'));
+    await settled(page);
+    assert.notEqual(await cards.nth(0).evaluate((el) => {
+      el.classList.remove('highlight');
+      return getComputedStyle(el).boxShadow;
+    }), 'none');
+  }));
+
   it('goes from the far side of the header to the first item of the page', () => onTv(async (page) => {
     await page.locator('[aria-label="Settings"]').focus();
     await key(page, 'ArrowDown');

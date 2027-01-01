@@ -107,7 +107,7 @@
 
     <main id="content" tabindex="-1">
     <div class="notice" v-if="notice && tab === 'home' && !detail && !offline" role="status">{{ notice }}</div>
-    <div class="notice" v-if="health?.mainServer && !detail && !offline" role="status">This computer stores files and downloads for the main server. <a :href="health.mainServer">Open the main server</a></div>
+    <div class="notice" data-nav-bar v-if="health?.mainServer && !detail && !offline" role="status">This computer stores files and downloads for the main server. <a :href="health.mainServer">Open the main server</a></div>
     <div class="offline" v-if="offline" role="status">Can't reach the Jarvis server. Check that Tailscale is on. Retrying…</div>
 
     <!-- Home Tab -->

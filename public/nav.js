@@ -6,7 +6,7 @@
  * with a TV remote's D-pad; it also works with a keyboard on a computer.
  *
  * The template steers it with attributes, not with code per page:
- *   data-nav-bar    a fixed bar (header, tab bar): Up and Down reach it only when
+ *   data-nav-bar    a fixed bar (header, notice, tab bar): Up and Down reach it only when
  *                   nothing else lies that way; Down from "top" goes to the first item
  *   data-nav-row    a row or grid of cards: coming back returns to the card left
  *   data-nav-group  a section with its own side buttons
@@ -152,11 +152,18 @@
   // The card each row was left on, and what the row held then.
   /** @type {WeakMap<Element, {card: Element, cards: Element[]}>} */
   const memory = new WeakMap();
-  const cardsIn = (row) => [...row.querySelectorAll(FOCUSABLE)];
+  /** The card an element is, or sits in: the outermost focusable within its row. */
+  function cardOf(el) {
+    const row = el.closest(ROW);
+    let card = el;
+    for (let up = el.parentElement; row && up && up !== row; up = up.parentElement) if (up.matches(FOCUSABLE)) card = up;
+    return card;
+  }
+  const cardsIn = (row) => [...row.querySelectorAll(FOCUSABLE)].filter((el) => cardOf(el) === el);
 
   function note(el) {
     const row = el.closest(ROW);
-    if (row) memory.set(row, { card: el, cards: cardsIn(row) });
+    if (row) memory.set(row, { card: cardOf(el), cards: cardsIn(row) });
   }
 
   /** The card to enter a row on: the one left there, unless the row has changed since. */
@@ -167,7 +174,7 @@
     const cards = cardsIn(row);
     if (cards.length !== was.cards.length || cards.some((card, i) => card !== was.cards[i])) return pick;
     // A grid has several lines: do not jump past the one being entered.
-    return Math.abs(was.card.getBoundingClientRect().top - pick.getBoundingClientRect().top) <= ROW_TOLERANCE ? was.card : pick;
+    return Math.abs(was.card.getBoundingClientRect().top - cardOf(pick).getBoundingClientRect().top) <= ROW_TOLERANCE ? was.card : pick;
   }
 
   function goTo(el) {
@@ -209,15 +216,16 @@
 
   /**
    * Where focus is now, to come back to when a sheet closes. If that element is
-   * gone by then, its neighbour at the same place in the row takes it.
+   * gone by then, its card takes it, or the card now at that place in the row.
    * @returns {() => void}
    */
   function bookmark() {
     const el = /** @type {HTMLElement | null} */ (document.activeElement);
     const row = el?.closest(ROW);
-    const at = row ? cardsIn(row).indexOf(el) : -1;
+    const card = el && cardOf(el);
+    const at = row ? cardsIn(row).indexOf(card) : -1;
     return () => {
-      let to = el && el !== document.body && el.isConnected ? el : null;
+      let to = [el, card].find((n) => n && n !== document.body && n.isConnected) || null;
       if (!to && at >= 0 && row.isConnected) {
         const cards = cardsIn(row);
         to = /** @type {HTMLElement} */ (cards[Math.min(at, cards.length - 1)]) || null;
@@ -304,12 +312,15 @@
       if (!inBar && content.length) ahead = content;
       if (!ahead.length) return false;
       const gap = (/** @type {DOMRect} */ r) => Math.max(0, sign > 0 ? r.top - from.bottom : from.top - r.bottom);
-      const nearest = Math.min(...ahead.map((el) => gap(el.getBoundingClientRect())));
+      const gaps = ahead.map((el) => gap(el.getBoundingClientRect()));
+      const nearest = Math.min(...gaps);
+      // One line never spans two bars: a header button is not beside the notice under it.
+      const bar = ahead[gaps.indexOf(nearest)].closest(BAR);
       let pick = null;
       let pickDistance = Infinity;
       for (const el of ahead) {
         const r = el.getBoundingClientRect();
-        if (gap(r) > nearest + ROW_TOLERANCE) continue;
+        if (el.closest(BAR) !== bar || gap(r) > nearest + ROW_TOLERANCE) continue;
         const distance = Math.abs(r.left + r.width / 2 - fromCenter.x);
         if (distance < pickDistance) {
           pickDistance = distance;
