@@ -983,6 +983,8 @@ html.tv .sk-card { width: 138px; }
 /* The offline banner sits under the header, like the notice bar, in the theme's red. */
 .offline { position: fixed; top: 56px; left: 0; right: 0; z-index: 70; background: var(--bg-glass); border-bottom: 2px solid var(--red); color: var(--text); font-size: 13px; font-weight: 600; text-align: center; padding: 8px 16px; }
 html.tv .offline { top: var(--tv-header); }
+.offline a { color: var(--accent); margin-left: 12px; }
+.notice.down button { margin-left: 12px; padding: 4px 12px; border: none; border-radius: 8px; background: #1a1400; color: #fff; font: inherit; cursor: pointer; }
 
 /* --- Accessibility, tablets and reduced motion -----------------------------
    Last, so these refine the rules above. The tablet rules cover 769-1180px

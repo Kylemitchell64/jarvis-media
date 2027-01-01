@@ -89,12 +89,13 @@ Vue 3 without a build step: `index.html` is the template, `app.js` the logic, `n
 - **Focus**: anything clickable that is not a button needs `tabindex="0"` and `role="button"`; Enter and Space open it. `data-autofocus` marks what a layer focuses first (on a TV, and on a phone when a sheet opens). Focus returns to the opener when a layer closes, or to the card now in its place in the row.
 - **Arrows**: the template steers `nav.js` with attributes, not with code per page: `data-nav-bar` (header, notice, tab bar), `data-nav-row` (a row or grid of cards, which is re-entered on the card left), `data-nav-group` and `data-nav-side` (a section and its side buttons, which Up and Down pass by and Right reaches). Give a new row or side button the same.
 - **TV mode**: `nav.js` adds `html.tv` when the user agent is a TV, the Jarvis TV app, or the URL has `?tv=1`.
+- **Something is down**: `status.js` words the one line from health, the tunnel and the other computers. `sw.js` keeps only `offline.html`, shown by the installed app when nothing answers (not registered in the TV app).
 - All `v-for` loops use a `<template v-for>` wrapper with `v-if` on the inner element.
 - On phones the header links are hidden; add new tabs to the bottom `.tabbar` as well.
 
 ## TV app (`android-tv/`)
 
-A single-activity WebView shell (plain Java, no libraries). It loads `<server>/?tv=1`, forwards Back to `JarvisNav.back()`, exposes `JarvisTVBridge.openPlex(machineId, ratingKey)`, sets `window.JarvisTVAddresses` on the page (Plex ignores that link when it is already running, so the server then finds the TV's Plex player by address and opens the title there: `src/plexPlayer.js`), and shows a native screen to change the server address when the page cannot load. Only the configured server may be loaded in the WebView. Built by `.github/workflows/tv-app.yml`; published to the `tv-latest` release from `main`.
+A single-activity WebView shell (plain Java, no libraries). It loads `<server>/?tv=1`, forwards Back to `JarvisNav.back()`, exposes `JarvisTVBridge.openPlex(machineId, ratingKey)`, sets `window.JarvisTVAddresses` on the page (Plex ignores that link when it is already running, so the server then finds the TV's Plex player by address and opens the title there: `src/plexPlayer.js`), and shows a native screen to change the server address when the page cannot load. When the server does not answer it says why with one button (`Diagnosis.java`: no network, Tailscale not installed or not connected, the computer off, Jarvis down) and comes back by itself; it only opens Tailscale, never switches it on. Only the configured server may be loaded in the WebView. Built by `.github/workflows/tv-app.yml`; published to the `tv-latest` release from `main`.
 
 ## Desktop tray app (`desktop/`)
 

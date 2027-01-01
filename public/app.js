@@ -1136,7 +1136,28 @@ createApp({
       clearInterval(offlineTimer);
       offlineTimer = on ? setInterval(checkServer, OFFLINE_RETRY_MS) : 0;
     }
-    markOffline = () => { if (!offline.value) setOffline(true); };
+    markOffline = () => {
+      if (offline.value) return;
+      setOffline(true);
+      window.JarvisTVBridge?.serverLost?.(); // the TV app finds out why
+    };
+    // The TV app has its own screen for this.
+    const tailscaleLink = !window.JarvisTVBridge && /Android/.test(navigator.userAgent)
+      ? 'intent://navigate#Intent;scheme=tailscale;package=com.tailscale.ipn;end' : '';
+
+    // Something else is down (status.js). Closed stays closed until it changes.
+    const CLOSED_KEY = 'jarvis-down-closed';
+    const closedDown = ref((() => {
+      try { return JSON.parse(localStorage.getItem(CLOSED_KEY)) || []; } catch { return []; }
+    })());
+    const down = computed(() => JarvisStatus.statusLine({ services: health.value?.services, tunnel: vpn.state, computers: computers.value }, closedDown.value));
+    function keepClosed(ids) {
+      closedDown.value = ids;
+      try { localStorage.setItem(CLOSED_KEY, JSON.stringify(ids)); } catch { /* closed until the next reload */ }
+    }
+    const closeDown = () => keepClosed(down.value.ids);
+    watch(() => down.value.closed.join(), () => keepClosed(down.value.closed));
+    watch(() => down.value.here && can.value.manage, (here) => { if (here) loadRestart(); });
     async function checkServer() {
       try {
         await nativeFetch('/api/health');
@@ -2694,6 +2715,8 @@ createApp({
         scrolled.value = window.scrollY > 20;
       });
       JarvisNav.back = goBack;
+      // The offline page for the installed app. The TV app has its own, which this would hide.
+      if (!window.JarvisTVBridge) navigator.serviceWorker?.register('/sw.js').catch(() => {});
       loadMe().then(() => { loadRequests(); loadNowPlaying(); });
       checkTvApp();
       setInterval(checkTvApp, 60 * 60 * 1000);
@@ -2745,7 +2768,7 @@ createApp({
       goBack, inMyList, toggleMyList, openInPlex, plexNote, openHomeCard, openTrailer, detailJellyfin, openInJellyfin,
       librarySource, librarySourceName, jellyfinUp, chooseLibrary, libThumb,
       detailTorrents, torrentDone, torrentLabel, formatEta, resultInDownloads, viewInDownloads, highlightHash,
-      liveOn, watchLive, computers, takers, downloadTo, computerName, canAdd, computersOff,
+      down, closeDown, sheetOpen, tailscaleLink, liveOn, watchLive, computers, takers, downloadTo, computerName, canAdd, computersOff,
       busy, torrentsState, openTorrent, askDeleteTorrent, refreshLibrary, removeTorrent, autoRemoveText, resultTorrent,
       rm, confirmRemove, togglePause, torrentPaused, seedsText, slowText,
       upcoming, airLabel, recommended, collection, nowPlaying, playingNote, settingsPanel, devices, setupSteps, toggleSetup, findDevices, addDevice, removeDevice, openSettings, SETTINGS_PAGES, openSettingsPage, restart, restartNote, restartNow, saveSettings, toggleStopSharing, toggleCaptions, activity, showActivity, libraryMatches, imports, pickImport, searchImport, typeImport, importMovie, serverStatus, SERVICE_NAMES, loadServices, week, showWeek, copyNote, toggleWarningsOnly,

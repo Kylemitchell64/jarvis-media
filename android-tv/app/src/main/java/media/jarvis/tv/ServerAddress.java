@@ -66,6 +66,17 @@ final class ServerAddress {
                 && LABEL.matcher(parts[0]).matches() && LABEL.matcher(parts[1]).matches();
     }
 
+    /** True for an address only Tailscale reaches: a MagicDNS name, or an address in its 100.64.0.0/10. */
+    static boolean needsTailscale(String host) {
+        if (host == null) return false;
+        if (IPV4.matcher(host).matches()) {
+            String[] parts = host.split("\\.");
+            int second = Integer.parseInt(parts[1]);
+            return "100".equals(parts[0]) && second >= 64 && second <= 127;
+        }
+        return !host.contains(".") || isTailnetFullName(host);
+    }
+
     /**
      * True when the server at {@code savedHost} redirected the app to its own
      * HTTPS name: "jarvis" may move to "https://jarvis.<tailnet>.ts.net" and

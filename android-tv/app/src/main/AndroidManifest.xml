@@ -2,14 +2,17 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- To tell "no network" and "Tailscale is off" from a server that is off. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- A TV app: no touchscreen needed, shown in the Android TV / Google TV launcher. -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
-    <!-- Needed on Android 11+ to find and launch the Plex app. -->
+    <!-- Needed on Android 11+ to find and launch the Plex and Tailscale apps. -->
     <queries>
         <package android:name="com.plexapp.android" />
+        <package android:name="com.tailscale.ipn" />
     </queries>
 
     <!-- usesCleartextTraffic: the server is plain http on the home network. -->

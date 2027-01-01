@@ -106,9 +106,14 @@
     </header>
 
     <main id="content" tabindex="-1">
-    <div class="notice" v-if="notice && tab === 'home' && !detail && !offline" role="status">{{ notice }}</div>
-    <div class="notice" data-nav-bar v-if="health?.mainServer && !detail && !offline" role="status">This computer stores files and downloads for the main server. <a :href="health.mainServer">Open the main server</a></div>
-    <div class="offline" v-if="offline" role="status">Can't reach the Jarvis server. Check that Tailscale is on. Retrying…</div>
+    <div class="notice down" data-nav-bar v-if="down.text && !sheetOpen && !offline" role="status">
+      {{ down.text }}
+      <button v-if="can.manage && down.here && restart.computer" @click="restartNow('computer')">{{ restart.ask === 'computer' ? 'Press again to restart the computer' : 'Restart' }}</button>
+      <button @click="closeDown">Close</button>
+    </div>
+    <div class="notice" v-if="notice && !down.text && tab === 'home' && !detail && !offline" role="status">{{ notice }}</div>
+    <div class="notice" data-nav-bar v-if="health?.mainServer && !down.text && !detail && !offline" role="status">This computer stores files and downloads for the main server. <a :href="health.mainServer">Open the main server</a></div>
+    <div class="offline" v-if="offline" role="status">Can't reach the Jarvis server. Check that Tailscale is on. Retrying…<a v-if="tailscaleLink" :href="tailscaleLink">Open Tailscale</a></div>
 
     <!-- Home Tab -->
     <div v-if="tab === 'home' || searchQuery">
@@ -1389,6 +1394,7 @@
   </div>
 
   <script src="/vendor/vue.js"></script>
+  <script src="/status.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

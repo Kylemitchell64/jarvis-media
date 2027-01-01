@@ -19,7 +19,6 @@ A line is removed once it is released. To report a problem or suggest something,
 ## Later
 
 - **Holiday episodes.** Shortly before a holiday, Jarvis offers the holiday episodes of the shows you watch, and asks again on the day. A seasonal icon in the header lists them, to add all at once, by show or one by one. A show's page gets a button for its holiday episodes too.
-- **Connection check in the apps.** If Tailscale is off on the device you are using, Jarvis says so and helps you turn it on.
 - **Better Jellyfin setup:** skipping intros and credits, and a look at which plugins are worth having.
 - **One installer for Windows** in place of the ZIP and script.
 
