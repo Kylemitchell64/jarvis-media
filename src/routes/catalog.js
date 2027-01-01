@@ -27,7 +27,7 @@ function idList(value, name) {
 
 /**
  * Browse and search, backed by TMDB.
- * @param {{ tmdb: ReturnType<typeof import('../tmdb').createTmdb>, ratings: ReturnType<typeof import('../taste').createRatings> }} deps
+ * @param {{ tmdb: ReturnType<typeof import('../tmdb').createTmdb>, ratings: Pick<ReturnType<typeof import('../taste').createRatings>, 'forUser'> }} deps
  */
 function catalogRoutes({ tmdb, ratings }) {
   const router = express.Router();

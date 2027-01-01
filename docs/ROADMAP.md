@@ -10,7 +10,6 @@ A line is removed once it is released. To report a problem or suggest something,
 
 ## Next: finding and choosing
 
-- **Thumbs up and thumbs down shared with Plex** where Plex allows it.
 - **Artwork behind title pages** instead of plain black, with text that stays easy to read.
 
 ## Later

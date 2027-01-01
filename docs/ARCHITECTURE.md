@@ -57,6 +57,7 @@ Naming trap: `/api/library/*` is the qBittorrent search/add API. The Plex librar
 | `requests.js` | Requests: one entry per title in `data/requests.json` with everyone who asked; the owner approves or declines. Deciding only records it and tells the askers (per-person notices, audience `user:<id>`); nothing is added by itself |
 | `watchlist.js` | My List: one JSON file in `data/`, serialised atomic writes |
 | `taste.js` | Thumbs up and down: one `ratings.json` per person, kept as My List is. Turned down titles leave the suggestion rows (`/api/home`, filled up from the next page), TMDB's similar ones rank lower, and Recommended for you is personal. The Library, Continue watching, Downloads, collections and search are not touched |
+| `plexRatings.js` | The owner's thumbs as Plex ratings (`/:/rate` on the local server: up 10, down 2), and Plex's ratings read back as thumbs (8 and up, 4 and down). Writes only over no rating or its own; what Plex has yet to hear is in `data/plex-ratings.json` and retried. Members' thumbs stay in Jarvis, and nothing goes to plex.tv |
 | `replaceFile.js` | How every small state file is saved: whole or not at all, also through a power cut or while another program has it open |
 | `episodes.js` | Which seasons and episodes a release name covers. After a pack is added for some missing episodes, switches the others off once its file list is there; what is still to be done is kept in `data/episode-skips.json` |
 | `torrentFile.js` | The info-hash of a .torrent file, so an add knows its download before qBittorrent lists it |

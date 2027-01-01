@@ -56,7 +56,7 @@ const defaultFileExists = (file) => fsp.access(file).then(() => true, () => fals
  * @param {object} deps
  * @param {ReturnType<typeof import('../plex').createPlex>} deps.plex
  * @param {ReturnType<typeof import('../tmdb').createTmdb>} deps.tmdb
- * @param {ReturnType<typeof import('../taste').createRatings>} deps.ratings
+ * @param {Pick<ReturnType<typeof import('../taste').createRatings>, 'forUser'>} deps.ratings
  * @param {import('../pinGuard').PinGuard} deps.pinGuard
  * @param {import('../logger').Logger} deps.logger
  * @param {() => number} [deps.now]
