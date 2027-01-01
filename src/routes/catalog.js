@@ -5,6 +5,7 @@ const { TTL } = require('../tmdb');
 const { route, intParam, textParam, mediaType } = require('../security');
 const { AppError } = require('../errors');
 const { discoverParams, loadHomeRows } = require('../home');
+const { personalRows } = require('../taste');
 
 const MAX_TMDB_PAGE = 500; // TMDB refuses pages beyond this
 const DETAIL_EXTRAS = 'credits,recommendations,content_ratings,release_dates,videos,watch/providers';
@@ -26,14 +27,14 @@ function idList(value, name) {
 
 /**
  * Browse and search, backed by TMDB.
- * @param {{ tmdb: ReturnType<typeof import('../tmdb').createTmdb> }} deps
+ * @param {{ tmdb: ReturnType<typeof import('../tmdb').createTmdb>, ratings: Pick<ReturnType<typeof import('../taste').createRatings>, 'forUser'> }} deps
  */
-function catalogRoutes({ tmdb }) {
+function catalogRoutes({ tmdb, ratings }) {
   const router = express.Router();
 
   // Every home row in one answer: one round trip from a phone instead of nineteen.
   router.get('/home', route(async (_req, res) => {
-    res.json({ rows: await loadHomeRows(tmdb) });
+    res.json({ rows: await personalRows(tmdb, await loadHomeRows(tmdb), await ratings.forUser(res.locals.user).list()) });
   }));
 
   router.get('/trending/:type', route(async (req, res) => {

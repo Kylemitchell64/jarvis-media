@@ -2,6 +2,15 @@
 <resources>
     <string name="app_name">Jarvis Media</string>
     <string name="cannot_reach">Can\'t reach Jarvis Media at %1$s.\nCheck that the PC is on, and that this TV is on the same Wi-Fi or signed in to Tailscale, or correct the address below.</string>
+    <string name="no_network">This TV has no network connection.</string>
+    <string name="network_settings">Open network settings</string>
+    <string name="tailscale_missing">Tailscale isn\'t installed on this TV.</string>
+    <string name="get_tailscale">Get Tailscale</string>
+    <string name="tailscale_off">Tailscale is off or signed out on this TV.</string>
+    <string name="open_tailscale">Open Tailscale</string>
+    <string name="tailscale_connected">Tailscale is connected. Press Back for Jarvis.</string>
+    <string name="server_off">The server computer is off or can\'t be reached.</string>
+    <string name="jarvis_down">The server computer is on, but Jarvis isn\'t answering.</string>
     <string name="enter_address">Enter the address of the PC running Jarvis Media.</string>
     <string name="address_hint">jarvis or 192.168.1.50:8090</string>
     <string name="bad_address">That doesn\'t look like an address. Examples: jarvis, 192.168.1.50:8090</string>

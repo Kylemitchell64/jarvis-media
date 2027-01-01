@@ -18,6 +18,7 @@ const FILE_VERSION = 1;
  * @property {string} backdrop_path
  * @property {string} year
  * @property {number} vote_average
+ * @property {string} [release_date] films only
  * @property {number} addedAt epoch ms
  */
 
@@ -47,6 +48,8 @@ function sanitizeItem(mediaType, id, body, now) {
     backdrop_path: image(body.backdrop_path),
     year: typeof body.year === 'string' && /^\d{4}$/.test(body.year) ? body.year : '',
     vote_average: Number.isFinite(rating) && rating >= 0 && rating <= 10 ? rating : 0,
+    // A date still ahead says the film is not out. An empty one is not kept: it would never change here.
+    ...(typeof body.release_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.release_date) ? { release_date: body.release_date } : {}),
     addedAt: now,
   };
 }
@@ -56,10 +59,11 @@ function sanitizeItem(mediaType, id, body, now) {
  * the TV share it. Writes are serialised and atomic (write a temp file, then
  * rename over the real one), so a crash mid-write cannot corrupt the list.
  *
- * @param {{ file: string, seedFile?: string, now?: () => number, logger?: import('./logger').Logger }} options
+ * @param {{ file: string, seedFile?: string, now?: () => number, logger?: import('./logger').Logger, sanitize?: typeof sanitizeItem, what?: string }} options
+ *   sanitize and what: another list of titles kept the same way (taste.js).
  *   seedFile: read once when `file` does not exist yet (a new person inheriting the household list)
  */
-function createWatchlist({ file, seedFile, now = Date.now, logger }) {
+function createWatchlist({ file, seedFile, now = Date.now, logger, sanitize = sanitizeItem, what = 'My List' }) {
   /** @type {WatchlistItem[] | null} */
   let items = null;
   /** @type {Promise<unknown>} */
@@ -126,10 +130,10 @@ function createWatchlist({ file, seedFile, now = Date.now, logger }) {
       return serialise(async () => {
         const current = await load();
         const existing = current.find((x) => x.id === id && x.media_type === mediaType);
-        const item = sanitizeItem(mediaType, id, body, existing?.addedAt ?? now());
+        const item = sanitize(mediaType, id, body, existing?.addedAt ?? now());
         const rest = current.filter((x) => x !== existing);
         if (!existing && rest.length >= MAX_ITEMS) {
-          throw new AppError(409, `My List is full (${MAX_ITEMS} titles). Remove something first.`);
+          throw new AppError(409, `${what} is full (${MAX_ITEMS} titles). Remove something first.`);
         }
         await save([...rest, item]);
         return item;
@@ -158,10 +162,10 @@ function createWatchlist({ file, seedFile, now = Date.now, logger }) {
  * gets data/users/<hash>/watchlist.json; the first owner starts with a copy of
  * the household list, so switching to Tailscale loses nothing.
  *
- * @param {{ dataDir: string, firstOwner?: string, now?: () => number, logger?: import('./logger').Logger }} options
+ * @param {{ dataDir: string, firstOwner?: string, now?: () => number, logger?: import('./logger').Logger, name?: string, sanitize?: typeof sanitizeItem, what?: string }} options
  */
-function createWatchlists({ dataDir, firstOwner = '', now, logger }) {
-  const householdFile = path.join(dataDir, 'watchlist.json');
+function createWatchlists({ dataDir, firstOwner = '', now, logger, name = 'watchlist.json', sanitize, what }) {
+  const householdFile = path.join(dataDir, name);
   /** @type {Map<string, ReturnType<typeof createWatchlist>>} */
   const lists = new Map();
   return {
@@ -171,10 +175,10 @@ function createWatchlists({ dataDir, firstOwner = '', now, logger }) {
       let list = lists.get(key);
       if (!list) {
         const file = user.login
-          ? path.join(dataDir, 'users', crypto.createHash('sha256').update(user.login).digest('hex').slice(0, 16), 'watchlist.json')
+          ? path.join(dataDir, 'users', crypto.createHash('sha256').update(user.login).digest('hex').slice(0, 16), name)
           : householdFile;
         const seedFile = user.login && user.login === firstOwner ? householdFile : undefined;
-        list = createWatchlist({ file, seedFile, now, logger });
+        list = createWatchlist({ file, seedFile, now, logger, sanitize, what });
         lists.set(key, list);
       }
       return list;

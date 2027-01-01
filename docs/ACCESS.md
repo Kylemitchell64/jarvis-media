@@ -40,7 +40,7 @@ Tailscale Serve terminates HTTPS with a certificate for the PC's tailnet name an
 | | owner | member | agent |
 |---|---|---|---|
 | Browse, search the catalog, view the library, play | ✓ | ✓ | read only |
-| Their own My List, notifications | ✓ | ✓ | |
+| Their own My List, thumbs, notifications, holiday question and setting | ✓ | ✓ | |
 | See download progress | ✓ | ✓ | ✓ |
 | Find and add downloads, delete, change settings | ✓ | | |
 | Stack, sources, settings status | ✓ | | ✓ |
@@ -75,7 +75,7 @@ Every request that changes something, refused ones included, is one JSON line in
 | Jarvis itself | page loads but says the server is unreachable | `scripts\restart.ps1`; `logs\jarvis.log` |
 | Plex | Library tab empty, Play fails | the stack restarts it within 5 minutes; Plex at `http://127.0.0.1:32400/web` |
 | qBittorrent | Downloads tab says unreachable | the stack restarts it; its Web UI is `http://127.0.0.1:8080` on the PC only |
-| TV app | black or setup screen | check Tailscale is signed in on the TV; the setup screen accepts `http://jarvis` |
+| TV app | a screen saying what is wrong, black or the setup screen | do what that screen says; check Tailscale is signed in on the TV; the setup screen accepts `http://jarvis` |
 
 ## Go links
 

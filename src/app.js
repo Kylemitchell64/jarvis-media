@@ -11,6 +11,8 @@ const { createTorrentSync } = require('./qbtSync');
 const { createPlex } = require('./plex');
 const { createNotifications } = require('./notifications');
 const { createWatchlists } = require('./watchlist');
+const { createRatings } = require('./taste');
+const { createPlexRatings } = require('./plexRatings');
 const { createRequests } = require('./requests');
 const { requestRoutes } = require('./routes/requests');
 const { createAccess } = require('./access');
@@ -34,6 +36,10 @@ const { createJellyfin } = require('./jellyfin');
 const { createJellyfinMatcher } = require('./jellyfinMatch');
 const { jellyfinRoutes } = require('./routes/jellyfin');
 const { createPrefs } = require('./prefs');
+const { createHolidayStore } = require('./holidayStore');
+const { createHolidayScanner, createWatchedShows } = require('./holidayShows');
+const { createHolidayQueue } = require('./holidayQueue');
+const { holidayRoutes } = require('./routes/holidays');
 const { createSeedCleanup } = require('./seedCleanup');
 const { createSeeding } = require('./seeding');
 const { createSettings } = require('./settings');
@@ -109,6 +115,7 @@ const TMDB_CACHE_ENTRIES = 800;
  * @param {typeof fetch} [deps.fetchImpl]
  * @param {(ms: number) => Promise<unknown>} [deps.sleep]
  * @param {() => number} [deps.now]
+ * @param {() => number} [deps.holidayNow] the date the holidays go by, so that it can be set on its own
  * @param {() => Promise<string>} [deps.readPlexToken]
  * @param {(file: string) => Promise<boolean>} [deps.fileExists]
  * @param {(dir: string) => Promise<{ bsize: number, blocks: number, bavail: number }>} [deps.statfs]
@@ -123,7 +130,7 @@ const TMDB_CACHE_ENTRIES = 800;
  * @param {ReturnType<typeof createTailnet>} [deps.tailnet] fake Tailscale status for tests
  * @param {Partial<Pick<Parameters<typeof createUpdate>[0], 'rootDir' | 'run' | 'launch' | 'isAlive' | 'platform' | 'request' | 'idle'>>} [deps.updateOptions] git, gh and the deploy script (on Linux, systemctl); faked by tests and the preview
  */
-function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileExists, statfs, machineName, stackOptions, driveHealthRun, vpnCheck, plexDir, lookup, tailnet = createTailnet(), updateOptions = {}, restartOptions = {}, recycleBin: bin = createRecycleBin({ logger, sleep, now }) }) {
+function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileExists, statfs, machineName, stackOptions, driveHealthRun, vpnCheck, plexDir, lookup, tailnet = createTailnet(), updateOptions = {}, restartOptions = {}, holidayNow = now, recycleBin: bin = createRecycleBin({ logger, sleep, now }) }) {
   /** @param {string} service */
   // A trial copy contacts no upstream service at all (see http.js).
   const requestFor = (service) => createRequest({ service, fetchImpl, sleep, trial: config.trial });
@@ -155,6 +162,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   });
   const notifier = createNotifications({ file: path.join(config.dataDir, 'notifications.json'), now, logger, trial: config.trial });
   const watchlists = createWatchlists({ dataDir: config.dataDir, firstOwner: config.accessOwners[0], now, logger });
+  const ratings = createRatings({ dataDir: config.dataDir, firstOwner: config.accessOwners[0], now, logger });
   const prefs = createPrefs({ dataDir: config.dataDir, logger });
   const access = createAccess({
     mode: config.accessMode,
@@ -313,11 +321,11 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
       const list = [];
       if (movies && tv) {
         const room = await roomAt(tv).catch(() => null);
-        list.push({ id: OWN, name: `${computers.name} (internal)`, how: 'direct', failing: driveHealth.failing(false), online: Boolean(room), receives: true, free: room?.free ?? 0, total: room?.total, keep: settings.lowDiskGB() * BYTES_PER_GB, movies, tv, incomplete: path.join(tv, '.jarvis-moving') });
+        list.push({ id: OWN, name: `${computers.name} (internal)`, computer: computers.name, how: 'direct', failing: driveHealth.failing(false), online: Boolean(room), receives: true, free: room?.free ?? 0, total: room?.total, keep: settings.lowDiskGB() * BYTES_PER_GB, movies, tv, incomplete: path.join(tv, '.jarvis-moving') });
       }
       // One that does not answer for a moment is still connected, and has about the room it had.
       if (extra) extraRoom = extra;
-      if (firstDrive.enabled) list.push({ id: DRIVE, name: `${computers.name} (external)`, how: 'direct', failing: driveHealth.failing(true), online: extra !== null && !firstDrive.away(), receives: true, busy: extra === undefined, ...extraRoom, keep: firstDrive.keepFreeGB * BYTES_PER_GB, movies: firstDrive.movies, tv: firstDrive.tv, incomplete: firstDrive.incomplete });
+      if (firstDrive.enabled) list.push({ id: DRIVE, name: `${computers.name} (external)`, computer: computers.name, how: 'direct', failing: driveHealth.failing(true), online: extra !== null && !firstDrive.away(), receives: true, busy: extra === undefined, ...extraRoom, keep: firstDrive.keepFreeGB * BYTES_PER_GB, movies: firstDrive.movies, tv: firstDrive.tv, incomplete: firstDrive.incomplete });
       for (const c of others) list.push({ id: c.id, name: c.name, how: 'network', failing: Boolean(c.failing), online: c.online, receives: Boolean(c.receives), free: Number(c.freeGB || 0) * BYTES_PER_GB, total: Number(c.totalGB || 0) * BYTES_PER_GB, keep: settings.lowDiskGB() * BYTES_PER_GB });
       return list;
     },
@@ -325,6 +333,11 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     downloads: downloadList,
     idle,
     libraries,
+    jellyfinFiles: async () => {
+      const { movies, episodes } = await jellyfin.listLibrary();
+      const filesOfItem = (/** @type {any} */ item) => (item.MediaSources || []).map((/** @type {any} */ s) => String(s?.Path || '')).filter(Boolean);
+      return [...movies.map((/** @type {any} */ m) => ({ title: String(m.Id), files: filesOfItem(m) })), ...episodes.map((/** @type {any} */ e) => ({ title: String(e.SeriesId), files: filesOfItem(e) }))];
+    },
     onDeleted: tidyCaptions,
     watchedElsewhere: () => jellyfin.watchedFiles().catch(() => null),
     send: async (id, { file, ...what }) => {
@@ -370,10 +383,16 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     const left = files.filter((f) => !deviceFiles.isGone(f));
     return left.length ? deviceMedia.hidden(left) : files.length > 0;
   };
-  const plexApi = plexRoutes({ plex, tmdb, pinGuard, logger, now, sleep, fileExists, recycleBin, deviceFiles, isHidden, live: plexEvents.connected, plexBaseUrl: config.plexBaseUrl });
+  // The owner's thumbs and Plex's ratings (plexRatings.js); everyone else's lists as they are.
+  const thumbs = createPlexRatings({
+    ratings, plex, dataDir: config.dataDir, now, logger,
+    library: () => plexApi.getLibrary(),
+    changed: () => plexApi.invalidate(),
+  });
+  const plexApi = plexRoutes({ ratings: thumbs, plex, tmdb, pinGuard, logger, now, sleep, fileExists, recycleBin, deviceFiles, isHidden, live: plexEvents.connected, plexBaseUrl: config.plexBaseUrl, onInvalidate: () => backups.forgetListings(), onListed: () => { thumbs.flush(); } });
   const jellyfinApi = jellyfinRoutes({ jellyfin, isHidden, now });
   const system = systemRoutes({
-    config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier, watchlists, pinGuard, now, statfs,
+    config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier, watchlists, ratings: thumbs, pinGuard, now, statfs,
     getMachineId: plexApi.getMachineId,
     plexEvents: plexEvents.connected,
     getSeeding: () => seeding.stopWhenDone,
@@ -451,7 +470,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   });
   api.use(access.authorizeMiddleware());
   api.use(accessRoutes({ access, audit, notifications: notifier, config, prefs, jellyfin, now }));
-  api.use(catalogRoutes({ tmdb }));
+  api.use(catalogRoutes({ tmdb, ratings: thumbs }));
   api.use(requestRoutes({
     requests: createRequests({ file: path.join(config.dataDir, 'requests.json'), now, logger }),
     notifier,
@@ -504,7 +523,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   // A computer that only shares files has no qBittorrent: say so, instead of an error about one.
   if (!config.takesDownloads) {
     api.get('/qbt/torrents', (_req, res) => { res.json([]); });
-    api.use(['/qbt', '/library', '/computers/receive'], (_req, _res, next) => next(new AppError(409, `This computer ${NO_DOWNLOADS}`)));
+    api.use(['/qbt', '/library', '/computers/receive', '/holidays/plan', '/holidays/:holiday/plan'], (_req, _res, next) => next(new AppError(409, `This computer ${NO_DOWNLOADS}`)));
   }
   api.use(downloads);
   const share = createShare({
@@ -517,6 +536,10 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   api.use(incoming.router);
   api.use(createRestart({ name: computers.name, idle: nothingPlaying, logger, ...restartOptions }).router);
   if (!config.mainServer) api.use(backups.router);
+  // Which computer and drive each title is on: the Library's filter and a title's page. Members too.
+  api.get('/places', async (req, res) => {
+    res.json(await backups.spread(req.query.source === 'jellyfin' && jellyfin.configured ? 'jellyfin' : 'plex', { fresh: req.query.fresh === '1' }));
+  });
   api.use(copyRoutes({ snapshot, keptCopies, computers }));
   api.use(setupRoutes({ rootDir: config.rootDir }));
   // The import folder for the owner's own rips, next to the Movies library.
@@ -683,6 +706,15 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   // Before system.router: its /jellyfin/:type/:id (Play in Jellyfin on a title page) would also match /jellyfin/item/:id.
   api.use(jellyfinApi.router);
   api.use(plexApi.router);
+  const holidayStore = createHolidayStore({ file: path.join(config.dataDir, 'holidays.json'), now, logger });
+  const holidayQueue = createHolidayQueue({ bestForSeason: downloads.bestForSeason, addTorrent: downloads.addTorrent, notifier, logger });
+  api.use(holidayRoutes({
+    store: holidayStore,
+    scanner: createHolidayScanner({ tmdb, file: path.join(config.dataDir, 'holiday-scan.json'), now, logger }),
+    watched: createWatchedShows({ getLibrary: () => plexApi.getLibrary(), watchlists, plex, tmdb, now }),
+    queue: holidayQueue,
+    now: holidayNow,
+  }));
   const ads = createAds({ dir: path.join(config.dataDir, 'ads'), ffprobe: ffmpeg && ffmpeg.replace(/ffmpeg(?=(\.exe)?$)/, 'ffprobe'), now });
   const breaks = createAdBreakScanner({ ffmpeg, storeFile: path.join(config.dataDir, 'ad-breaks.json'), now, logger });
   const tvSchedule = createTvSchedule({ file: path.join(config.dataDir, 'livetv.json'), now, logger });
@@ -713,7 +745,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     notifier, logger, now,
     file: path.join(config.dataDir, 'alerts.json'),
   });
-  return { app, services: { tmdb, qbt, plex, notifier, access, audit, diskWatch, driveHealth, audioProbe, alerts, history, keptCopies, warmup, plexEvents, pinGuard, stack, plexScanner, deviceMedia, deviceFiles, liveTv, jellyfinMatcher, captions, seedCleanup, seeding, firstDrive, backups, sourceHealth, update, diskUsage: system.diskUsage, flushDownloads: downloads.flush } };
+  return { app, services: { tmdb, qbt, plex, notifier, access, audit, diskWatch, driveHealth, audioProbe, alerts, history, keptCopies, warmup, plexEvents, pinGuard, stack, plexScanner, deviceMedia, deviceFiles, liveTv, jellyfinMatcher, captions, seedCleanup, seeding, firstDrive, backups, sourceHealth, update, diskUsage: system.diskUsage, flushDownloads: downloads.flush, holidayStore, holidayQueue } };
 }
 
 module.exports = { createApp };

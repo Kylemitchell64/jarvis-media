@@ -55,3 +55,24 @@ describe('offline banner', () => {
     }
   });
 });
+
+describe('the installed app without its server', () => {
+  it('shows the offline page with a button for Tailscale on Android', async () => {
+    let preview = await startTestPreview({ port: PORT });
+    const context = await browser.newContext({ userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile' });
+    const page = await context.newPage();
+    try {
+      await markGuideSeen(context, preview.url);
+      await openHome(page, preview.url);
+      await page.evaluate(() => navigator.serviceWorker.ready);
+      await preview.close();
+      preview = null;
+      await page.reload();
+      await page.waitForSelector('#action:has-text("Open Tailscale")', { timeout: WAIT_MS });
+      assert.match(String(await page.locator('p').textContent()), /Check that Tailscale is on/);
+    } finally {
+      await context.close();
+      if (preview) await preview.close();
+    }
+  });
+});

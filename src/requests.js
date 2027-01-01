@@ -2,6 +2,7 @@
 
 const fs = require('node:fs/promises');
 const { AppError } = require('./errors');
+const { holidayById, activeSeasons, dayOf } = require('./holidays');
 const { readPatiently, saveFile } = require('./replaceFile');
 
 const FILE_VERSION = 1;
@@ -13,6 +14,7 @@ const IMAGE_PATH = /^\/[A-Za-z0-9]{8,64}\.(?:jpg|png)$/;
  * @property {string} id the person's access id
  * @property {string} name
  * @property {number} at epoch ms
+ * @property {Record<string, number>} [holidays] holidays whose episodes they asked for, and when
  *
  * @typedef {object} TitleRequest
  * @property {number} id TMDB id
@@ -23,8 +25,17 @@ const IMAGE_PATH = /^\/[A-Za-z0-9]{8,64}\.(?:jpg|png)$/;
  * @property {Asker[]} askers everyone who asked, first first
  * @property {'pending' | 'approved' | 'declined'} status
  * @property {number} at when first asked
- * @property {number | null} decidedAt
+ * @property {number | null} decidedAt when the owner last answered
  */
+
+/** The year of the holiday an ask made at `time` is for: this season's, or the next. @param {string} holiday @param {number} time */
+function holidayYear(holiday, time) {
+  const today = dayOf(time);
+  const season = activeSeasons(today).find((s) => s.id === holiday);
+  if (season) return season.year;
+  const year = new Date(time).getFullYear();
+  return (holidayById(holiday)?.day(year) ?? '') >= today ? year : year + 1;
+}
 
 /**
  * Requests: family members ask for a title, the owner approves or declines.
@@ -99,17 +110,25 @@ function createRequests({ file, now = Date.now, logger }) {
      * @param {import('./access').User} user
      * @param {'movie' | 'tv'} type
      * @param {number} id
-     * @param {any} body title, poster_path, year from the page
+     * @param {any} body title, poster_path, year and holiday from the page
      * @returns {Promise<{ request: TitleRequest, created: boolean, joined: boolean }>}
      */
     ask(user, type, id, body) {
       return serialise(async () => {
         const current = await load();
         const existing = current.find((r) => same(r, type, id));
-        if (existing?.askers.some((a) => a.id === user.id)) return { request: existing, created: false, joined: false };
-        const asker = { id: user.id, name: user.name, at: now() };
+        const holiday = holidayById(String(body?.holiday))?.id;
+        const mine = existing?.askers.find((a) => a.id === user.id);
+        const at = now();
+        // Holiday episodes are a new ask, even of a show already asked for or decided on,
+        // unless the same ask is still waiting or was made for this year's holiday.
+        const before = holiday ? mine?.holidays?.[holiday] : undefined;
+        const repeat = !holiday || (before !== undefined && (before > (existing?.decidedAt ?? 0) || holidayYear(holiday, before) === holidayYear(holiday, at)));
+        if (existing && mine && repeat) return { request: existing, created: false, joined: false };
+        const asker = { id: user.id, name: user.name, at, ...(holiday ? { holidays: { ...mine?.holidays, [holiday]: at } } : {}) };
         if (existing) {
-          const updated = { ...existing, askers: [...existing.askers, asker] };
+          /** @type {TitleRequest} */
+          const updated = { ...existing, askers: [...existing.askers.filter((a) => a !== mine), asker], ...(holiday ? { status: 'pending' } : {}) };
           await save(current.map((r) => (r === existing ? updated : r)));
           return { request: updated, created: false, joined: true };
         }

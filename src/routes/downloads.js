@@ -16,7 +16,7 @@ const { PROBE_TAG } = require('../audioProbe');
 const { findPython, PYTHON_FLAGS, novaDir, isPluginName, pluginEnv } = require('../python');
 const { createFolderBook, planTvSave, seasonOf } = require('../tvLayout');
 const { THIS } = require('../computers');
-const { parseEpisodes, releaseScope, createEpisodeSkips } = require('../episodes');
+const { parseEpisodes, releaseScope, isSeriesRelease, createEpisodeSkips } = require('../episodes');
 
 const CATCHUP_SEARCH_CHECKS = 30;
 const CATCHUP_SEARCH_CHECK_MS = 2000;
@@ -729,7 +729,9 @@ function downloadRoutes({
     // pack's or an episode's bitrate the way a movie's runtime does.
     const episodeRuntime = intParam(req.query.epRuntime, 'episode runtime', { min: 0, max: MAX_EPISODE_RUNTIME, fallback: 0 });
     const seasonEpisodes = intParam(req.query.episodes, 'episodes', { min: 0, max: MAX_SEASON_EPISODES, fallback: 0 });
-    const cacheKey = `${id}:${runtime}:${title}:${year}:${season}:${seasonCount}:${episodeRuntime}:${seasonEpisodes}`;
+    // A film search: episodes of a series that shares the name are not it.
+    const film = req.query.type === 'movie';
+    const cacheKey = `${id}:${film}:${runtime}:${title}:${year}:${season}:${seasonCount}:${episodeRuntime}:${seasonEpisodes}`;
     const cached = processedCache.peek(cacheKey)?.value;
     // The page asks about once a second: when nothing was found since, spare qBittorrent the whole list.
     if (cached) {
@@ -761,6 +763,7 @@ function downloadRoutes({
       })
       .filter(keepResult)
       .filter((/** @type {any} */ r) => matchesTitle(r.fileName, title, year))
+      .filter((/** @type {any} */ r) => !film || !isSeriesRelease(r.fileName, title))
       .sort((/** @type {any} */ a, /** @type {any} */ b) => b.rank - a.rank)
       .filter(firstOfEachRelease());
     let processed;
@@ -1007,15 +1010,16 @@ function downloadRoutes({
    * on another one. The link is always checked and resolved here, where it was
    * found; the other computer gets the magnet link or the .torrent itself.
    * @param {any} input url, title, engine, tmdbId, mediaType, year, releaseName, season, wantEpisodes, computer
+   * @param {{ sizeBytes?: number }} [known] how much of it will be downloaded, when that is less than all
    * @returns {Promise<{ success: true, hash?: string, duplicate?: boolean }>}
    */
-  async function addTorrent(input) {
+  async function addTorrent(input, known = {}) {
     const url = textParam(input?.url, 'torrent url', { max: MAX_URL_LENGTH });
     const title = textParam(input?.title, 'title', { max: 300, required: false }) || 'Unknown';
     const elsewhere = otherComputer(input);
     if (elsewhere) await elsewhere.assertOnline(input.computer);
     const { target, torrentFile } = await resolveLink(url, title, input?.engine);
-    const sizeBytes = sizes.get(url) || 0;
+    const sizeBytes = known.sizeBytes ?? (sizes.get(url) || 0);
     if (!elsewhere) return addResolved(input, { title, target, torrentFile, sizeBytes });
     const answer = await elsewhere.send(input.computer, {
       title, sizeBytes,
@@ -1466,7 +1470,7 @@ function downloadRoutes({
 
   /** Write lazily saved state (the accepted links) before the server stops. */
   const flush = () => seenUrls.flush();
-  return Object.assign(router, { flush });
+  return Object.assign(router, { flush, bestForSeason, addTorrent });
 }
 
 module.exports = { ownPaths, lostItsFiles, downloadRoutes, isReleaseOf, JARVIS_TAG };

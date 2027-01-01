@@ -97,14 +97,16 @@ const RULES = [
   { methods: ['GET'], path: /^\/details\/(movie|tv)\/\d+$/, roles: ['owner', 'member', 'agent'] },
   { methods: ['GET'], path: /^\/collection\/\d+$/, roles: ['owner', 'member', 'agent'] },
   { methods: ['GET'], path: /^\/plex\/(library|owned|home|thumb|upcoming|recommendations)$/, roles: ['owner', 'member', 'agent'] },
-  { methods: ['GET'], path: /^\/plex\/playable\/[^/]+$/, roles: ['owner', 'member'] },
+  // Which computer and drive each title is on, without paths.
+  { methods: ['GET'], path: /^\/places$/, roles: ['owner', 'member', 'agent'] },
+  { methods: ['GET'], path: /^\/plex\/(playable|info)\/[^/]+$/, roles: ['owner', 'member'] },
   // At most, a member can open a title page on a TV in the house that is not
   // playing from this Plex server (a paused title is stopped first). Playback
   // from another source is not detected.
   { methods: ['POST'], path: /^\/plex\/show$/, roles: ['owner', 'member'] },
   // The same library from Jellyfin, for people who chose it. Read only: deleting stays Plex's.
   { methods: ['GET'], path: /^\/jellyfin\/(library|thumb)$/, roles: ['owner', 'member', 'agent'] },
-  { methods: ['GET'], path: /^\/jellyfin\/item\/[^/]+$/, roles: ['owner', 'member'] },
+  { methods: ['GET'], path: /^\/jellyfin\/(item|info)\/[^/]+$/, roles: ['owner', 'member'] },
   // Each person's own choice of library (Plex or Jellyfin).
   { methods: ['PUT'], path: /^\/me\/library$/, roles: ['owner', 'member'] },
   // Live TV. A stream can be read only by the person who started it.
@@ -122,8 +124,14 @@ const RULES = [
   // Personal data: each person's own.
   { methods: ['GET'], path: /^\/watchlist$/, roles: ['owner', 'member'] },
   { methods: ['PUT', 'DELETE'], path: /^\/watchlist\/(movie|tv)\/\d+$/, roles: ['owner', 'member'] },
+  { methods: ['GET'], path: /^\/ratings$/, roles: ['owner', 'member'] },
+  { methods: ['PUT', 'DELETE'], path: /^\/ratings\/(movie|tv)\/\d+$/, roles: ['owner', 'member'] },
   { methods: ['GET'], path: /^\/notifications$/, roles: ['owner', 'member'] },
   { methods: ['POST'], path: /^\/notifications\/read$/, roles: ['owner', 'member'] },
+  // Holiday episodes: reading them, being asked once and each person's own setting. Corrections and adding are owner-only.
+  { methods: ['GET'], path: /^\/holidays(\/[a-z0-9]+\/episodes|\/shows\/\d+)?$/, roles: ['owner', 'member'] },
+  { methods: ['POST'], path: /^\/holidays\/asked$/, roles: ['owner', 'member'] },
+  { methods: ['PUT'], path: /^\/holidays\/settings$/, roles: ['owner', 'member'] },
   // Requests: anyone may ask for a title or take back their ask; only the owner decides.
   { methods: ['GET'], path: /^\/requests$/, roles: ['owner', 'member'] },
   { methods: ['PUT', 'DELETE'], path: /^\/requests\/(movie|tv)\/\d+$/, roles: ['owner', 'member'] },
@@ -200,6 +208,9 @@ function createAccess({ mode, owners, members, tokenFile, now = Date.now, logger
     return writes;
   }
 
+  /** Resolves once every token save asked for so far has ended. A failed one counts as ended. */
+  const idle = () => writes.then(() => undefined, () => undefined);
+
   /**
    * @param {import('express').Request} req
    * @returns {Promise<User>}
@@ -249,6 +260,7 @@ function createAccess({ mode, owners, members, tokenFile, now = Date.now, logger
 
   return {
     mode,
+    idle,
 
     /**
      * Identify the caller and store it in res.locals.user. Mount on /api only:

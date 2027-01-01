@@ -408,3 +408,10 @@ test('jellyfin library: resolutions are named as Plex names them', () => {
   assert.equal(nameOf({ Width: 640, Height: 480 }), '480');
   assert.equal(nameOf({}), '', 'a file Jellyfin has not read');
 });
+
+test('jellyfin: what a title page says about the copy on disk, without a path', async () => {
+  const media = [{ Path: '/media/film.mkv', MediaStreams: [{ Type: 'Video', Codec: 'h264' }, { Type: 'Audio', Codec: 'aac', Channels: 2 }, { Type: 'Subtitle', Language: 'eng' }] }];
+  const { jellyfin } = client((call) => (call.url.pathname === '/Items' ? json({ Items: [{ Id: MOVIE, Overview: 'A home film.', MediaSources: media }] }) : fakeJellyfin(call)));
+  assert.deepEqual(await jellyfin.titleInfo(MOVIE), { summary: 'A home film.', video: 'H264', audio: 'AAC 2ch', subtitles: ['eng'] });
+  assert.deepEqual(await jellyfin.titleInfo('nonsense'), { summary: '', video: '', audio: '', subtitles: [] });
+});

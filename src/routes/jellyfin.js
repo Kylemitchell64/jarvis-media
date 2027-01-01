@@ -72,6 +72,13 @@ function jellyfinRoutes({ jellyfin, isHidden, now = Date.now }) {
     res.json({ url });
   }));
 
+  router.get('/jellyfin/info/:id', route(async (req, res) => {
+    const id = String(req.params.id || '');
+    if (!ITEM_ID.test(id)) throw new AppError(400, 'Not a Jellyfin item id');
+    if (!jellyfin.configured) throw new AppError(409, NOT_SET_UP);
+    res.json(await jellyfin.titleInfo(id));
+  }));
+
   return { router, invalidate: () => libraryCache.clear() };
 }
 

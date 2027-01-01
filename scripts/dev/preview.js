@@ -5,11 +5,13 @@
  * It talks to nothing: TMDB, Plex and qBittorrent are faked, and settings and
  * data live in a temporary folder, so it is safe beside the live server.
  *
- *   node scripts/dev/preview.js [--port 8095] [--mode normal|empty|error|slow] [--role owner|member] [--jellyfin] [--computers on|off] [--root <checkout>]
+ *   node scripts/dev/preview.js [--port 8095] [--mode normal|empty|error|slow] [--role owner|member] [--jellyfin] [--computers on|off] [--today YYYY-MM-DD] [--root <checkout>]
  *
  * --jellyfin also fakes a Jellyfin server with a few made-up titles, so the
  * Library's Plex / Jellyfin choice shows up. --computers adds a made-up second
- * computer running Jarvis, switched on or off.
+ * computer running Jarvis, switched on or off. --today sets the date the
+ * holidays go by and gives the made-up shows holiday episodes; without it the
+ * date is one outside every season, so that a run looks the same all year.
  */
 
 const fs = require('node:fs');
@@ -22,6 +24,8 @@ const OWNER = 'owner@example.com';
 const MEMBER = 'member@example.com';
 const OTHER_COMPUTER = 'https://desktop.example.ts.net';
 const SLOW_MS = 4000;
+/** Outside every holiday's season. */
+const NO_HOLIDAY = '2026-06-10';
 const TITLES = ['Harbour Lights', 'The Long Orchard', 'Paper Satellites', 'Northbound', 'A Quiet Engine', 'Glass River', 'Seven Lanterns',
   'The Cartographer', 'Low Tide', 'Ember Street', 'Winter Signal', 'The Second Garden', 'Half Past Never', 'Copper Sky', 'Lost and Found Again: The Very Long Title'];
 
@@ -86,24 +90,56 @@ function title(n, type) {
   return type === 'tv' ? { ...common, name, first_air_date: `${year}-03-01` } : { ...common, title: name, release_date: `${year}-03-01` };
 }
 
-/** @param {string} pathname @param {URLSearchParams} query */
-function tmdb(pathname, query) {
+/** Where a list's ids start, so rows do not all look the same. @param {string} list */
+const listOffset = (list) => [...list].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 400, 7);
+
+// Every other film in theaters is out digitally too, so the row has some to leave out.
+/** @param {number} id */
+function releaseDates(id) {
+  const recently = new Date(Date.now() - 20 * 24 * 60 * 60 * 1000).toISOString();
+  return { results: [{ iso_3166_1: 'US', release_dates: (id % 2 ? [3, 4] : [3]).map((type) => ({ type, release_date: recently })) }] };
+}
+
+/** The films in theaters say so on their own page too, as TMDB's details would. @param {number} id */
+const inTheatersList = (id) => {
+  const first = 1000 + listOffset('/movie/now_playing?');
+  return id >= first && id < first + 20;
+};
+
+/** One season of a made-up show, some of it about Christmas and Halloween. */
+const holidaySeason = (/** @type {number} */ season) => ({
+  episodes: ['The Map', 'The Christmas Lantern', 'Low Water', 'Halloween at the Harbour', 'The Last Crossing'].map((name, i) => ({
+    episode_number: i + 1, season_number: season, name, air_date: `2020-0${season + 1}-0${i + 1}`, still_path: `/${imageName('backdrop', season * 10 + i)}`,
+    overview: i === 4 ? 'They cross the river the week before Christmas.' : 'Two strangers follow a map.',
+  })),
+});
+
+/** @param {string} pathname @param {URLSearchParams} query @param {boolean} [holidays] */
+function tmdb(pathname, query, holidays = false) {
   const p = pathname.replace(/^\/3/, '');
   const type = /\/tv/.test(p) ? 'tv' : 'movie';
   if (p === '/search/multi' && /nothing/i.test(query.get('query') || '')) return { page: 1, results: [], total_pages: 1 };
+  const dates = /^\/movie\/(\d+)\/release_dates$/.exec(p);
+  if (dates) return { id: Number(dates[1]), ...releaseDates(Number(dates[1])) };
+  const oneSeason = /^\/tv\/\d+\/season\/(\d+)$/.exec(p);
+  if (oneSeason) return holidaySeason(Number(oneSeason[1]));
   const details = /^\/(movie|tv)\/(\d+)$/.exec(p);
   if (details) {
+    const seasons = holidays ? (query.get('append_to_response') || '').split(',').filter((a) => a.startsWith('season/')) : [];
     const n = Number(details[2]) - 1000;
     return {
+      ...Object.fromEntries(seasons.map((a) => [a, holidaySeason(Number(a.slice(7)))])),
       ...title(n, /** @type {'movie' | 'tv'} */ (details[1])), runtime: 117, episode_run_time: [48], genres: [{ id: 18, name: 'Drama' }], status: 'Released',
       credits: { cast: [1, 2, 3, 4, 5, 6].map((c) => ({ id: c, name: `Actor ${c}`, character: `Role ${c}`, profile_path: null })), crew: [] },
       videos: { results: [] }, recommendations: { results: [] }, similar: { results: Array.from({ length: 12 }, (_, i) => title(n + i + 1, 'movie')) },
       seasons: details[1] === 'tv' ? [1, 2].map((s) => ({ id: s, season_number: s, episode_count: 8, name: `Season ${s}`, air_date: '2020-01-01' })) : undefined,
-      number_of_seasons: 2, 'watch/providers': { results: {} }, external_ids: {}, release_dates: { results: [] },
+      number_of_seasons: 2, 'watch/providers': { results: {} }, external_ids: {},
+      release_dates: details[1] === 'movie' && inTheatersList(Number(details[2])) ? releaseDates(Number(details[2])) : { results: [] },
     };
   }
   // Offset per list, so rows do not all look the same.
-  const offset = [...`${p}?${query.get('with_genres') || ''}${query.get('with_watch_providers') || ''}`].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 400, 7);
+  const filter = `${query.get('with_genres') || ''}${query.get('with_watch_providers') || ''}`;
+  const offset = listOffset(`${p}?${filter}`);
   return { page: 1, total_pages: 5, results: Array.from({ length: 20 }, (_, i) => title(offset + i, type)) };
 }
 
@@ -214,7 +250,7 @@ function qbtData(empty) {
  * @param {{ root?: string, port?: number, mode?: string, role?: string }} [options]
  * @returns {Promise<{ url: string, close: () => Promise<void> }>}
  */
-async function startPreview({ root = path.join(__dirname, '..', '..'), port = 0, mode = 'normal', role = 'owner', jellyfin: withJellyfin = false, computers = '' } = {}) {
+async function startPreview({ root = path.join(__dirname, '..', '..'), port = 0, mode = 'normal', role = 'owner', jellyfin: withJellyfin = false, computers = '', today = '' } = {}) {
   const { loadConfig } = require(path.join(root, 'src', 'config'));
   const { createApp } = require(path.join(root, 'src', 'app'));
   const { silentLogger } = require(path.join(root, 'src', 'logger'));
@@ -237,7 +273,7 @@ async function startPreview({ root = path.join(__dirname, '..', '..'), port = 0,
       if (!withJellyfin) throw new TypeError('fetch failed'); // not set up: as if nothing listens there
       return jellyfin(url, empty);
     }
-    if (url.host === 'api.themoviedb.org') return json(empty ? { results: [] } : tmdb(url.pathname, url.searchParams));
+    if (url.host === 'api.themoviedb.org') return json(empty ? { results: [] } : tmdb(url.pathname, url.searchParams, Boolean(today)));
     if (url.port === '32400') {
       // Live TV gets a list, but no pictures behind it.
       if (url.pathname.endsWith('.m3u8')) return new Response(`#EXTM3U\n#EXT-X-TARGETDURATION:10\n${'#EXTINF:10,\n0.ts\n'.repeat(130)}#EXT-X-ENDLIST\n`);
@@ -251,10 +287,14 @@ async function startPreview({ root = path.join(__dirname, '..', '..'), port = 0,
     if (url.pathname.endsWith('/sync/maindata')) return json(qbt.sync);
     if (url.pathname.endsWith('/torrents/info')) return json(qbt.list);
     if (url.pathname.endsWith('/auth/login')) return new Response('Ok.');
+    if (url.pathname.endsWith('/app/version')) return new Response('v5.0.0'); // /api/health reads it
     if (url.pathname.startsWith('/api/v2/')) return json({});
     throw new TypeError('fetch failed');
   };
+  // The date is set, and still runs on from there.
+  const offset = Date.parse(`${today || NO_HOLIDAY}T12:00:00`) - Date.now();
   const { app, services } = createApp({
+    holidayNow: () => Date.now() + offset,
     config, logger: silentLogger, fetchImpl, fileExists: async () => false, readPlexToken: async () => 'preview',
     statfs: async () => ({ bsize: 4096, blocks: 125000000, bavail: 60000000 }), machineName: 'PREVIEW',
     stackOptions: { listProcesses: async () => [], launch: async () => undefined },
@@ -262,6 +302,8 @@ async function startPreview({ root = path.join(__dirname, '..', '..'), port = 0,
     updateOptions: previewUpdate(root),
     tailnet: { status: async () => ({ self: 'jarvis.example.ts.net', computers: [new URL(OTHER_COMPUTER).hostname, 'spare.example.ts.net'].map((host) => ({ host, name: host.split('.')[0], os: 'linux', online: true })) }) },
   });
+  // As after the warm-up: the first visit already has the release dates Now in Theaters needs.
+  if (mode === 'normal') await require(path.join(root, 'src', 'home')).loadHomeRows(services.tmdb, { wait: true });
   const server = http.createServer((req, res) => {
     // What Tailscale Serve would add.
     req.headers['tailscale-user-login'] = role === 'member' ? MEMBER : OWNER;
@@ -283,7 +325,7 @@ async function startPreview({ root = path.join(__dirname, '..', '..'), port = 0,
 }
 
 if (require.main === module) {
-  const { values } = parseArgs({ options: { port: { type: 'string', default: '8095' }, mode: { type: 'string' }, role: { type: 'string' }, root: { type: 'string' }, computers: { type: 'string' }, jellyfin: { type: 'boolean', default: false } } });
+  const { values } = parseArgs({ options: { port: { type: 'string', default: '8095' }, mode: { type: 'string' }, role: { type: 'string' }, root: { type: 'string' }, computers: { type: 'string' }, today: { type: 'string' }, jellyfin: { type: 'boolean', default: false } } });
   startPreview({ ...values, port: Number(values.port) }).then(({ url }) => console.log(`Preview at ${url}`));
 }
 

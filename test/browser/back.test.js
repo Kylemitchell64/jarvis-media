@@ -288,7 +288,7 @@ describe('the remote keeps its place', () => {
     assert.equal(await page.locator('button:text-is("Update now")').count(), 0);
   }));
 
-  it('Settings is the theme only for somebody who is not the owner', () => onPage(async (page) => {
+  it('Settings is the theme and their own holidays for somebody who is not the owner', () => onPage(async (page) => {
     /** @type {string[]} */
     const asked = [];
     page.on('request', (r) => { if (/\/api\/(settings|restart|computers|update)$/.test(r.url())) asked.push(r.url()); });
@@ -305,7 +305,7 @@ describe('the remote keeps its place', () => {
     await page.locator('[aria-label="Settings"]').click();
     await page.waitForSelector('.theme-option.active');
     assert.equal(await page.locator('#settings-title').innerText(), 'Theme');
-    assert.deepEqual([await page.locator('.nav-row:visible').count(), await page.locator('.setting-row:visible').count(), asked], [0, 0, []]);
+    assert.deepEqual([await page.locator('.nav-row:visible > span:first-child').evaluateAll((rows) => rows.map((r) => r.firstChild?.textContent)), await page.locator('.setting-row:visible').count(), asked], [['Holidays'], 0, []]);
     if (process.env.THEME_SHOT) await page.screenshot({ path: `${process.env.THEME_SHOT}3.png` });
     await page.click('button:text-is("Done")');
     await page.waitForSelector('[data-layer]', { state: 'detached' });

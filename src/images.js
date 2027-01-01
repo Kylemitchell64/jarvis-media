@@ -4,7 +4,7 @@
  * TMDB posters and backdrops, served by Jarvis instead of the browser
  * fetching them from TMDB.
  *
- * - Only named presets exist (poster, backdrop), so a request cannot make the
+ * - Only named presets exist (PRESETS below), so a request cannot make the
  *   PC resize to arbitrary sizes, and every cached file is reused.
  * - Plex's photo transcoder fetches the TMDB original and resizes it, as WebP
  *   for browsers that take it (about half the size of JPEG), JPEG otherwise.
@@ -77,6 +77,9 @@ const PRESETS = {
   poster: { width: 342, height: 513, source: 'w500', fallback: 'w342' },
   // w1280 is plenty for any screen here; /original can be several MB per image.
   backdrop: { width: 1280, height: 720, source: 'w1280', fallback: 'w1280' },
+  // Backgrounds behind pages: small, so they look soft when stretched, without blur.
+  soft: { width: 160, height: 90, source: 'w300', fallback: 'w300' },
+  softposter: { width: 80, height: 120, source: 'w185', fallback: 'w185' },
 };
 
 /**

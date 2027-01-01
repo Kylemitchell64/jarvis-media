@@ -3,9 +3,13 @@
 const express = require('express');
 const { route, intParam, mediaType } = require('../security');
 const { AppError } = require('../errors');
+const { HOLIDAYS, holidayById } = require('../holidays');
 
 /** @param {{ title: string, year: string }} r */
 const label = (r) => (r.year ? `${r.title} (${r.year})` : r.title);
+
+/** The title, and the holidays whose episodes were named with it. @param {{ title: string, year: string }} r @param {string[]} holidays */
+const asked = (r, holidays) => (holidays.length ? `${label(r)}, including ${holidays.join(' and ')} episodes` : label(r));
 
 /**
  * Requests: members ask for a title, the owner approves or declines.
@@ -32,7 +36,8 @@ function requestRoutes({ requests, notifier }) {
     const user = res.locals.user;
     const { request, created, joined } = await requests.ask(user, type, id, req.body);
     if ((created || joined) && user.role !== 'owner') {
-      await notifier.send(`${user.name} asked for ${label(request)}.`, { audience: 'owner' });
+      const holiday = holidayById(String(req.body?.holiday));
+      await notifier.send(`${user.name} asked for ${asked(request, holiday ? [holiday.name] : [])}.`, { audience: 'owner' });
     }
     res.json({ request: shownTo(user, request) });
   }));
@@ -48,11 +53,14 @@ function requestRoutes({ requests, notifier }) {
     const type = mediaType(req.params.type);
     const id = intParam(req.params.id, 'id');
     if (typeof req.body?.approve !== 'boolean') throw new AppError(400, 'approve must be true or false');
+    const before = (await requests.list(res.locals.user)).find((r) => r.media_type === type && r.id === id);
     const request = await requests.decide(type, id, req.body.approve);
-    const message = req.body.approve
-      ? `Approved: ${label(request)}. It shows up in the library once it has been added.`
-      : `Not this time: ${label(request)}.`;
     for (const asker of request.askers) {
+      const names = HOLIDAYS.filter((h) => (asker.holidays?.[h.id] ?? 0) > (before?.decidedAt ?? 0)).map((h) => h.name);
+      const what = asked(request, names);
+      const message = req.body.approve
+        ? `Approved: ${what}. It shows up in the library once it has been added.`
+        : `Not this time: ${what}.`;
       await notifier.send(message, { level: req.body.approve ? 'success' : 'info', audience: `user:${asker.id}` });
     }
     res.json({ request });

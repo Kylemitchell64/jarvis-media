@@ -39,7 +39,7 @@ test('budget: every file the home screen needs stays within its size', () => {
 test('budget: the page loads only the scripts and styles the budget covers', () => {
   const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
   const loaded = [...html.matchAll(/<script[^>]+src="([^"?]+)|<link[^>]+rel="stylesheet"[^>]+href="([^"?]+)/g)].map((m) => m[1] || m[2]);
-  const covered = new Set(['/theme.js', '/style.css', '/vendor/vue.js', '/nav.js', '/boot.js', '/app.js']);
+  const covered = new Set(['/theme.js', '/style.css', '/vendor/vue.js', '/nav.js', '/boot.js', '/release.js', '/status.js', '/app.js']);
   assert.deepEqual([...covered].filter((src) => !loaded.includes(src)), [], 'the pattern still finds every script and stylesheet');
   assert.deepEqual(loaded.filter((src) => !covered.has(src)), [], 'a new script or stylesheet needs a line in test/perf-budget.json');
 });
@@ -49,7 +49,8 @@ test('budget: the home rows cost at most one TMDB call each, and nothing once ca
   const app = await startApp({ upstream: (call) => (isTmdb(call) ? json({ results: [{ id: 1, poster_path: '/abcdefgh1.jpg' }] }) : undefined) });
   t.after(app.close);
   await app.api('/api/home');
-  assert.ok(app.calls.filter(isTmdb).length <= HOME_ROWS.length);
+  // Release dates are asked for behind the answer, for Now in Theaters alone.
+  assert.ok(app.calls.filter((call) => isTmdb(call) && !call.url.pathname.endsWith('/release_dates')).length <= HOME_ROWS.length);
   const before = app.calls.length;
   /** @type {number[]} */
   const times = [];

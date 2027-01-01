@@ -221,6 +221,22 @@ function createJellyfin({ baseUrl, apiKey, publicUrl, request, logger }) {
     return { movies, series, episodes };
   }
 
+  /** What a title's page says about the copy on disk; empty for one that is gone. @param {string} itemId */
+  async function titleInfo(itemId) {
+    const found = ITEM_ID.test(itemId) ? await call(`/Items?${new URLSearchParams({ Ids: itemId, Fields: 'Overview,MediaSources' })}`) : null;
+    const item = found?.Items?.[0];
+    const streams = item?.MediaSources?.[0]?.MediaStreams || [];
+    const of = (/** @type {string} */ type) => streams.filter((/** @type {any} */ s) => s?.Type === type);
+    const [video] = of('Video');
+    const [audio] = of('Audio');
+    return {
+      summary: String(item?.Overview || ''),
+      video: String(video?.Codec || '').toUpperCase(),
+      audio: [String(audio?.Codec || '').toUpperCase(), audio?.Channels ? `${Number(audio.Channels)}ch` : ''].filter(Boolean).join(' '),
+      subtitles: [...new Set(of('Subtitle').map((/** @type {any} */ s) => String(s.Language || 'Unknown')))],
+    };
+  }
+
   /**
    * A poster, as Jellyfin resizes it. The response is returned for the caller
    * to check, so a missing poster can be a 404 rather than an outage.
@@ -265,7 +281,7 @@ function createJellyfin({ baseUrl, apiKey, publicUrl, request, logger }) {
       }));
   }
 
-  return { configured, status, folderChanged, scanAll, playing, watchedFiles, findByTmdb, openUrl, listLibrary, image, listTitles, identify, folders, addFolder, removeFolder };
+  return { configured, status, folderChanged, scanAll, playing, watchedFiles, findByTmdb, openUrl, listLibrary, titleInfo, image, listTitles, identify, folders, addFolder, removeFolder };
 }
 
 module.exports = { createJellyfin };

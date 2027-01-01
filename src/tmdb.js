@@ -32,23 +32,36 @@ const REQUEST_BACKOFF_MS = 500;
  * @param {import('./http').CircuitBreaker} deps.breaker
  */
 function createTmdb({ apiKey, baseUrl, request, cache, breaker }) {
-  /**
-   * @param {string} endpoint Path beginning with "/", built from validated parts only
-   * @param {Record<string, string | number | undefined>} [params]
-   * @param {{ ttlMs?: number, refresh?: boolean }} [options] refresh: ask TMDB even if the cached answer is fresh
-   * @returns {Promise<any>}
-   */
-  async function get(endpoint, params = {}, { ttlMs = TTL.lists, refresh = false } = {}) {
-    if (!apiKey) {
-      throw new AppError(503, 'TMDB is not set up: add TMDB_API_KEY to .env on the PC', { code: 'tmdb_unconfigured' });
-    }
+  /** @param {Record<string, string | number | undefined>} params */
+  const queryOf = (params) => {
     const query = new URLSearchParams();
     for (const [name, value] of Object.entries(params).sort(([a], [b]) => a.localeCompare(b))) {
       if (value !== undefined && value !== '') query.set(name, String(value));
     }
+    return query;
+  };
+
+  /**
+   * What the cache holds for a call, without asking TMDB.
+   * @param {string} endpoint
+   */
+  const peek = (endpoint) => cache.peek(`${endpoint}?${queryOf({})}`);
+
+  /**
+   * @param {string} endpoint Path beginning with "/", built from validated parts only
+   * @param {Record<string, string | number | undefined>} [params]
+   * @param {{ ttlMs?: number, refresh?: boolean, keep?: boolean }} [options] refresh: ask TMDB even if the cached answer is fresh;
+   *   keep: false for a large answer the caller reduces itself, which then stays out of the cache
+   * @returns {Promise<any>}
+   */
+  async function get(endpoint, params = {}, { ttlMs = TTL.lists, refresh = false, keep = true } = {}) {
+    if (!apiKey) {
+      throw new AppError(503, 'TMDB is not set up: add TMDB_API_KEY to .env on the PC', { code: 'tmdb_unconfigured' });
+    }
+    const query = queryOf(params);
     const cacheKey = `${endpoint}?${query}`;
 
-    return cache.wrap(cacheKey, { ttlMs, staleMs: STALE_MS, refresh }, async () => {
+    const load = async () => {
       // A 404 is a correct answer, not an outage, so it must not trip the breaker.
       const outcome = await breaker.exec(async () => {
         const withKey = new URLSearchParams(query);
@@ -67,10 +80,11 @@ function createTmdb({ apiKey, baseUrl, request, cache, breaker }) {
       });
       if (outcome.notFound) throw new AppError(404, 'TMDB has no such title');
       return outcome.body;
-    });
+    };
+    return keep ? cache.wrap(cacheKey, { ttlMs, staleMs: STALE_MS, refresh }, load) : load();
   }
 
-  return { get, configured: Boolean(apiKey) };
+  return { get, peek, configured: Boolean(apiKey) };
 }
 
 module.exports = { createTmdb, TTL };
