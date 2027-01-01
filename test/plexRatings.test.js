@@ -147,7 +147,7 @@ test('thumbs read from Plex ratings never cause a request to TMDB', async (t) =>
   const films = /** @type {any} */ (fixture['/library/sections/1/all?includeGuids=1']).Metadata;
   Object.assign(films[0], { userRating: 10, lastViewedAt: 0, addedAt: 1 });
   // Enough newer films that the rated one is no seed for having been watched.
-  for (let n = 1; n <= 6; n++) films.push({ ...films[0], ratingKey: `90${n}`, Guid: [{ id: `tmdb://90${n}` }], userRating: n === 1 ? 2 : undefined, lastViewedAt: 2000000000 + n });
+  for (let n = 1; n <= 6; n++) films.push({ ...films[0], ratingKey: `90${n}`, Guid: [{ id: `tmdb://90${n}` }], userRating: n === 6 ? 2 : undefined, lastViewedAt: 2000000000 + n });
   const app = await startApp({
     upstream: (call) => {
       if (call.url.port === '32400') return plexHandler(fixture)(call);
@@ -157,12 +157,13 @@ test('thumbs read from Plex ratings never cause a request to TMDB', async (t) =>
   });
   t.after(() => app.close());
   const listed = await app.api('/api/ratings');
-  assert.deepEqual(listed.data.items.map((/** @type {any} */ r) => [r.id, r.rating]).sort(), [[901, 'down'], [949, 'up']]);
+  assert.deepEqual(listed.data.items.map((/** @type {any} */ r) => [r.id, r.rating]).sort(), [[906, 'down'], [949, 'up']]);
   await app.api('/api/home');
   await app.api('/api/plex/recommendations');
   const asked = app.calls.filter((c) => c.url.host === 'api.themoviedb.org').map((c) => `${c.url.pathname}?page=${c.url.searchParams.get('page')}`);
-  assert.ok(asked.some((url) => url.includes('/recommendations')), 'watched titles are still asked about');
-  assert.deepEqual(asked.filter((url) => /\/(949|901)\/(similar|recommendations)|page=2/.test(url)), []);
+  // The six watched last, less the one rated low in Plex, and nothing in its place.
+  assert.deepEqual(asked.filter((url) => url.includes('/recommendations')).sort(), [901, 902, 903, 904, 905].map((id) => `/3/movie/${id}/recommendations?page=null`));
+  assert.deepEqual(asked.filter((url) => /\/similar|page=2/.test(url)), []);
 });
 
 test('a thumb given before the title is in the library reaches Plex with the listing that has it', async (t) => {

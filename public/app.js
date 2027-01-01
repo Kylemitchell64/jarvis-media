@@ -1321,7 +1321,7 @@ createApp({
     let pickTimer = 0;
     // The selected title's, once the selection rests on it.
     function pickArt(event) {
-      const src = event.target.closest?.('.card, .dl-card')?.querySelector('img')?.getAttribute('src');
+      const src = event.target.closest?.('.card, .dl-card, .lib-card')?.querySelector('img')?.getAttribute('src');
       if (!src) return;
       clearTimeout(pickTimer);
       pickTimer = setTimeout(() => { picked.value = softOf(src); }, 500);

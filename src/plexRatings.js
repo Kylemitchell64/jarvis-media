@@ -53,8 +53,16 @@ function createPlexRatings({ ratings, plex, library, changed, dataDir, now = Dat
       .then((saved) => ({ set: { ...saved?.set }, pending: { ...saved?.pending }, ignored: { ...saved?.ignored } }));
     return loading;
   };
-  const save = async () => saveFile(file, JSON.stringify(await state()))
-    .catch((err) => logger?.warn('could not save what Plex still has to hear', { error: String(err?.message || err) }));
+  let onDisk = '';
+  const save = async () => {
+    const text = JSON.stringify(await state());
+    if (text === onDisk) return;
+    onDisk = text;
+    await saveFile(file, text).catch((err) => {
+      onDisk = '';
+      logger?.warn('could not save what Plex still has to hear', { error: String(err?.message || err) });
+    });
+  };
 
   /** @type {import('./library').Library['stars']} */
   let stars = new Map();
@@ -77,12 +85,11 @@ function createPlexRatings({ ratings, plex, library, changed, dataDir, now = Dat
 
   /**
    * Bring one title's copies in Plex to `want`; false while they are not listed.
-   * @param {string} title "movie:949" @param {number | null} want
+   * @param {string} title "movie:949" @param {number | null} want @param {import('./library').Library} lib
    */
-  async function write(title, want) {
+  async function write(title, want, lib) {
     const { set } = await state();
     const [type, id] = title.split(':');
-    const lib = await library();
     const copies = (type === 'tv' ? lib.shows : lib.movies).filter((x) => x.tmdbId === Number(id));
     // A rating to take back is only waited for while a computer is off.
     if (!copies.length && (want !== null || lib.hidden.size)) return false;
@@ -114,19 +121,32 @@ function createPlexRatings({ ratings, plex, library, changed, dataDir, now = Dat
   let queue = Promise.resolve();
   /** @type {NodeJS.Timeout | undefined} */
   let retry;
+  /** @param {any} err */
+  function tryLater(err) {
+    logger?.debug?.('Plex has not taken a rating yet', { error: String(err?.message || err) });
+    retry ??= setTimeout(flush, RETRY_MS).unref();
+  }
   /** Write everything that is waiting, one at a time. */
   function flush() {
     const run = queue.then(async () => {
       clearTimeout(retry);
       retry = undefined;
       const { pending } = await state();
-      for (const [title, want] of Object.entries(pending)) {
+      const waiting = Object.entries(pending);
+      if (!waiting.length) return;
+      let lib;
+      try {
+        lib = await library();
+      } catch (err) {
+        tryLater(err);
+        return;
+      }
+      for (const [title, want] of waiting) {
         try {
           // Changed again meanwhile: the flush that change started writes it.
-          if (await write(title, want) && pending[title] === want) delete pending[title];
-        } catch (/** @type {any} */ err) {
-          logger?.debug?.('Plex has not taken a rating yet', { error: String(err?.message || err) });
-          retry ??= setTimeout(flush, RETRY_MS).unref();
+          if (await write(title, want, lib) && pending[title] === want) delete pending[title];
+        } catch (err) {
+          tryLater(err);
         }
         await save();
       }

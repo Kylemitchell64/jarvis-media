@@ -172,13 +172,15 @@ function plexRoutes({ ratings, plex, tmdb, pinGuard, logger, now = Date.now, sle
   router.get('/plex/recommendations', route(async (_req, res) => {
     const lib = await getLibrary();
     const rated = /** @type {import('../taste').Rated[]} */ (await ratings.forUser(res.locals.user).list());
-    const { disliked, lower } = await tasteOf(tmdb, rated);
+    const { disliked, given, lower } = await tasteOf(tmdb, rated);
     const recent = (/** @type {Array<{ tmdbId?: string | number | null, lastViewedAt?: number, addedAt?: number }>} */ list) =>
       [...list].filter((x) => x.tmdbId).sort((a, b) => (b.lastViewedAt || b.addedAt || 0) - (a.lastViewedAt || a.addedAt || 0));
     const watched = [
       ...recent(lib.movies).map((m) => ({ type: 'movie', id: Number(m.tmdbId), at: m.lastViewedAt || m.addedAt || 0 })),
       ...recent(lib.shows).map((s) => ({ type: 'tv', id: Number(s.tmdbId), at: s.lastViewedAt || s.addedAt || 0 })),
-    ].sort((a, b) => b.at - a.at).filter((s) => !disliked.has(keyOf(s.type, s.id))).slice(0, RECOMMEND_SEEDS);
+    ].sort((a, b) => b.at - a.at).filter((s) => !given.has(keyOf(s.type, s.id))).slice(0, RECOMMEND_SEEDS)
+      // Dropped without a refill: a rating read from Plex changes no request.
+      .filter((s) => !disliked.has(keyOf(s.type, s.id)));
     const liked = rated.filter((r) => r.rating === 'up' && !r.fromPlex).slice(0, RECOMMEND_SEEDS).map((r) => ({ type: r.media_type, id: r.id }));
     const seeds = [...new Map([...watched, ...liked].map((s) => [keyOf(s.type, s.id), s])).values()];
     const owned = new Set([...lib.movies, ...lib.shows].filter((x) => x.tmdbId).map((x) => String(x.tmdbId)));

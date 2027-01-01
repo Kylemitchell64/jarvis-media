@@ -41,7 +41,8 @@ const createRatings = (options) => createWatchlists({
  */
 async function tasteOf(tmdb, ratings) {
   const down = ratings.filter((r) => r.rating === 'down');
-  const asked = down.filter((r) => !r.fromPlex).slice(0, SIMILAR_SEEDS);
+  const here = down.filter((r) => !r.fromPlex);
+  const asked = here.slice(0, SIMILAR_SEEDS);
   const answers = await Promise.all(asked.map((r) => tmdb.get(`/${r.media_type}/${r.id}/similar`, {}, { ttlMs: SIMILAR_TTL_MS }).catch(() => null)));
   /** @type {Map<string, number>} */
   const lower = new Map();
@@ -51,7 +52,8 @@ async function tasteOf(tmdb, ratings) {
       lower.set(key, (lower.get(key) || 0) + 1);
     }
   });
-  return { disliked: new Set(down.map((r) => keyOf(r.media_type, r.id))), lower };
+  const keys = (/** @type {Rated[]} */ list) => new Set(list.map((r) => keyOf(r.media_type, r.id)));
+  return { disliked: keys(down), given: keys(here), lower };
 }
 
 /**
@@ -63,8 +65,7 @@ async function tasteOf(tmdb, ratings) {
  */
 async function personalRows(tmdb, rows, ratings) {
   if (!ratings.some((r) => r.rating === 'down')) return rows;
-  const { disliked, lower } = await tasteOf(tmdb, ratings);
-  const given = new Set(ratings.filter((r) => r.rating === 'down' && !r.fromPlex).map((r) => keyOf(r.media_type, r.id)));
+  const { disliked, given, lower } = await tasteOf(tmdb, ratings);
   return Promise.all(rows.map(async (row, i) => {
     const out = (/** @type {{ id: number }} */ item) => disliked.has(keyOf(row.type, item.id));
     let items = row.items;

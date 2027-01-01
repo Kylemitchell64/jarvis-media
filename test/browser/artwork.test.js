@@ -33,9 +33,12 @@ describe('artwork backgrounds', () => {
       await page.keyboard.press('Escape');
 
       await page.click('.nav-link:has-text("Library")');
-      await page.locator('.card-plex').first().focus();
+      const card = page.locator('.lib-card').nth(3);
+      const own = String(await card.locator('img').getAttribute('src')).replace(/\?w=\d+/, '?w=60');
+      assert.ok(!(await pictureOf(page, '.art-page .art-img:last-child')).includes(own));
+      await card.focus();
       // The small copy of the selected title, once the selection rests on it.
-      await page.waitForFunction(() => /thumb\?w=60|softposter/.test(document.querySelector('.art-page .art-img:last-child')?.getAttribute('style') || ''));
+      await page.waitForFunction((src) => document.querySelector('.art-page .art-img:last-child')?.getAttribute('style')?.includes(src), own);
       await saveShot(page, 'artwork-library-tv.png');
 
       await page.click('.nav-link:has-text("Home")');
