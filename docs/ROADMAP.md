@@ -4,11 +4,6 @@ What is being worked on, what comes after it, and what is only an idea so far. T
 
 A line is removed once it is released. To report a problem or suggest something, open an [issue](https://github.com/Kylemitchell64/jarvis-media/issues).
 
-## Now: fixes
-
-- **The remote goes where you expect.** Moving down from search should land on the first result, and other pages with odd jumps get the same care.
-- **No visual glitches** when scrolling fast on the TV.
-
 ## Next: finding and choosing
 
 - **Library filter by drive or computer**, for libraries spread over more than one.
