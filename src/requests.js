@@ -28,8 +28,14 @@ const IMAGE_PATH = /^\/[A-Za-z0-9]{8,64}\.(?:jpg|png)$/;
  * @property {number | null} decidedAt when the owner last answered
  */
 
-/** The year of the holiday an ask made at `time` is for. @param {string} holiday @param {number} time */
-const holidayYear = (holiday, time) => activeSeasons(dayOf(time)).find((s) => s.id === holiday)?.year ?? new Date(time).getFullYear();
+/** The year of the holiday an ask made at `time` is for: this season's, or the next. @param {string} holiday @param {number} time */
+function holidayYear(holiday, time) {
+  const today = dayOf(time);
+  const season = activeSeasons(today).find((s) => s.id === holiday);
+  if (season) return season.year;
+  const year = new Date(time).getFullYear();
+  return (holidayById(holiday)?.day(year) ?? '') >= today ? year : year + 1;
+}
 
 /**
  * Requests: family members ask for a title, the owner approves or declines.

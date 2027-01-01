@@ -19,6 +19,8 @@
   const idOf = (show, e) => `${show.tmdbId}.${e.season}.${e.episode}`;
   const code = (e) => `S${e.season} E${e.episode}`;
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  // Added since the site was opened: still downloading, so not to be ticked again.
+  const added = new Set();
 
   window.JarvisHolidays = {
     props: {
@@ -226,7 +228,7 @@
           // Sure ones start ticked; likely ones are only shown.
           for (const s of data.shows) {
             for (const e of s.episodes) {
-              if (!seen.has(idOf(s, e)) && e.sure && !e.key) ticked.add(idOf(s, e));
+              if (!seen.has(idOf(s, e)) && !added.has(idOf(s, e)) && e.sure && !e.key) ticked.add(idOf(s, e));
               seen.add(idOf(s, e));
             }
           }
@@ -261,7 +263,7 @@
           if (next.state === 'searching' || next.state === 'adding') planTimer = setTimeout(() => followPlan(id), PLAN_POLL_MS);
           else if (next.state === 'ready' && was !== 'ready') nextTick(() => confirmButton.value?.focus());
           else if (next.state === 'done') {
-            for (const added of next.added) ticked.delete(added);
+            for (const id of next.added) { added.add(id); ticked.delete(id); }
             load();
           }
         } catch (err) {
@@ -304,11 +306,16 @@
       async function request() {
         busy.value = true;
         const wanted = new Set(chosen.value.map((e) => e.tmdbId));
+        const statuses = [];
         try {
           for (const s of shows.value.filter((x) => wanted.has(x.tmdbId))) {
-            await call(`/requests/tv/${s.tmdbId}`, 'PUT', { title: s.title, poster_path: s.poster_path, year: String(s.year || ''), holiday: props.holiday });
+            const answer = await call(`/requests/tv/${s.tmdbId}`, 'PUT', { title: s.title, poster_path: s.poster_path, year: String(s.year || ''), holiday: props.holiday });
+            statuses.push(answer.request.status);
           }
-          emit('toast', 'Asked. You will get a notice when it is decided.');
+          const decided = statuses.filter((status) => status !== 'pending');
+          if (!decided.length) emit('toast', 'Asked. You will get a notice when it is decided.');
+          else if (decided.length < statuses.length) emit('toast', 'Asked. Some were already decided.');
+          else emit('toast', `Already ${[...new Set(decided)].join(' or ')}.`);
           emit('changed');
         } catch (err) {
           emit('toast', err.message);

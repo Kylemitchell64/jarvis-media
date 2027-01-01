@@ -261,6 +261,13 @@ test('holidays: an ask repeats only while it waits, or within the same year', as
   assert.equal(await ask('christmas'), 'approved', 'decided this year');
   day = '2027-12-10';
   assert.equal(await ask('christmas'), 'pending', 'next year');
+  assert.match(JSON.stringify((await app.api('/api/notifications')).data), /Approved: the Halloween and Christmas episodes of The Wire/);
+
+  day = '2026-12-28';
+  await ask('newyear');
+  await approve();
+  day = '2027-02-10';
+  assert.equal(await ask('newyear'), 'pending', 'the New Year after');
 });
 
 test('holidays: Christmas leads December, and Hanukkah still has its own row', async (t) => {

@@ -3,7 +3,7 @@
 const express = require('express');
 const { route, intParam, mediaType } = require('../security');
 const { AppError } = require('../errors');
-const { holidayById } = require('../holidays');
+const { HOLIDAYS, holidayById } = require('../holidays');
 
 /** @param {{ title: string, year: string }} r */
 const label = (r) => (r.year ? `${r.title} (${r.year})` : r.title);
@@ -51,11 +51,14 @@ function requestRoutes({ requests, notifier }) {
     const type = mediaType(req.params.type);
     const id = intParam(req.params.id, 'id');
     if (typeof req.body?.approve !== 'boolean') throw new AppError(400, 'approve must be true or false');
+    const before = (await requests.list(res.locals.user)).find((r) => r.media_type === type && r.id === id);
     const request = await requests.decide(type, id, req.body.approve);
-    const message = req.body.approve
-      ? `Approved: ${label(request)}. It shows up in the library once it has been added.`
-      : `Not this time: ${label(request)}.`;
     for (const asker of request.askers) {
+      const names = HOLIDAYS.filter((h) => (asker.holidays?.[h.id] ?? 0) > (before?.decidedAt ?? 0)).map((h) => h.name);
+      const what = names.length ? `the ${names.join(' and ')} episodes of ${label(request)}` : label(request);
+      const message = req.body.approve
+        ? `Approved: ${what}. It shows up in the library once it has been added.`
+        : `Not this time: ${what}.`;
       await notifier.send(message, { level: req.body.approve ? 'success' : 'info', audience: `user:${asker.id}` });
     }
     res.json({ request });

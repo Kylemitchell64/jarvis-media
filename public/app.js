@@ -1691,6 +1691,11 @@ createApp({
       return r.status === 'pending' ? '\u2713 Requested' : r.status === 'approved' ? '\u2713 Approved' : 'Not this time';
     });
     const askers = (r) => r.askers.map(a => a.name).join(', ');
+    // The holidays whose episodes were asked for and not yet answered.
+    function holidayAsk(r) {
+      const names = (holidayStatus.value?.settings.holidays || []).filter(h => r.askers.some(a => a.holidays?.[h.id] > (r.decidedAt || 0))).map(h => h.name);
+      return names.length ? `${names.join(', ')} episodes` : '';
+    }
 
     async function sendRequest(url, options, done) {
       try {
@@ -3073,7 +3078,7 @@ createApp({
       busy, torrentsState, openTorrent, askDeleteTorrent, refreshLibrary, removeTorrent, autoRemoveText, resultTorrent,
       rm, confirmRemove, togglePause, torrentPaused, seedsText, slowText,
       upcoming, airLabel, recommended, collection, nowPlaying, playingNote, settingsPanel, devices, setupSteps, toggleSetup, findDevices, addDevice, removeDevice, openSettings, SETTINGS_PAGES, openSettingsPage, restart, restartNote, restartNow, saveSettings, toggleStopSharing, toggleCaptions, activity, showActivity, libraryMatches, imports, pickImport, searchImport, typeImport, importMovie, serverStatus, SERVICE_NAMES, loadServices, week, showWeek, copyNote, toggleWarningsOnly,
-      requests, requestRow, requestLabel, requestButton, titleRequest, askers, toggleRequest, decideRequest, clearRequest,
+      requests, requestRow, requestLabel, requestButton, titleRequest, askers, holidayAsk, toggleRequest, decideRequest, clearRequest,
       me, can, notif, openNotifications, sendTestNotification, timeAgo,
       look, setLook, resetLook,
       connectOpen, connectServices, openConnect, copyAddress, openLink, copied, isTvApp, isAndroid,
