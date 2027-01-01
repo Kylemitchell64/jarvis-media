@@ -555,6 +555,10 @@ createApp({
       try { localStorage.setItem(guideKey(), '1'); } catch { /* blocked: it may show again */ }
     }
 
+    /** How long "Play in Plex" waits for Jarvis to answer. */
+    const PLEX_LINK_MS = 4000;
+    /** Shown when the phone app cannot be sent to a title. */
+    const plexNote = reactive({ show: false, web: '' });
     const plexHome = reactive({ continueWatching: [], recentlyAdded: [], machineId: '' });
     const myList = ref([]);
     const trailer = ref(null);
@@ -1027,6 +1031,7 @@ createApp({
       else if (settingsPanel.open) settingsPanel.open = false;
       else if (storage.open) storage.open = false;
       else if (notif.open) notif.open = false;
+      else if (plexNote.show) plexNote.show = false;
       else if (rm.show) closeRemove();
       else if (del.show) cancelDelete();
       else if (trailer.value) trailer.value = null;
@@ -1443,56 +1448,99 @@ createApp({
       }
     }
 
-    // Open a Plex item in the Plex app (TV) or Plex's web player (phone, computer).
-    /** The Plex slug for a library key, from data the page already has. */
-    function plexSlugFor(key) {
-      const k = String(key);
-      for (const m of [...Object.values(owned.movies), ...library.movies]) {
-        if (m.key === k && m.slug) return { kind: 'movie', slug: m.slug };
+    /** What Plex says about a title when "Play in Plex" is pressed; null when Jarvis did not answer. */
+    async function plexLink(key) {
+      const abort = new AbortController();
+      setTimeout(() => abort.abort(), PLEX_LINK_MS);
+      let res;
+      try {
+        res = await fetch(`/api/plex/playable/${encodeURIComponent(key)}`, { signal: abort.signal });
+      } catch {
+        return null;
       }
-      for (const s of [...Object.values(owned.shows), ...library.shows]) {
-        if (s.key === k && s.slug) return { kind: 'show', slug: s.slug };
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || 'Could not open that title in Plex');
+      return data;
+    }
+
+    /** Runs when this page is on the screen, which it is not while Plex is. */
+    let whenSeen = null;
+    function onceVisible(run) {
+      if (whenSeen) document.removeEventListener('visibilitychange', whenSeen);
+      whenSeen = null;
+      if (!document.hidden) return run();
+      whenSeen = () => { if (!document.hidden) onceVisible(run); };
+      document.addEventListener('visibilitychange', whenSeen);
+    }
+
+    /** Ask the server to bring Plex on this TV to the title, and pass on why it could not. */
+    async function showOnTv(key) {
+      let message = '';
+      try {
+        const res = await fetch('/api/plex/show', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          // The TV app sets its network addresses on the page: Plex lists its players by address.
+          body: JSON.stringify({ key: String(key), addresses: window.JarvisTVAddresses || [] }),
+        });
+        const data = await res.json();
+        message = res.ok ? data.message || '' : data.error || 'Could not open that title in Plex';
+      } catch {
+        message = 'Could not check that Plex opened the title';
       }
-      return null;
+      if (message) onceVisible(() => showToast(message));
     }
 
     // Phones open the Plex app at the title; computers (and phones without the
     // app) get Plex's web app. The TV app hands off through its own bridge.
     async function openInPlex(key) {
-      const machineId = plexHome.machineId || health.value?.plexMachineId;
+      const ua = navigator.userAgent;
+      const android = /Android/i.test(ua);
+      const ios = /iPhone|iPad|iPod/i.test(ua);
+      const known = plexHome.machineId || health.value?.plexMachineId;
+      const webPage = (id) => `https://app.plex.tv/desktop/#!/server/${id}/details?key=${encodeURIComponent(`/library/metadata/${key}`)}`;
+      // Asked only where the answer is used: a computer's new tab must open at once.
+      let link = null;
+      if (window.JarvisTVBridge || android || ios) {
+        try {
+          link = await plexLink(key);
+        } catch (err) {
+          return showToast(err.message);
+        }
+      }
+      // The TV needs the key to play and the phone app the title's page: both come from Jarvis.
+      if (!link && (window.JarvisTVBridge || android)) return showToast('Jarvis did not answer, so Plex was not opened. Try again.');
+      const machineId = link?.machineId || known;
       if (!machineId) return showToast('Plex is not connected');
       if (window.JarvisTVBridge) {
         // The TV's Plex app plays what it's given, and a show or season isn't
         // playable ("This format isn't supported"): hand it the next episode.
-        let playKey = String(key);
-        try {
-          const res = await fetch(`/api/plex/playable/${encodeURIComponent(playKey)}`);
-          if (res.ok) playKey = String((await res.json()).key || playKey);
-        } catch { /* fall back to the item itself */ }
-        return window.JarvisTVBridge.openPlex(machineId, playKey);
+        // It ignores the link when it is already running, so the server follows up.
+        showOnTv(key);
+        return window.JarvisTVBridge.openPlex(machineId, String(link.key));
       }
-      const metadataKey = encodeURIComponent(`/library/metadata/${key}`);
-      const web = `https://app.plex.tv/desktop/#!/server/${machineId}/details?key=${metadataKey}`;
-      const appPath = `preplay/?metadataKey=${metadataKey}&metadataType=1&server=${machineId}`;
-      const ua = navigator.userAgent;
-      if (/Android/i.test(ua)) {
+      const web = webPage(machineId);
+      if (android) {
         // The Plex phone app ignores the item in plex:// links (they only work
-        // on Android TV) but opens watch.plex.tv/<movie|show>/<slug> links at
-        // that title, with Play for your own copy. Chrome falls back to the
-        // website when the app is not installed.
-        const found = plexSlugFor(key);
-        const fallback = `S.browser_fallback_url=${encodeURIComponent(web)};end`;
-        location.href = found
-          ? `intent://watch.plex.tv/${found.kind}/${encodeURIComponent(found.slug)}#Intent;scheme=https;package=com.plexapp.android;${fallback}`
-          : `intent://server://${machineId}/com.plexapp.plugins.library/library/metadata/${key}#Intent;scheme=plex;package=com.plexapp.android;action=android.intent.action.VIEW;${fallback}`;
+        // on Android TV) but opens watch.plex.tv links at that title, with Play
+        // for your own copy. Chrome falls back to the website when the app is
+        // not installed.
+        if (!link.watch) {
+          plexNote.web = web;
+          plexNote.show = true;
+          pushLayer();
+          return;
+        }
+        const path = link.watch.split('/').map(encodeURIComponent).join('/');
+        location.href = `intent://watch.plex.tv/${path}#Intent;scheme=https;package=com.plexapp.android;S.browser_fallback_url=${encodeURIComponent(web)};end`;
         return;
       }
-      if (/iPhone|iPad|iPod/i.test(ua)) {
+      if (ios) {
         // iOS has no fallback in the link itself: try the app, and open the
         // website only if the page is still showing a moment later.
         const fallback = setTimeout(() => { if (!document.hidden) location.href = web; }, 1500);
         document.addEventListener('visibilitychange', () => clearTimeout(fallback), { once: true });
-        location.href = `plex://${appPath}`;
+        location.href = `plex://preplay/?metadataKey=${encodeURIComponent(`/library/metadata/${key}`)}&metadataType=1&server=${machineId}`;
         return;
       }
       window.open(web, '_blank', 'noopener');
@@ -2680,7 +2728,7 @@ createApp({
       delMovie, delShow, delSeason, delEpisode, storage, openStorage,
       health, notice, plexHome, myList, trailer, trailerKey, providers, freeProviders,
       heroPool, heroIndex, heroGo, heroLoading, heroHold, homeFailed, offline, loadHome, detailLoading,
-      goBack, inMyList, toggleMyList, openInPlex, openHomeCard, openTrailer, detailJellyfin, openInJellyfin,
+      goBack, inMyList, toggleMyList, openInPlex, plexNote, openHomeCard, openTrailer, detailJellyfin, openInJellyfin,
       librarySource, librarySourceName, jellyfinUp, chooseLibrary, libThumb,
       detailTorrents, torrentDone, torrentLabel, formatEta, resultInDownloads, viewInDownloads, highlightHash,
       liveOn, watchLive, computers, takers, downloadTo, computerName, canAdd, computersOff,

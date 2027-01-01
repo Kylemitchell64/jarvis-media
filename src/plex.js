@@ -84,12 +84,18 @@ function createPlex({ baseUrl, request, token = '', readToken = readLocalToken }
    */
   async function raw(endpoint, options = {}) {
     const value = await getToken();
-    return request(`${baseUrl}${endpoint}`, {
+    const res = await request(`${baseUrl}${endpoint}`, {
       timeoutMs: READ_TIMEOUT_MS,
       retries: READ_RETRIES,
       ...options,
       headers: { 'X-Plex-Token': value, Accept: 'application/json', ...options.headers },
     });
+    if (res.status === 401) {
+      tokenPromise = null;
+      await res.arrayBuffer().catch(() => undefined);
+      throw new UpstreamError('Plex', 'Plex rejected the saved sign-in. Sign in to Plex on the PC again.');
+    }
+    return res;
   }
 
   /**
@@ -98,10 +104,6 @@ function createPlex({ baseUrl, request, token = '', readToken = readLocalToken }
    */
   async function json(endpoint) {
     const res = await raw(endpoint);
-    if (res.status === 401) {
-      tokenPromise = null;
-      throw new UpstreamError('Plex', 'Plex rejected the saved sign-in. Sign in to Plex on the PC again.');
-    }
     if (!res.ok) throw new UpstreamError('Plex', `Plex answered with an error (HTTP ${res.status})`);
     const body = await res.json();
     return body?.MediaContainer ?? {};

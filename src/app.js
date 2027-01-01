@@ -370,7 +370,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     const left = files.filter((f) => !deviceFiles.isGone(f));
     return left.length ? deviceMedia.hidden(left) : files.length > 0;
   };
-  const plexApi = plexRoutes({ plex, tmdb, pinGuard, logger, now, sleep, fileExists, recycleBin, deviceFiles, isHidden, live: plexEvents.connected });
+  const plexApi = plexRoutes({ plex, tmdb, pinGuard, logger, now, sleep, fileExists, recycleBin, deviceFiles, isHidden, live: plexEvents.connected, plexBaseUrl: config.plexBaseUrl });
   const jellyfinApi = jellyfinRoutes({ jellyfin, isHidden, now });
   const system = systemRoutes({
     config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier, watchlists, pinGuard, now, statfs,
