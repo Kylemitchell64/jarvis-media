@@ -594,6 +594,12 @@ createApp({
       return torrentDone(t) ? 'Downloaded' : `Downloading ${Math.floor(t.progress * 100)}%`;
     }
 
+    // --- Films that are not out yet (release.js) ---
+    const releaseText = (item) => JarvisRelease.releaseNotice(JarvisRelease.releaseState(item));
+    const notOut = (item, type) => type === 'movie' && JarvisRelease.releaseState(item).state === 'upcoming';
+    // The one label a poster has room for.
+    const posterLabel = (item, type) => ownedLabel(item, type) || (notOut(item, type) ? 'Not out yet' : '');
+
     // --- Matching qBittorrent torrents to a title ---
     // Release names start with the title and usually carry the year, which tells two films of one name apart.
     const normName = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
@@ -766,6 +772,10 @@ createApp({
       });
     });
 
+    // Why the open film cannot be had yet. Not said of one that is here or on its way.
+    const detailNotice = computed(() => (detail.value?.media_type === 'movie' && !detailOwned.value && !detailTorrents.value.length
+      ? releaseText(detail.value) : ''));
+
     const detailMissing = computed(() => detailSeasons.value.filter(s => s.missingList.length));
 
     // Movies: hide anything below 1080p while a 1080p or 4K release exists. When
@@ -805,7 +815,10 @@ createApp({
     const byRank = (a, b) => scopeGroup(a) - scopeGroup(b) || (b.rank ?? 0) - (a.rank ?? 0);
     // The best of the rows on screen, wherever it sits: while sites are still
     // answering, a better one can arrive below the first.
-    const bestSource = computed(() => visibleSources.value.reduce((best, r) => (!best || byRank(r, best) < 0 ? r : best), null));
+    // A file far too small for the film's length is listed, but never recommended.
+    const fullSize = computed(() => visibleSources.value.filter(r => !r.tooSmall));
+    const bestSource = computed(() => fullSize.value.reduce((best, r) => (!best || byRank(r, best) < 0 ? r : best), null));
+    const mostSeeds = computed(() => Math.max(...fullSize.value.map(r => r.nbSeeders)));
     const hiddenSources = computed(() => sources.season !== null ? 0 : sources.results.length - visibleSources.value.length);
     const hiddenSingles = computed(() => {
       const { packs, singles } = seasonResults.value;
@@ -838,17 +851,18 @@ createApp({
     const qualityNotice = computed(() => {
       if (!lowQualityMovie.value) return '';
       const name = detail.value.title || 'This movie';
-      // 1080p copies appear once a movie is out digitally (TMDB release type 4),
-      // so judge "new" by that date; without one, by its first release.
-      const us = (detail.value.release_dates?.results || []).find(r => r.iso_3166_1 === 'US')?.release_dates || [];
-      const digital = us.filter(r => r.type === 4).map(r => Date.parse(r.release_date)).filter(Number.isFinite).sort()[0];
+      // 1080p copies appear once a movie is out digitally, so judge "new" by that
+      // date; without one, by its first release.
+      const release = JarvisRelease.releaseState(detail.value);
+      const digital = Date.parse(release.digitalDate);
       const first = Date.parse(detail.value.release_date || '');
       const day = 24 * 3600 * 1000;
-      const age = Date.now() - (digital ?? first);
-      if (!digital && Number.isFinite(first) && Date.now() - first < 150 * day) {
+      const soon = release.state === 'upcoming' || release.state === 'theaters'
+        || (release.state !== 'digital' && Number.isNaN(digital) && Date.now() - first < 150 * day);
+      if (soon) {
         return `No 1080p release of ${name} yet. It isn't out on digital yet; 1080p copies usually appear within days of its streaming or digital release. Check back later.`;
       }
-      if (digital && age < 45 * day) {
+      if (Date.now() - digital < 45 * day) {
         return `No 1080p release of ${name} yet. It came out on digital recently, and higher quality usually turns up within a few weeks. Check back later.`;
       }
       return `No 1080p release of ${name} on the search sources Jarvis can reach right now. A better copy may exist on sites that aren't available, so try again in a few days.`;
@@ -1449,6 +1463,7 @@ createApp({
             backdrop_path: item.backdrop_path,
             year: (item.release_date || item.first_air_date || '').slice(0, 4),
             vote_average: item.vote_average,
+            release_date: item.release_date,
           }),
         });
         const data = await res.json();
@@ -2326,6 +2341,7 @@ createApp({
           if (name) params.set('title', name);
           const movieYear = detail.value?.media_type === 'movie' ? Number(String(detail.value.release_date || '').slice(0, 4)) : 0;
           if (movieYear) params.set('year', movieYear);
+          if (detail.value?.media_type === 'movie') params.set('type', 'movie');
           if (sources.season !== null) params.set('season', sources.season);
           if (epRuntime && sources.total) {
             params.set('epRuntime', epRuntime);
@@ -2734,7 +2750,7 @@ createApp({
       openDetail, findSources, download, toggleSourceDetail,
       loadTorrents, refreshHotPicks, openBrowse, loadMoreBrowse,
       owned, library, disk, space, libItem, openSeasons, del, pinInput,
-      plexThumb, hideOwned, ownedLabel, detailOwned, airedSeasons, detailSeasons, detailMissing, getMissing, findSeason, catchUp, openMissingFor,
+      plexThumb, hideOwned, ownedLabel, posterLabel, notOut, releaseText, detailNotice, mostSeeds, detailOwned, airedSeasons, detailSeasons, detailMissing, getMissing, findSeason, catchUp, openMissingFor,
       visibleSources, bestSource, hiddenSources, hiddenSingles, seasonResults, episodeChosen, toggleEpisode, partialPack, audioUnstated, checkAudio, shownSizeGB, showBundle, hasComplete, allSeasonsWanted, catchUpState, qualityNotice, setSeeding,
       sortedLibrary, libraryTotals, canFree, showCanFree, STALE_DAYS, formatRes, formatDate,
       setTab, loadLibrary, openLibItem, manageOwned,

@@ -32,6 +32,21 @@ const REQUEST_BACKOFF_MS = 500;
  * @param {import('./http').CircuitBreaker} deps.breaker
  */
 function createTmdb({ apiKey, baseUrl, request, cache, breaker }) {
+  /** @param {Record<string, string | number | undefined>} params */
+  const queryOf = (params) => {
+    const query = new URLSearchParams();
+    for (const [name, value] of Object.entries(params).sort(([a], [b]) => a.localeCompare(b))) {
+      if (value !== undefined && value !== '') query.set(name, String(value));
+    }
+    return query;
+  };
+
+  /**
+   * What the cache holds for a call, without asking TMDB.
+   * @param {string} endpoint
+   */
+  const peek = (endpoint) => cache.peek(`${endpoint}?${queryOf({})}`);
+
   /**
    * @param {string} endpoint Path beginning with "/", built from validated parts only
    * @param {Record<string, string | number | undefined>} [params]
@@ -42,10 +57,7 @@ function createTmdb({ apiKey, baseUrl, request, cache, breaker }) {
     if (!apiKey) {
       throw new AppError(503, 'TMDB is not set up: add TMDB_API_KEY to .env on the PC', { code: 'tmdb_unconfigured' });
     }
-    const query = new URLSearchParams();
-    for (const [name, value] of Object.entries(params).sort(([a], [b]) => a.localeCompare(b))) {
-      if (value !== undefined && value !== '') query.set(name, String(value));
-    }
+    const query = queryOf(params);
     const cacheKey = `${endpoint}?${query}`;
 
     return cache.wrap(cacheKey, { ttlMs, staleMs: STALE_MS, refresh }, async () => {
@@ -70,7 +82,7 @@ function createTmdb({ apiKey, baseUrl, request, cache, breaker }) {
     });
   }
 
-  return { get, configured: Boolean(apiKey) };
+  return { get, peek, configured: Boolean(apiKey) };
 }
 
 module.exports = { createTmdb, TTL };

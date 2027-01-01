@@ -77,6 +77,24 @@ function parseEpisodes(name) {
   return pack ? { season: Number(pack[1]), episodes: [] } : null;
 }
 
+/** @param {string} name The season or episode a name carries, as a comparable mark; '' for none. */
+const seasonMark = (name) => {
+  const found = parseEpisodes(name);
+  if (found) return JSON.stringify(found);
+  return manySeasons(spaced(name)) ? 'seasons' : '';
+};
+
+/**
+ * Whether a release found for a film is really part of a series. A film whose
+ * own title reads that way ("Season 2") keeps the releases that say just that.
+ * @param {string} name
+ * @param {string} filmTitle
+ */
+function isSeriesRelease(name, filmTitle) {
+  const mark = seasonMark(name);
+  return Boolean(mark) && mark !== seasonMark(filmTitle);
+}
+
 /**
  * Which part of a show a release holds, for its label and for ranking a
  * whole-show search: one episode or a few, one season, several seasons, or
@@ -261,4 +279,4 @@ function createEpisodeSkips({ qbt, file, logger, now = Date.now }) {
   };
 }
 
-module.exports = { manySeasons, parseEpisodes, releaseScope, createEpisodeSkips };
+module.exports = { isSeriesRelease, manySeasons, parseEpisodes, releaseScope, createEpisodeSkips };

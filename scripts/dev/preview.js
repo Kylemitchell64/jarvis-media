@@ -91,6 +91,13 @@ function tmdb(pathname, query) {
   const p = pathname.replace(/^\/3/, '');
   const type = /\/tv/.test(p) ? 'tv' : 'movie';
   if (p === '/search/multi' && /nothing/i.test(query.get('query') || '')) return { page: 1, results: [], total_pages: 1 };
+  // Every other film in theaters is out digitally too, so the row has some to leave out.
+  const dates = /^\/movie\/(\d+)\/release_dates$/.exec(p);
+  if (dates) {
+    const releases = Number(dates[1]) % 2 ? [3, 4] : [3];
+    const recently = new Date(Date.now() - 20 * 24 * 60 * 60 * 1000).toISOString();
+    return { id: Number(dates[1]), results: [{ iso_3166_1: 'US', release_dates: releases.map((release) => ({ type: release, release_date: recently })) }] };
+  }
   const details = /^\/(movie|tv)\/(\d+)$/.exec(p);
   if (details) {
     const n = Number(details[2]) - 1000;
@@ -262,6 +269,8 @@ async function startPreview({ root = path.join(__dirname, '..', '..'), port = 0,
     updateOptions: previewUpdate(root),
     tailnet: { status: async () => ({ self: 'jarvis.example.ts.net', computers: [new URL(OTHER_COMPUTER).hostname, 'spare.example.ts.net'].map((host) => ({ host, name: host.split('.')[0], os: 'linux', online: true })) }) },
   });
+  // As after the warm-up: the first visit already has the release dates Now in Theaters needs.
+  if (mode === 'normal') await require(path.join(root, 'src', 'home')).loadHomeRows(services.tmdb, { wait: true });
   const server = http.createServer((req, res) => {
     // What Tailscale Serve would add.
     req.headers['tailscale-user-login'] = role === 'member' ? MEMBER : OWNER;
