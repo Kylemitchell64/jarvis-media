@@ -135,11 +135,11 @@
             </div>
             <p class="hero-overview">{{ hero.overview }}</p>
             <div class="hero-actions">
-              <button class="btn btn-white" @click="openDetail(hero)">
+              <button class="btn btn-white" @click="openDetail(hero)" v-hold="hero">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg>
                 More Info
               </button>
-              <button class="btn btn-gray" @click="openDetail(hero)">
+              <button class="btn btn-gray" @click="openDetail(hero)" v-hold="hero">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
                 Details
               </button>
@@ -174,10 +174,10 @@
           </div>
           <div class="row-scroll" data-nav-row>
             <template v-for="m in libraryMatches" :key="'lm' + m.item.key">
-              <div v-if="m" class="card card-plex" tabindex="0" role="button" @click="openLibItem(m.item, m.kind)">
+              <div v-if="m" class="card card-plex" tabindex="0" role="button" @click="openLibItem(m.item, m.kind)" v-hold="heldCopy(m.item, m.kind)">
                 <img v-if="m.item.thumb" class="card-img" :src="libThumb(m.item)" :alt="m.item.title" loading="lazy">
                 <div v-else class="card-img lib-poster-blank">{{ m.item.title }}</div>
-                <div class="card-caption"><strong>{{ m.item.title }}</strong><span>{{ m.kind === 'movie' ? (m.item.year || 'Movie') : 'TV show' }}</span></div>
+                <div class="card-caption"><strong>{{ m.item.title }}</strong><span>{{ m.kind === 'movie' ? (m.item.year || 'Movie') : 'TV show' }}{{ turnedDownKeys.has(m.item.key) ? ' · 👎' : '' }}</span></div>
               </div>
             </template>
           </div>
@@ -191,9 +191,10 @@
           </div>
           <div class="search-grid" data-nav-row>
             <template v-for="item in searchResults" :key="item.id">
-              <div class="card" tabindex="0" role="button" v-if="item.poster_path" @click="openDetail(item)">
+              <div class="card" tabindex="0" role="button" v-if="item.poster_path" @click="openDetail(item)" v-hold="item">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.title || item.name" loading="lazy">
                 <span v-if="ownedLabel(item, item.media_type)" class="card-owned">{{ ownedLabel(item, item.media_type) }}</span>
+                <span v-if="thumbOf(item, item.media_type)" class="card-rank" :aria-label="thumbOf(item, item.media_type) === 'up' ? 'Thumbs up' : 'Thumbs down'">{{ thumbOf(item, item.media_type) === 'up' ? '👍' : '👎' }}</span>
               </div>
             </template>
           </div>
@@ -231,7 +232,7 @@
           <div class="row-header"><h2 class="row-title">Continue Watching</h2></div>
           <div class="row-scroll" data-nav-row>
             <template v-for="c in plexHome.continueWatching" :key="'cw' + c.key">
-              <div v-if="c" class="card card-plex" tabindex="0" role="button" @click="openHomeCard(c)">
+              <div v-if="c" class="card card-plex" tabindex="0" role="button" @click="openHomeCard(c)" v-hold="heldCard(c)">
                 <img v-if="c.thumb" class="card-img" :src="plexThumb(c.thumb)" :alt="c.title" loading="lazy">
                 <div class="card-caption"><strong>{{ c.title }}</strong><span>{{ c.subtitle }}</span></div>
                 <div class="card-progress" v-if="c.progress"><div :style="{ width: (c.progress * 100) + '%' }"></div></div>
@@ -246,7 +247,7 @@
           </div>
           <div class="row-scroll" data-nav-row>
             <template v-for="r in requestRow" :key="'rq' + r.media_type + r.id">
-              <div v-if="r" class="card" tabindex="0" role="button" @click="openDetail(r)">
+              <div v-if="r" class="card" tabindex="0" role="button" @click="openDetail(r)" v-hold="r">
                 <img v-if="r.poster_path" class="card-img" :src="poster(r.poster_path)" :alt="r.title" loading="lazy">
                 <div v-else class="card-img lib-poster-blank">{{ r.title }}</div>
                 <span class="card-owned">{{ ownedLabel(r, r.media_type) || (can.manage ? askers(r) : requestLabel(r)) }}</span>
@@ -261,7 +262,7 @@
           </div>
           <div class="row-scroll" data-nav-row>
             <template v-for="u in upcoming" :key="'up' + u.id">
-              <div v-if="u" class="card" tabindex="0" role="button" @click="openDetail(u)" :title="u.name">
+              <div v-if="u && thumbOf(u, 'tv') !== 'down'" class="card" tabindex="0" role="button" @click="openDetail(u)" v-hold.out="u" :title="u.name">
                 <img v-if="u.poster_path" class="card-img" :src="poster(u.poster_path)" :alt="u.title" loading="lazy">
                 <div v-else class="card-img lib-poster-blank">{{ u.title }}</div>
                 <span class="card-owned">{{ airLabel(u) }}</span>
@@ -277,7 +278,7 @@
           </div>
           <div class="row-scroll" data-nav-row>
             <template v-for="w in myList" :key="'ml' + w.media_type + w.id">
-              <div v-if="w && w.poster_path" class="card" tabindex="0" role="button" @click="openDetail(w)">
+              <div v-if="w && w.poster_path" class="card" tabindex="0" role="button" @click="openDetail(w)" v-hold="w">
                 <img class="card-img" :src="poster(w.poster_path)" :alt="w.title" loading="lazy">
                 <span v-if="ownedLabel(w, w.media_type)" class="card-owned">{{ ownedLabel(w, w.media_type) }}</span>
               </div>
@@ -289,7 +290,7 @@
           <div class="row-header"><h2 class="row-title">Recently Added to Your Library</h2></div>
           <div class="row-scroll" data-nav-row>
             <template v-for="c in plexHome.recentlyAdded" :key="'ra' + c.key">
-              <div v-if="c" class="card card-plex" tabindex="0" role="button" @click="openHomeCard(c)">
+              <div v-if="c && !turnedDownKeys.has(c.libraryKey)" class="card card-plex" tabindex="0" role="button" @click="openHomeCard(c)" v-hold.out="heldCard(c)">
                 <img v-if="c.thumb" class="card-img" :src="plexThumb(c.thumb)" :alt="c.title" loading="lazy">
                 <div class="card-caption"><strong>{{ c.title }}</strong><span>{{ c.subtitle }}</span></div>
               </div>
@@ -305,7 +306,7 @@
           <div v-if="heroLoading" class="row-scroll" aria-hidden="true"><div class="sk sk-card" v-for="n in 6" :key="n"></div></div>
           <div v-else class="row-scroll" data-nav-row>
             <template v-for="(item, i) in trendingMovies" :key="item.id">
-              <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })">
+              <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })" v-hold.out="held(item, 'movie')">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.title" loading="lazy">
                 <span v-if="i < 10" class="card-rank">{{ i + 1 }}</span>
               </div>
@@ -321,7 +322,7 @@
           <div v-if="loading.trendingTV && !trendingTV.length" class="row-scroll" aria-hidden="true"><div class="sk sk-card" v-for="n in 6" :key="n"></div></div>
           <div v-else class="row-scroll" data-nav-row>
             <template v-for="(item, i) in trendingTV" :key="item.id">
-              <div v-if="item && !hideOwned(item, 'tv')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'tv' })">
+              <div v-if="item && !hideOwned(item, 'tv')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'tv' })" v-hold.out="held(item, 'tv')">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.name" loading="lazy">
                 <span v-if="i < 10" class="card-rank">{{ i + 1 }}</span>
                 <span v-if="ownedLabel(item, 'tv')" class="card-owned">{{ ownedLabel(item, 'tv') }}</span>
@@ -338,7 +339,7 @@
           <div v-if="loading.popularMovies && !popularMovies.length" class="row-scroll" aria-hidden="true"><div class="sk sk-card" v-for="n in 6" :key="n"></div></div>
           <div v-else class="row-scroll" data-nav-row>
             <template v-for="item in popularMovies" :key="item.id">
-              <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })">
+              <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })" v-hold.out="held(item, 'movie')">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.title" loading="lazy">
               </div>
             </template>
@@ -358,7 +359,7 @@
           <div v-else-if="failed.hotPicks && !hotPicks.length" class="loading-bar">These didn't load. Try Shuffle in a minute.</div>
           <div v-else class="row-scroll" data-nav-row>
             <template v-for="item in hotPicks" :key="item.id">
-              <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })">
+              <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })" v-hold.out="held(item, 'movie')">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.title" loading="lazy">
               </div>
             </template>
@@ -371,7 +372,7 @@
           </div>
           <div class="row-scroll" data-nav-row>
             <template v-for="item in recommended" :key="'rc' + item.media_type + item.id">
-              <div v-if="item && !hideOwned(item, item.media_type)" class="card" tabindex="0" role="button" @click="openDetail(item)">
+              <div v-if="item && !hideOwned(item, item.media_type)" class="card" tabindex="0" role="button" @click="openDetail(item)" v-hold.out="item">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.title || item.name" loading="lazy">
               </div>
             </template>
@@ -386,7 +387,7 @@
             </div>
             <div class="row-scroll" data-nav-row>
               <template v-for="item in row.items" :key="item.id">
-                <div v-if="item && !hideOwned(item, row.type)" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: row.type })">
+                <div v-if="item && !hideOwned(item, row.type)" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: row.type })" v-hold.out="held(item, row.type)">
                   <img class="card-img" :src="poster(item.poster_path)" :alt="item.title || item.name" loading="lazy">
                   <span v-if="ownedLabel(item, row.type)" class="card-owned">{{ ownedLabel(item, row.type) }}</span>
                 </div>
@@ -405,7 +406,7 @@
           </div>
           <div v-if="showBrowse" class="search-grid" data-nav-row>
             <template v-for="item in browseMovies" :key="item.id">
-              <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })">
+              <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })" v-hold.out="held(item, 'movie')">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.title" loading="lazy">
               </div>
             </template>
@@ -423,7 +424,7 @@
           </div>
           <div class="row-scroll" data-nav-row>
             <template v-for="item in recommendations" :key="item.id">
-              <div v-if="item && !hideOwned(item, item.media_type || 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: item.media_type || 'movie' })">
+              <div v-if="item && !hideOwned(item, item.media_type || 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: item.media_type || 'movie' })" v-hold.out="held(item, item.media_type || 'movie')">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.title || item.name" loading="lazy">
                 <span v-if="ownedLabel(item, item.media_type || 'movie')" class="card-owned">{{ ownedLabel(item, item.media_type || 'movie') }}</span>
               </div>
@@ -553,6 +554,10 @@
           <option value="stale">Longest untouched</option>
           <option value="title">Title A–Z</option>
         </select>
+        <select class="lib-sort lib-place" v-if="places.choices.length > 1" v-model="library.place" aria-label="Filter by computer or drive">
+          <option value="">All</option>
+          <option v-for="p in placeOptions" :key="p.value" :value="p.value">{{ p.text }}</option>
+        </select>
       </div>
 
       <div v-if="library.error" class="empty state" role="status">
@@ -576,7 +581,7 @@
       </div>
       <div v-else class="lib-grid" data-nav-row>
         <template v-for="item in sortedLibrary" :key="item.key">
-          <div v-if="item" class="lib-card" tabindex="0" role="button" @click="openLibItem(item, library.view === 'movies' ? 'movie' : 'show')">
+          <div v-if="item" class="lib-card" tabindex="0" role="button" @click="openLibItem(item, library.view === 'movies' ? 'movie' : 'show')" v-hold="heldCopy(item, library.view === 'movies' ? 'movie' : 'show')">
             <div class="lib-poster">
               <img v-if="item.thumb" :src="libThumb(item)" :alt="item.title" loading="lazy">
               <div v-else class="lib-poster-blank">{{ item.title }}</div>
@@ -587,6 +592,7 @@
               <!-- Jellyfin keeps watch history per user, so it has no seen counts to show here. -->
               <span v-if="item.source === 'plex' && library.view === 'movies'">{{ item.watched ? 'Watched' : 'Unwatched' }}</span>
               <span v-else-if="item.source === 'plex'">{{ item.watchedCount }}/{{ item.episodeCount }} seen</span>
+              <span v-if="library.place && library.view === 'shows'">{{ onPlace(item, library.place) }} {{ onPlace(item, library.place) === 1 ? 'episode' : 'episodes' }} here</span>
             </div>
           </div>
         </template>
@@ -607,67 +613,12 @@
       </div>
       <div v-else class="search-grid mylist-grid" data-nav-row>
         <template v-for="w in myList" :key="w.media_type + w.id">
-          <div v-if="w" class="card" tabindex="0" role="button" @click="openDetail(w)">
+          <div v-if="w" class="card" tabindex="0" role="button" @click="openDetail(w)" v-hold="w">
             <img v-if="w.poster_path" class="card-img" :src="poster(w.poster_path)" :alt="w.title" loading="lazy">
             <div v-else class="card-img lib-poster-blank">{{ w.title }}</div>
             <span v-if="ownedLabel(w, w.media_type)" class="card-owned">{{ ownedLabel(w, w.media_type) }}</span>
           </div>
         </template>
-      </div>
-    </div>
-
-    <!-- Library item sheet -->
-    <div class="detail-backdrop lib-backdrop" data-layer="2" v-if="libItem" @click.self="goBack">
-      <div class="detail-modal lib-sheet" role="dialog" aria-modal="true" :aria-label="libItem.title">
-        <button class="detail-close" @click="goBack" aria-label="Close">&times;</button>
-        <div class="lib-sheet-head">
-          <img v-if="libItem.thumb" class="lib-sheet-poster" :src="libThumb(libItem)" :alt="libItem.title">
-          <div class="lib-sheet-info">
-            <h2 class="lib-sheet-title">{{ libItem.title }}</h2>
-            <div class="lib-facts">
-              <span v-if="libItem.year">{{ libItem.year }}</span>
-              <span>{{ formatBytes(libItem.size) }}</span>
-              <span v-if="libItem.kind === 'movie' && libItem.resolution">{{ formatRes(libItem.resolution) }}</span>
-              <span v-if="libItem.kind === 'show'">{{ libItem.episodeCount }} episodes</span>
-            </div>
-            <div class="lib-facts dim">
-              <span>Added {{ formatDate(libItem.addedAt) }}</span>
-              <span v-if="libItem.source === 'plex'">Last watched {{ formatDate(libItem.lastViewedAt) }}</span>
-            </div>
-            <button v-if="libItem.source === 'plex'" class="btn btn-white btn-sm" data-autofocus @click="openInPlex(libItem.key)">&#9654; Play in Plex</button>
-            <button v-else-if="libItem.jellyfinUrl" class="btn btn-white btn-sm" data-autofocus @click="openInJellyfin(libItem.jellyfinUrl)">&#9654; Play in Jellyfin</button>
-            <button v-if="libItem.canDelete && can.delete && libItem.kind === 'movie'" class="btn btn-danger btn-sm" @click="delMovie(libItem)">Delete movie</button>
-            <button v-if="libItem.kind === 'show' && libItem.source === 'plex'" class="btn btn-accent btn-sm" @click="openMissingFor(libItem)">Missing episodes</button>
-            <button v-if="libItem.source === 'plex' && can.manage" class="btn btn-ghost btn-sm" @click="openStorage">Storage{{ storage.where ? ': ' + storage.where : '' }}</button>
-            <button v-if="libItem.canDelete && can.delete && libItem.kind === 'show'" class="btn btn-danger btn-sm" @click="delShow(libItem)">Delete whole show</button>
-          </div>
-        </div>
-
-        <div class="lib-seasons" v-if="libItem.kind === 'show'">
-          <template v-for="sn in libItem.seasons" :key="sn.key">
-            <div v-if="sn.episodes.length" class="lib-season">
-              <div class="lib-season-row" tabindex="0" role="button" :aria-expanded="openSeasons[sn.key] ? 'true' : 'false'" @click="openSeasons[sn.key] = !openSeasons[sn.key]">
-                <span class="lib-chevron" :class="{ open: openSeasons[sn.key] }">&#9656;</span>
-                <span class="lib-season-name">{{ sn.title }}</span>
-                <span class="lib-season-meta">{{ sn.episodes.length }} ep · {{ formatBytes(sn.size) }}</span>
-                <button v-if="libItem.canDelete && can.delete" class="btn btn-danger-ghost btn-sm" @click.stop="delSeason(libItem, sn)">Delete</button>
-              </div>
-              <div v-if="openSeasons[sn.key]" class="lib-episodes">
-                <template v-for="e in sn.episodes" :key="e.key">
-                  <div v-if="e" class="lib-episode">
-                    <span class="lib-ep-num">E{{ e.index }}</span>
-                    <span class="lib-ep-title">{{ e.title }}</span>
-                    <span class="lib-ep-seen" v-if="e.watched" title="Watched">&#10003;</span>
-                    <span class="lib-ep-size">{{ formatBytes(e.size) }}</span>
-                    <button v-if="libItem.canDelete && can.delete" class="lib-ep-del" @click="delEpisode(libItem, sn, e)" :aria-label="'Delete episode ' + e.index">&times;</button>
-                  </div>
-                </template>
-              </div>
-            </div>
-          </template>
-        </div>
-        <div class="lib-note" v-if="libItem.source === 'plex' && !libItem.canDelete && can.delete">Deleting is off. Add DELETE_PIN to .env on the PC to turn it on.</div>
-        <div class="lib-note" v-if="libItem.source === 'jellyfin' && isTvApp">Play it in the Jellyfin app on this TV.</div>
       </div>
     </div>
 
@@ -731,7 +682,7 @@
 
     <div class="detail-backdrop" data-layer="1" v-if="detail" @click.self="goBack">
       <div class="detail-modal" role="dialog" aria-modal="true" :aria-label="detail.title || detail.name">
-        <div class="detail-hero" :style="{ backgroundImage: 'url(' + backdrop(detail.backdrop_path) + ')' }">
+        <div class="detail-hero" :style="{ backgroundImage: 'url(' + (backdrop(detail.backdrop_path) || (libItem ? libThumb(libItem) : '')) + ')' }">
           <button class="detail-close" @click="goBack" aria-label="Close">&times;</button>
         </div>
         <div class="detail-body">
@@ -744,7 +695,7 @@
             <span class="detail-tag" v-if="detailRating">{{ detailRating }}</span>
           </div>
           <div v-if="detailLoading && !detail.genres"><span class="sk-sr" role="status">Loading details…</span><div aria-hidden="true"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line short"></div></div></div>
-          <p class="detail-overview">{{ detail.overview }}</p>
+          <p class="detail-overview">{{ detail.overview || copy.info?.summary }}</p>
           <div class="detail-genres" v-if="detail.genres">
             Genres: <span>{{ detail.genres.map(g => g.name).join(', ') }}</span>
           </div>
@@ -753,13 +704,17 @@
           </div>
 
           <div class="detail-actions">
-            <button v-if="detailOwned" class="btn btn-white" data-autofocus @click="openInPlex(detailOwned.key)">&#9654; Play in Plex</button>
-            <button v-if="detailJellyfin" class="btn btn-gray" @click="openInJellyfin(detailJellyfin)">&#9654; Play in Jellyfin</button>
+            <button v-if="plexKey" class="btn btn-white" data-autofocus @click="openInPlex(plexKey)">&#9654; Play in Plex</button>
+            <button v-if="libItem?.jellyfinUrl || detailJellyfin" :class="['btn', plexKey ? 'btn-gray' : 'btn-white']" :data-autofocus="plexKey ? null : ''" @click="openInJellyfin(libItem?.jellyfinUrl || detailJellyfin)">&#9654; Play in Jellyfin</button>
             <button v-if="trailerKey" class="btn btn-gray" @click="openTrailer">Trailer</button>
-            <button class="btn btn-gray" @click="toggleMyList(detail, detail.media_type)">
+            <button v-if="detail.id" class="btn btn-gray" @click="toggleMyList(detail, detail.media_type)">
               {{ inMyList(detail, detail.media_type) ? '&#10003; In My List' : '+ My List' }}
             </button>
-            <button v-if="can.request && !detailOwned" class="btn btn-gray" @click="toggleRequest(detail, detail.media_type)">{{ requestButton }}</button>
+            <template v-if="detail.id">
+              <button v-for="t in ['up', 'down']" :key="t" class="btn" :class="thumbOf(detail, detail.media_type) === t ? 'btn-white' : 'btn-gray'"
+                :aria-pressed="thumbOf(detail, detail.media_type) === t ? 'true' : 'false'" :aria-label="t === 'up' ? 'Thumbs up' : 'Thumbs down'" @click="rate(detail, detail.media_type, t)">{{ t === 'up' ? '👍' : '👎' }}</button>
+            </template>
+            <button v-if="can.request && detail.id && !detailOwned && !libItem" class="btn btn-gray" @click="toggleRequest(detail, detail.media_type)">{{ requestButton }}</button>
           </div>
           <!-- A request waiting for the owner -->
           <div class="request-box" v-if="can.manage && titleRequest">
@@ -776,18 +731,24 @@
           </div>
           <div class="detail-genres" v-if="providers.length">Streaming on: <span>{{ providers.join(', ') }}</span> <small>(JustWatch)</small></div>
 
-          <!-- Already in Plex -->
-          <div class="owned-box" v-if="detailOwned">
+          <!-- The copy on disk -->
+          <div class="owned-box" v-if="detailOwned || libItem">
             <div class="owned-head">
               <span class="owned-tick">&#10003;</span>
-              <span v-if="detailOwned.type === 'movie'">
-                In your library<template v-if="detailOwned.size"> · {{ formatBytes(detailOwned.size) }}</template><template v-if="detailOwned.resolution"> · {{ formatRes(detailOwned.resolution) }}</template>
+              <span v-if="detail.media_type === 'movie'">
+                In your library<template v-if="(libItem || detailOwned).size"> · {{ formatBytes((libItem || detailOwned).size) }}</template><template v-if="(libItem || detailOwned).resolution"> · {{ formatRes((libItem || detailOwned).resolution) }}</template>
               </span>
               <span v-else>
-                In your library: {{ detailOwned.have }}<template v-if="detailOwned.aired"> of {{ detailOwned.aired }} aired</template> episodes
+                In your library: <template v-if="detailOwned">{{ detailOwned.have }}<template v-if="detailOwned.aired"> of {{ detailOwned.aired }} aired</template></template><template v-else>{{ libItem.episodeCount }}</template> episodes<template v-if="libItem?.size"> · {{ formatBytes(libItem.size) }}</template>
               </span>
               <button v-if="can.download && detailMissing.length" class="btn btn-accent btn-sm owned-manage" @click="catchUp" :disabled="!canAdd || busy.has('catchup')">{{ busy.has('catchup') ? 'Starting…' : 'Catch up' }}</button>
-              <button class="btn btn-ghost btn-sm" :class="{ 'owned-manage': !detailMissing.length }" @click="manageOwned">Manage</button>
+            </div>
+            <div class="disk-facts" v-if="libItem">
+              <div v-if="copy.place">On {{ copy.place }}</div>
+              <div v-if="copy.info?.video">Video: {{ copy.info.video }}</div>
+              <div v-if="copy.info?.audio">Audio: {{ copy.info.audio }}</div>
+              <div v-if="copy.info?.subtitles.length">Subtitles: {{ copy.info.subtitles.join(', ') }}</div>
+              <div>Added {{ formatDate(libItem.addedAt) }}<template v-if="libItem.source === 'plex'"> · Last watched {{ formatDate(libItem.lastViewedAt) }}</template></div>
             </div>
             <div class="owned-seasons" v-if="detailSeasons.length">
               <template v-for="s in detailSeasons" :key="s.number">
@@ -799,6 +760,38 @@
                 </div>
               </template>
             </div>
+            <template v-if="libItem">
+              <div class="disk-actions">
+                <button v-if="libItem.source === 'plex' && can.manage" class="btn btn-ghost btn-sm" @click="openStorage">Storage{{ storage.where ? ': ' + storage.where : '' }}</button>
+                <button v-if="libItem.canDelete && can.delete && libItem.kind === 'movie'" class="btn btn-danger btn-sm" @click="delMovie(libItem)">Delete movie</button>
+                <button v-if="libItem.canDelete && can.delete && libItem.kind === 'show'" class="btn btn-danger btn-sm" @click="delShow(libItem)">Delete whole show</button>
+              </div>
+              <div class="lib-seasons" v-if="libItem.kind === 'show'">
+                <template v-for="sn in libItem.seasons" :key="sn.key">
+                  <div v-if="sn.episodes.length" class="lib-season">
+                    <div class="lib-season-row" tabindex="0" role="button" :aria-expanded="openSeasons[sn.key] ? 'true' : 'false'" @click="openSeasons[sn.key] = !openSeasons[sn.key]">
+                      <span class="lib-chevron" :class="{ open: openSeasons[sn.key] }">&#9656;</span>
+                      <span class="lib-season-name">{{ sn.title }}</span>
+                      <span class="lib-season-meta">{{ sn.episodes.length }} ep · {{ formatBytes(sn.size) }}</span>
+                      <button v-if="libItem.canDelete && can.delete" class="btn btn-danger-ghost btn-sm" @click.stop="delSeason(libItem, sn)">Delete</button>
+                    </div>
+                    <div v-if="openSeasons[sn.key]" class="lib-episodes">
+                      <template v-for="e in sn.episodes" :key="e.key">
+                        <div v-if="e" class="lib-episode">
+                          <span class="lib-ep-num">E{{ e.index }}</span>
+                          <span class="lib-ep-title">{{ e.title }}</span>
+                          <span class="lib-ep-seen" v-if="e.watched" title="Watched">&#10003;</span>
+                          <span class="lib-ep-size">{{ formatBytes(e.size) }}</span>
+                          <button v-if="libItem.canDelete && can.delete" class="lib-ep-del" @click="delEpisode(libItem, sn, e)" :aria-label="'Delete episode ' + e.index">&times;</button>
+                        </div>
+                      </template>
+                    </div>
+                  </div>
+                </template>
+              </div>
+              <div class="lib-note" v-if="libItem.source === 'plex' && !libItem.canDelete && can.delete">Deleting is off. Add DELETE_PIN to .env on the PC to turn it on.</div>
+              <div class="lib-note" v-if="libItem.source === 'jellyfin' && isTvApp">Play it in the Jellyfin app on this TV.</div>
+            </template>
           </div>
 
           <!-- Already in qBittorrent: show its progress instead of offering it again -->
@@ -828,7 +821,7 @@
             </div>
           </div>
 
-          <button v-if="can.download && (detailTorrents.length || detailOwned)" class="btn btn-ghost btn-sm" @click="findSources" :disabled="sources.loading">
+          <button v-if="can.download && (detailTorrents.length || detailOwned || libItem)" class="btn btn-ghost btn-sm" @click="findSources" :disabled="sources.loading">
             {{ sources.loading ? 'Searching...' : 'Find another version' }}
           </button>
           <button v-else-if="can.download" class="btn btn-accent" @click="findSources" :disabled="sources.loading">
@@ -992,7 +985,7 @@
             <h3 class="quality-title">{{ collection.name }}</h3>
             <div class="row-scroll" data-nav-row style="padding:0;">
               <template v-for="part in collection.parts" :key="'cp' + part.id">
-                <div v-if="part" class="card" :class="{ 'card-current': part.id === detail.id }" tabindex="0" role="button" @click="part.id !== detail.id && openDetail({ ...part, media_type: 'movie' })">
+                <div v-if="part" class="card" :class="{ 'card-current': part.id === detail.id }" tabindex="0" role="button" @click="part.id !== detail.id && openDetail({ ...part, media_type: 'movie' })" v-hold="held(part, 'movie')">
                   <img v-if="part.poster_path" class="card-img" :src="poster(part.poster_path)" :alt="part.title" loading="lazy">
                   <div v-else class="card-img lib-poster-blank">{{ part.title }}</div>
                   <span v-if="ownedLabel(part, 'movie')" class="card-owned">{{ ownedLabel(part, 'movie') }}</span>
@@ -1007,7 +1000,7 @@
             <h3 class="quality-title">More Like This</h3>
             <div class="row-scroll" data-nav-row style="padding:0;">
               <template v-for="item in detail.recommendations.results.slice(0, 12)" :key="item.id">
-                <div class="card" tabindex="0" role="button" v-if="item.poster_path && !hideOwned(item, item.media_type || detail.media_type || 'movie')" @click="openDetail({ ...item, media_type: item.media_type || detail.media_type || 'movie' })">
+                <div class="card" tabindex="0" role="button" v-if="item.poster_path && !hideOwned(item, item.media_type || detail.media_type || 'movie')" @click="openDetail({ ...item, media_type: item.media_type || detail.media_type || 'movie' })" v-hold.out="held(item, item.media_type || detail.media_type || 'movie')">
                   <img class="card-img" :src="poster(item.poster_path)" :alt="item.title || item.name" loading="lazy">
                   <span v-if="ownedLabel(item, item.media_type || detail.media_type || 'movie')" class="card-owned">{{ ownedLabel(item, item.media_type || detail.media_type || 'movie') }}</span>
                 </div>
@@ -1015,6 +1008,20 @@
             </div>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- A held title -->
+    <div class="confirm-backdrop hold-menu" data-layer="6" v-if="holding" @click.self="goBack">
+      <div class="confirm-box" role="dialog" aria-modal="true" :aria-label="holding.item.title || holding.item.name">
+        <h3 class="confirm-title">{{ holding.item.title || holding.item.name }}</h3>
+        <template v-if="holding.item.id">
+          <button class="btn btn-gray" data-autofocus @click="holdList">{{ inMyList(holding.item, holding.type) ? 'Remove from My List' : 'Add to My List' }}</button>
+          <button class="btn btn-gray" @click="holdUp">{{ thumbOf(holding.item, holding.type) === 'up' ? 'Take back thumbs up' : 'Thumbs up' }}</button>
+          <button class="btn btn-gray" @click="holdDislike">{{ thumbOf(holding.item, holding.type) === 'down' ? 'Recommend again' : 'Do not recommend' }}</button>
+        </template>
+        <button class="btn btn-gray" :data-autofocus="holding.item.id ? null : ''" @click="holdDetails">Details</button>
+        <button class="btn btn-ghost" @click="goBack">Cancel</button>
       </div>
     </div>
 
@@ -1072,7 +1079,7 @@
         <div class="notif-head">
           <div>
             <h3 class="notif-title" id="settings-title">{{ SETTINGS_PAGES[settingsPanel.page]?.[0] || 'Settings' }}</h3>
-            <div class="panel-sub">{{ settingsPanel.page === 'theme' ? 'Saved on this device' : 'For the whole server' }}</div>
+            <div class="panel-sub">{{ settingsPanel.page === 'theme' ? 'Saved on this device' : settingsPanel.page === 'turned' ? 'Only yours' : 'For the whole server' }}</div>
           </div>
           <button class="btn btn-ghost btn-sm" @click="goBack">{{ settingsPanel.page && can.manage ? 'Back' : 'Done' }}</button>
         </div>
@@ -1140,6 +1147,17 @@
             <div class="appearance-section">
               <button class="btn btn-ghost btn-sm" @click="resetLook">Reset to default</button>
             </div>
+          </div>
+          <!-- Everyone's own: on its page for the owner, under the theme for the others -->
+          <div class="appearance-section" v-if="settingsPanel.page === 'turned' || (!can.manage && settingsPanel.page === 'theme')">
+            <div class="appearance-label">Turned down</div>
+            <p class="panel-sub" v-if="!turnedDown.length">Nothing. A thumb down on a title puts it here.</p>
+            <template v-for="r in turnedDown" :key="r.media_type + r.id">
+              <div class="setting-row" v-if="r">
+                <span>{{ r.title }}<small>{{ r.media_type === 'tv' ? 'TV show' : 'Movie' }}{{ r.year ? ' · ' + r.year : '' }}</small></span>
+                <button class="btn btn-ghost btn-sm" :aria-label="'Undo ' + r.title" @click="rate(r, r.media_type, 'down')">Undo</button>
+              </div>
+            </template>
           </div>
           <template v-if="settingsPanel.loaded">
             <div class="appearance-section" v-show="settingsPanel.page === 'storage'">
@@ -1390,7 +1408,7 @@
     </nav>
 
     <!-- Toast -->
-    <div class="toast" :class="{ error: toast.error }" v-if="toast.show" role="status" aria-live="polite">{{ toast.message }}</div>
+    <div class="toast" :class="{ error: toast.error }" v-if="toast.show" role="status" aria-live="polite">{{ toast.message }}<button v-if="toast.undo" class="btn btn-ghost btn-xs" @click="toast.undo(); toast.show = false">Undo</button></div>
   </div>
 
   <script src="/vendor/vue.js"></script>

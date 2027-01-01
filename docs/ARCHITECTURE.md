@@ -35,6 +35,7 @@ Naming trap: `/api/library/*` is the qBittorrent search/add API. The Plex librar
 | `jellyfin.js` | Jellyfin client. Also reads the library a page at a time (only the fields the Library needs) and serves posters; the key is sent as a header only |
 | `jellyfinLibrary.js` | Pure function turning Jellyfin's items into the same shapes `library.js` gives the Library tab, so the page reads either |
 | `prefs.js` | Each person's Library choice (Plex or Jellyfin, Plex by default). One small JSON file per person, beside their `watchlist.json` |
+| `backups.js` | Where titles are stored and backing them up. `spread` (`GET /api/places`, members too) gives the Library's computer and drive filter and a title's page the same counts as the Storage page, never a path |
 | `qbtSync.js` | The torrent list kept by qBittorrent's sync API (`/sync/maindata`, only changes after the first call). Serves `/api/qbt/torrents` and the Plex scanner; callers within 1 s share a sync; add, pause and remove mark it stale |
 | `qbt.js`, `quality.js` | qBittorrent client and the result labelling moved unchanged from the old `server.js` |
 | `pinGuard.js` | Delete PIN check with lockout |
@@ -55,6 +56,7 @@ Naming trap: `/api/library/*` is the qBittorrent search/add API. The Plex librar
 | `tailnet.js` | Reads `tailscale status` for the owner's own computers; the only place a new device's address comes from |
 | `requests.js` | Requests: one entry per title in `data/requests.json` with everyone who asked; the owner approves or declines. Deciding only records it and tells the askers (per-person notices, audience `user:<id>`); nothing is added by itself |
 | `watchlist.js` | My List: one JSON file in `data/`, serialised atomic writes |
+| `taste.js` | Thumbs up and down: one `ratings.json` per person, kept as My List is. Turned down titles leave the suggestion rows (`/api/home`, filled up from the next page), TMDB's similar ones rank lower, and Recommended for you is personal. The Library, Continue watching, Downloads, collections and search are not touched |
 | `replaceFile.js` | How every small state file is saved: whole or not at all, also through a power cut or while another program has it open |
 | `episodes.js` | Which seasons and episodes a release name covers. After a pack is added for some missing episodes, switches the others off once its file list is there; what is still to be done is kept in `data/episode-skips.json` |
 | `torrentFile.js` | The info-hash of a .torrent file, so an add knows its download before qBittorrent lists it |
@@ -85,6 +87,7 @@ Naming trap: `/api/library/*` is the qBittorrent search/add API. The Plex librar
 Vue 3 without a build step: `index.html` is the template, `app.js` the logic, `nav.js` the remote-control navigation.
 
 - **Loading screen**: `#app` has `v-cloak`, so the raw template never shows. Its `.boot` block is what is on screen until `app.js` has run; keep its placeholders like the home screen's. `boot.js` offers a retry when a script did not load.
+- **Holding a title**: cards that open a title carry `v-hold` (`.out` on suggestions, which leave when turned down). `nav.js` tells a long press of OK or a finger, a right click or the menu key from a press, and `app.js` shows the menu. Such a card opens on release.
 - **Layers and Back**: every sheet, dialog and non-home tab is a layer. Opening one calls `pushLayer()` (a history entry); every close control calls `goBack()`. The browser Back button, Escape and the TV remote's Back all end up in `closeTop()`. Overlays carry `data-layer="N"`; the highest N is where arrow keys navigate.
 - **Focus**: anything clickable that is not a button needs `tabindex="0"` and `role="button"`; Enter and Space open it. `data-autofocus` marks what a layer focuses first (on a TV, and on a phone when a sheet opens). Focus returns to the opener when a layer closes, or to the card now in its place in the row.
 - **Arrows**: the template steers `nav.js` with attributes, not with code per page: `data-nav-bar` (header, notice, tab bar), `data-nav-row` (a row or grid of cards, which is re-entered on the card left), `data-nav-group` and `data-nav-side` (a section and its side buttons, which Up and Down pass by and Right reaches). Give a new row or side button the same.

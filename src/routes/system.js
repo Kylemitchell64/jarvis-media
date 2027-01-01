@@ -29,6 +29,7 @@ const TV_VERSION_FILE = 'jarvis-tv.version';
  * @param {ReturnType<typeof import('../jellyfin').createJellyfin>} [deps.jellyfin]
  * @param {{ send: (message: string) => Promise<boolean>, enabled: boolean }} deps.notifier
  * @param {ReturnType<typeof import('../watchlist').createWatchlists>} deps.watchlists
+ * @param {ReturnType<typeof import('../taste').createRatings>} deps.ratings
  * @param {import('../pinGuard').PinGuard} deps.pinGuard
  * @param {() => Promise<string>} deps.getMachineId
  * @param {() => Promise<{ free: number, total: number } | null | undefined>} [deps.extraSpace] room on the extra drive
@@ -40,7 +41,7 @@ const TV_VERSION_FILE = 'jarvis-tv.version';
  * @param {() => number} [deps.lowDiskGB] the current low-disk threshold
  * @param {() => number} [deps.seedRemoveMinutes] the current minutes until finished downloads leave qBittorrent
  */
-function systemRoutes({ config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier, watchlists, pinGuard, getMachineId, getSeeding, extraSpace, driveFailing = () => false, plexEvents = () => false, now = Date.now, statfs = fsp.statfs, lowDiskGB = () => config.lowDiskGB, seedRemoveMinutes = () => config.seedRemoveMinutes }) {
+function systemRoutes({ config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier, watchlists, ratings, pinGuard, getMachineId, getSeeding, extraSpace, driveFailing = () => false, plexEvents = () => false, now = Date.now, statfs = fsp.statfs, lowDiskGB = () => config.lowDiskGB, seedRemoveMinutes = () => config.seedRemoveMinutes }) {
   const router = express.Router();
   const startedAt = now();
   const tvApkPath = path.join(config.rootDir, 'tv', TV_APK_NAME);
@@ -176,21 +177,24 @@ function systemRoutes({ config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier
 
   // --- My List (each person's own) ---
 
-  router.get('/watchlist', route(async (_req, res) => {
-    res.json({ items: await watchlists.forUser(res.locals.user).list() });
-  }));
+  // Thumbs up and down (taste.js) are lists of titles, read and changed the same way.
+  for (const [at, lists] of /** @type {const} */ ([['/watchlist', watchlists], ['/ratings', ratings]])) {
+    router.get(at, route(async (_req, res) => {
+      res.json({ items: await lists.forUser(res.locals.user).list() });
+    }));
 
-  router.put('/watchlist/:type/:id', route(async (req, res) => {
-    const type = mediaType(req.params.type);
-    const id = intParam(req.params.id, 'id');
-    res.json({ item: await watchlists.forUser(res.locals.user).add(type, id, req.body) });
-  }));
+    router.put(`${at}/:type/:id`, route(async (req, res) => {
+      const type = mediaType(req.params.type);
+      const id = intParam(req.params.id, 'id');
+      res.json({ item: await lists.forUser(res.locals.user).add(type, id, req.body) });
+    }));
 
-  router.delete('/watchlist/:type/:id', route(async (req, res) => {
-    const type = mediaType(req.params.type);
-    const id = intParam(req.params.id, 'id');
-    res.json(await watchlists.forUser(res.locals.user).remove(type, id));
-  }));
+    router.delete(`${at}/:type/:id`, route(async (req, res) => {
+      const type = mediaType(req.params.type);
+      const id = intParam(req.params.id, 'id');
+      res.json(await lists.forUser(res.locals.user).remove(type, id));
+    }));
+  }
 
   // --- TV app ---
 

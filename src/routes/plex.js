@@ -6,6 +6,7 @@ const { isIPv4 } = require('node:net');
 const { TtlCache } = require('../cache');
 const { buildLibrary, buildOwned, filesOf, airedEpisodeCount, toHomeCards } = require('../library');
 const { route } = require('../security');
+const { tasteOf, keyOf } = require('../taste');
 const { AppError, UpstreamError } = require('../errors');
 const { createPlexPlayer } = require('../plexPlayer');
 const { isPrivateIp } = require('../linkSafety');
@@ -20,6 +21,8 @@ const UPCOMING_DAYS = 21;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Recommendations start from this many titles watched (or added) most recently. */
 const RECOMMEND_SEEDS = 6;
+/** What a thumb down on a similar title takes off, in titles that suggest it. */
+const SIMILAR_PENALTY = 2;
 const RECOMMEND_LIMIT = 20;
 const RECOMMEND_TTL_MS = 6 * 60 * 60 * 1000;
 const AIRED_TTL_MS = 12 * 60 * 60 * 1000;
@@ -53,6 +56,7 @@ const defaultFileExists = (file) => fsp.access(file).then(() => true, () => fals
  * @param {object} deps
  * @param {ReturnType<typeof import('../plex').createPlex>} deps.plex
  * @param {ReturnType<typeof import('../tmdb').createTmdb>} deps.tmdb
+ * @param {ReturnType<typeof import('../taste').createRatings>} deps.ratings
  * @param {import('../pinGuard').PinGuard} deps.pinGuard
  * @param {import('../logger').Logger} deps.logger
  * @param {() => number} [deps.now]
@@ -64,7 +68,7 @@ const defaultFileExists = (file) => fsp.access(file).then(() => true, () => fals
  * @param {() => boolean} [deps.live] whether Plex's event stream is connected
  * @param {string} deps.plexBaseUrl
  */
-function plexRoutes({ plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileExists = defaultFileExists, recycleBin, deviceFiles, isHidden, live = () => false, plexBaseUrl }) {
+function plexRoutes({ ratings, plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileExists = defaultFileExists, recycleBin, deviceFiles, isHidden, live = () => false, plexBaseUrl }) {
   const router = express.Router();
   const wait = sleep ?? ((/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const player = createPlexPlayer({ plex, baseUrl: plexBaseUrl, sleep: wait });
@@ -158,15 +162,19 @@ function plexRoutes({ plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileE
 
   // "Recommended for you": TMDB's recommendations for what was watched most
   // recently, merged; a title several of them suggest ranks first, and
-  // anything already in Plex is left out.
+  // anything already in Plex is left out. Each person's thumbs count too.
   router.get('/plex/recommendations', route(async (_req, res) => {
     const lib = await getLibrary();
+    const rated = /** @type {import('../taste').Rated[]} */ (await ratings.forUser(res.locals.user).list());
+    const { disliked, lower } = await tasteOf(tmdb, rated);
     const recent = (/** @type {Array<{ tmdbId?: string | number | null, lastViewedAt?: number, addedAt?: number }>} */ list) =>
       [...list].filter((x) => x.tmdbId).sort((a, b) => (b.lastViewedAt || b.addedAt || 0) - (a.lastViewedAt || a.addedAt || 0));
-    const seeds = [
+    const watched = [
       ...recent(lib.movies).map((m) => ({ type: 'movie', id: Number(m.tmdbId), at: m.lastViewedAt || m.addedAt || 0 })),
       ...recent(lib.shows).map((s) => ({ type: 'tv', id: Number(s.tmdbId), at: s.lastViewedAt || s.addedAt || 0 })),
-    ].sort((a, b) => b.at - a.at).slice(0, RECOMMEND_SEEDS);
+    ].sort((a, b) => b.at - a.at).filter((s) => !disliked.has(keyOf(s.type, s.id))).slice(0, RECOMMEND_SEEDS);
+    const liked = rated.filter((r) => r.rating === 'up').slice(0, RECOMMEND_SEEDS).map((r) => ({ type: r.media_type, id: r.id }));
+    const seeds = [...new Map([...watched, ...liked].map((s) => [keyOf(s.type, s.id), s])).values()];
     const owned = new Set([...lib.movies, ...lib.shows].filter((x) => x.tmdbId).map((x) => String(x.tmdbId)));
     /** @type {Map<string, { item: any, votes: number }>} */
     const scored = new Map();
@@ -175,16 +183,18 @@ function plexRoutes({ plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileE
       for (const r of answer?.results || []) {
         if (!r?.id || !r.poster_path || owned.has(String(r.id))) continue;
         const type = r.media_type === 'tv' || (!r.media_type && seed.type === 'tv') ? 'tv' : 'movie';
-        const key = `${type}:${r.id}`;
+        const key = keyOf(type, r.id);
+        if (disliked.has(key)) continue;
         const entry = scored.get(key) || { item: { ...r, media_type: type }, votes: 0 };
         entry.votes += 1;
         scored.set(key, entry);
       }
     }));
-    const items = [...scored.values()]
-      .sort((a, b) => b.votes - a.votes || (b.item.popularity || 0) - (a.item.popularity || 0))
+    const score = (/** @type {[string, { votes: number }]} */ [key, e]) => e.votes - SIMILAR_PENALTY * (lower.get(key) || 0);
+    const items = [...scored]
+      .sort((a, b) => score(b) - score(a) || (b[1].item.popularity || 0) - (a[1].item.popularity || 0))
       .slice(0, RECOMMEND_LIMIT)
-      .map((e) => e.item);
+      .map(([, e]) => e.item);
     res.json({ items });
   }));
 
@@ -343,6 +353,22 @@ function plexRoutes({ plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileE
     const item = await libraryItem(key, '?includeOnDeck=1');
     const [start, watch, id] = await Promise.all([playable(key, item), watchPath(item), getMachineId().catch(() => '')]);
     res.json({ ...start, machineId: id, watch });
+  }));
+
+  // What a title's page says about the copy on disk. Nothing found is an empty answer.
+  router.get('/plex/info/:key', route(async (req, res) => {
+    const item = await libraryItem(itemKey(req.params.key)).catch((err) => {
+      if (err?.status === 404) return {};
+      throw err;
+    });
+    const media = item.Media?.[0] || {};
+    const subtitles = (media.Part?.[0]?.Stream || []).filter((/** @type {any} */ s) => s.streamType === 3).map((/** @type {any} */ s) => String(s.language || 'Unknown'));
+    res.json({
+      summary: String(item.summary || ''),
+      video: String(media.videoCodec || '').toUpperCase(),
+      audio: [String(media.audioCodec || '').toUpperCase(), media.audioChannels ? `${Number(media.audioChannels)}ch` : ''].filter(Boolean).join(' '),
+      subtitles: [...new Set(subtitles)],
+    });
   }));
 
   // The TV app has just opened Plex: bring the player on that TV to the title.
