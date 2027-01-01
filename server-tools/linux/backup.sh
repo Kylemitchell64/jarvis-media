@@ -4,6 +4,8 @@
 #
 #   sudo /opt/jarvis-tools/backup.sh [--to <folder>]
 #
+# Takes the updater's lock, so the two never run together.
+#
 # Writes <folder>/jarvis-<date>-<time>, /var/backups/jarvis unless --to is given:
 #   code/              this repository with its history, or its version without git
 #   jarvis/            jarvis-config.json, .env and data/ (not the copies of other
@@ -27,6 +29,8 @@ umask 077
 KEEP=7
 # Left free on top of what the copy takes: the drive also runs the system.
 SPARE_KB=$((1024 * 1024))
+# An update is over well within this. The variable is for the tests.
+LOCK_SECONDS=${JARVIS_LOCK_SECONDS:-600}
 
 R=${JARVIS_ROOT:-}
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -41,6 +45,7 @@ WARP=$R/var/lib/jarvis-warp
 UNITS=$R/etc/systemd/system
 STATUS=$R/var/lib/jarvis-backup/status.json
 DEFAULT=$R/var/backups/jarvis
+UPDATE_STATE=$R/var/lib/jarvis-update
 # Only folders with such a name and the marker inside are ever deleted.
 NAME='jarvis-[0-9]{8}-[0-9]{6}'
 MARKER=.jarvis-backup
@@ -94,6 +99,13 @@ fi
 [ -d "$DEST" ] || fail "there is no $DEST; is the drive mounted?"
 exec 9>"$DEST/.lock"
 flock -n 9 || { echo 'RESULT: failed - a backup is already running'; exit 1; }
+# Held until this script ends, however it ends. An update changes what is copied.
+install -d -m 700 "$UPDATE_STATE"
+exec 8>"$UPDATE_STATE/update.lock"
+flock -w "$LOCK_SECONDS" 8 || fail "an update was still running after $((LOCK_SECONDS / 60)) minutes, so nothing was backed up"
+# Tells update.sh that the holder is a backup. The lock lasts only as long as this script.
+exec 7>"$UPDATE_STATE/backup.lock"
+flock 7
 
 # A run that was cut off left its copy, secrets and all.
 for old in "$DEST"/*.partial; do
@@ -162,7 +174,7 @@ echo "Backing up to $FINAL"
 if [ -d "$APP/.git" ]; then
   # As jarvis, which owns the repository: its git settings must not run as root.
   mkdir "$NEW/code"
-  runuser -u jarvis -- git -C "$APP" bundle create --quiet - --all > "$NEW/code/jarvis.bundle" || fail 'saving the repository failed'
+  runuser -u jarvis -- git -C "$APP" bundle create --quiet - --all 7>&- 8>&- > "$NEW/code/jarvis.bundle" || fail 'saving the repository failed'
 else
   mkdir "$NEW/code"
   no_link "$APP/package.json"
