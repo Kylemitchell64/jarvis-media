@@ -1,6 +1,6 @@
 {
   "name": "jarvis-media",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Your own movies and shows on your own server: a home screen, library and TV app for Plex and Jellyfin",
   "main": "server.js",
   "scripts": {
