@@ -1013,7 +1013,7 @@ createApp({
 
     // focusInto: false for the search box, which takes the focus itself.
     function pushLayer(focusInto = true) {
-      focusStack.push(document.activeElement);
+      focusStack.push(JarvisNav.bookmark());
       layers += 1;
       history.pushState({ jarvisLayer: layers }, '');
       if (focusInto) focusLayer();
@@ -1025,9 +1025,9 @@ createApp({
     }
 
     function restoreFocus() {
-      const previous = focusStack.pop();
+      const back = focusStack.pop();
       nextTick(() => {
-        if (previous && previous.isConnected && previous !== document.body) previous.focus({ preventScroll: true });
+        if (back) back();
         else if (isTV) JarvisNav.focusFirst();
       });
     }
@@ -1073,7 +1073,7 @@ createApp({
       history.go(-count);
       if (!moveFocus) return;
       nextTick(() => {
-        if (opener && opener.isConnected && opener !== document.body) opener.focus({ preventScroll: true });
+        if (opener) opener();
         else if (isTV) JarvisNav.focusFirst();
       });
     }
