@@ -48,8 +48,8 @@ function sanitizeItem(mediaType, id, body, now) {
     backdrop_path: image(body.backdrop_path),
     year: typeof body.year === 'string' && /^\d{4}$/.test(body.year) ? body.year : '',
     vote_average: Number.isFinite(rating) && rating >= 0 && rating <= 10 ? rating : 0,
-    // Says whether a film is out yet. "" is a film without a date; left out when not known.
-    ...(typeof body.release_date === 'string' && /^(\d{4}-\d{2}-\d{2})?$/.test(body.release_date) ? { release_date: body.release_date } : {}),
+    // A date still ahead says the film is not out. An empty one is not kept: it would never change here.
+    ...(typeof body.release_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.release_date) ? { release_date: body.release_date } : {}),
     addedAt: now,
   };
 }

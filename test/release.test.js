@@ -115,15 +115,17 @@ test('home: Now in Theaters holds only films that are in theaters and nowhere el
   assert.equal(warm.note, 'In theaters now. Not available yet.');
 });
 
-test('My List keeps a film\'s release date, so its poster can say it is not out', async (t) => {
+test('My List says a film is not out only from a date still ahead', async (t) => {
   const app = await startApp();
   t.after(app.close);
-  const save = (/** @type {number} */ id, /** @type {object} */ body) => app.api(`/api/watchlist/movie/${id}`, {
-    method: 'PUT', body: { title: 'Film', ...body },
+  const save = (/** @type {number} */ id, /** @type {string} */ release_date) => app.api(`/api/watchlist/movie/${id}`, {
+    method: 'PUT', body: { title: 'Film', release_date },
   });
-  await save(1, { release_date: '' });
-  await save(2, { release_date: 'soon' });
+  await save(1, '2027-12-17');
+  await save(2, '');
+  await save(3, 'soon');
+  await save(4, '2026-06-01');
   const items = (await app.api('/api/watchlist')).data.items;
-  assert.equal(items.find((/** @type {any} */ i) => i.id === 1).release_date, '');
-  assert.equal('release_date' in items.find((/** @type {any} */ i) => i.id === 2), false);
+  const states = [1, 2, 3, 4].map((id) => stateOf(items.find((/** @type {any} */ i) => i.id === id)));
+  assert.deepEqual(states, ['upcoming', 'unknown', 'unknown', 'unknown']);
 });

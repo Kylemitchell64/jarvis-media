@@ -930,7 +930,7 @@
                     <span class="quality-badge badge-scope" v-if="detail.media_type === 'tv' && r.scope?.label">{{ r.scope.label }}</span>
                     <span class="quality-badge badge-best" v-if="r === bestSource">BEST</span>
                     <span class="quality-badge badge-fastest" v-if="visibleSources.length > 1 && !r.tooSmall && r.nbSeeders === mostSeeds && r !== bestSource">FASTEST</span>
-                    <span class="quality-badge badge-hq" v-if="visibleSources.length > 1 && r.quality.score === Math.max(...visibleSources.map(s => s.quality.score)) && r !== bestSource">HQ</span>
+                    <span class="quality-badge badge-hq" v-if="visibleSources.length > 1 && !r.tooSmall && r.quality.score === topScore && r !== bestSource">HQ</span>
                     <span class="quality-badge badge-res" v-if="r.quality.resolution">{{ r.quality.resolution }}</span>
                     <span class="quality-badge badge-src" v-if="r.quality.source">{{ r.quality.source }}</span>
                     <span class="quality-badge badge-codec" v-if="r.quality.codec">{{ r.quality.codec }}</span>

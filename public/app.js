@@ -819,6 +819,7 @@ createApp({
     const fullSize = computed(() => visibleSources.value.filter(r => !r.tooSmall));
     const bestSource = computed(() => fullSize.value.reduce((best, r) => (!best || byRank(r, best) < 0 ? r : best), null));
     const mostSeeds = computed(() => Math.max(...fullSize.value.map(r => r.nbSeeders)));
+    const topScore = computed(() => Math.max(...fullSize.value.map(r => r.quality.score)));
     const hiddenSources = computed(() => sources.season !== null ? 0 : sources.results.length - visibleSources.value.length);
     const hiddenSingles = computed(() => {
       const { packs, singles } = seasonResults.value;
@@ -2750,7 +2751,7 @@ createApp({
       openDetail, findSources, download, toggleSourceDetail,
       loadTorrents, refreshHotPicks, openBrowse, loadMoreBrowse,
       owned, library, disk, space, libItem, openSeasons, del, pinInput,
-      plexThumb, hideOwned, ownedLabel, posterLabel, notOut, releaseText, detailNotice, mostSeeds, detailOwned, airedSeasons, detailSeasons, detailMissing, getMissing, findSeason, catchUp, openMissingFor,
+      plexThumb, hideOwned, ownedLabel, posterLabel, notOut, releaseText, detailNotice, mostSeeds, topScore, detailOwned, airedSeasons, detailSeasons, detailMissing, getMissing, findSeason, catchUp, openMissingFor,
       visibleSources, bestSource, hiddenSources, hiddenSingles, seasonResults, episodeChosen, toggleEpisode, partialPack, audioUnstated, checkAudio, shownSizeGB, showBundle, hasComplete, allSeasonsWanted, catchUpState, qualityNotice, setSeeding,
       sortedLibrary, libraryTotals, canFree, showCanFree, STALE_DAYS, formatRes, formatDate,
       setTab, loadLibrary, openLibItem, manageOwned,
