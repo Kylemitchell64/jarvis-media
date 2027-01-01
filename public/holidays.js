@@ -91,7 +91,7 @@
             <div class="holiday-plan" v-if="plan" role="status">
               <p v-if="plan.state === 'searching'"><span class="spinner-sm"></span> Finding downloads… {{ plan.done }} of {{ plan.total }}</p>
               <template v-else-if="plan.state === 'ready'">
-                <p v-if="plan.downloads">About {{ size(plan.bytes) }} for {{ plan.found }} of {{ plural(plan.episodes, 'episode') }}.<template v-if="free !== null"> {{ size(free) }} free.</template> {{ plan.message }}</p>
+                <p v-if="plan.downloads">About {{ size(plan.bytes) }} for {{ plan.found }} of {{ plural(plan.episodes, 'episode') }}.<template v-if="free !== null">{{ ' ' + size(free) + ' free.' }}</template> {{ plan.message }}</p>
                 <p v-else>Nothing found to download. {{ plan.message }}</p>
                 <div class="holiday-actions">
                   <button v-if="plan.downloads" ref="confirmButton" class="btn btn-white btn-sm" @click="add">Add {{ plural(plan.downloads, 'download') }}</button>

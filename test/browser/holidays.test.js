@@ -70,7 +70,11 @@ it('Choose opens the page: sure ones ticked, likely ones not, and the size befor
   assert.deepEqual(ticks, ['true', 'false', 'true', 'false'], 'two seasons: the title match ticked, the description match not');
   assert.equal(await panel.getByText('Likely: named only in the description').count(), 2);
   await saveShot(page, 'holiday-page-tv.png');
-  await panel.getByRole('button', { name: 'Add 2 episodes' }).waitFor();
+  // The preview has no download search, so the finished plan is stood in here.
+  const ready = { id: 'p1', state: 'ready', done: 2, total: 2, downloads: 2, found: 2, episodes: 2, bytes: 2 * 1024 ** 3, message: '', ids: [], added: [] };
+  await page.route(/\/api\/holidays\/(christmas\/plan|plan\/p1)$/, (route) => route.fulfill({ json: ready }));
+  await panel.getByRole('button', { name: 'Add 2 episodes' }).click();
+  await panel.getByText(/^About 2\.0 GB for 2 of 2 episodes\. [\d.]+ GB free\./).waitFor();
   await panel.getByRole('button', { name: 'Done' }).click();
   await panel.waitFor({ state: 'detached' });
 }));
