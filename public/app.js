@@ -1659,9 +1659,13 @@ createApp({
       const found = res?.ok ? (await res.json()).holidays : [];
       if (detail.value?.id === id && detail.value.media_type === 'tv') showHolidays.value = found;
     }
-    // In season first and on the page; the others behind a menu.
-    const seasonHolidays = computed(() => showHolidays.value.filter(h => h.inSeason));
-    const otherHolidays = computed(() => showHolidays.value.filter(h => !h.inSeason));
+    // In season first and on the page; the others, and any without episodes, behind a menu.
+    const seasonHolidays = computed(() => showHolidays.value.filter(h => h.inSeason && h.count));
+    const otherHolidays = computed(() => showHolidays.value.filter(h => !h.inSeason || !h.count));
+    function holidaysChanged() {
+      loadHolidays();
+      if (detail.value?.media_type === 'tv') loadShowHolidays(detail.value.id);
+    }
 
     // --- Requests: members ask for a title, the owner approves or declines ---
 
@@ -3064,7 +3068,7 @@ createApp({
       goBack, inMyList, toggleMyList, openInPlex, plexNote, openHomeCard, openTrailer, detailJellyfin, openInJellyfin,
       librarySource, librarySourceName, jellyfinUp, chooseLibrary, libThumb,
       detailTorrents, torrentDone, torrentLabel, formatEta, resultInDownloads, viewInDownloads, highlightHash,
-      holidayStatus, holidayView, openHoliday, holidayGo, loadHolidays, seasonHolidays, otherHolidays, holidayMenu, showToast,
+      holidayStatus, holidayView, openHoliday, holidayGo, loadHolidays, holidaysChanged, seasonHolidays, otherHolidays, holidayMenu, showToast,
       pageArt, titleArt, pickArt, down, closeDown, sheetOpen, tailscaleLink, liveOn, watchLive, computers, takers, downloadTo, computerName, canAdd, computersOff,
       busy, torrentsState, openTorrent, askDeleteTorrent, refreshLibrary, removeTorrent, autoRemoveText, resultTorrent,
       rm, confirmRemove, togglePause, torrentPaused, seedsText, slowText,

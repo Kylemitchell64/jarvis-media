@@ -260,7 +260,10 @@
           plan.value = next;
           if (next.state === 'searching' || next.state === 'adding') planTimer = setTimeout(() => followPlan(id), PLAN_POLL_MS);
           else if (next.state === 'ready' && was !== 'ready') nextTick(() => confirmButton.value?.focus());
-          else if (next.state === 'done') load();
+          else if (next.state === 'done') {
+            for (const added of next.added) ticked.delete(added);
+            load();
+          }
         } catch (err) {
           plan.value = null;
           emit('toast', err.message);

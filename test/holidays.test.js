@@ -57,6 +57,9 @@ test('holidays: words that mislead', () => {
   assert.deepEqual(about('Easter Island'), {});
   assert.deepEqual(about('Santa Monica', 'A drive to Santa Barbara.', '2020-12-10'), {});
   assert.deepEqual(about('The Hunt', 'He hides an easter egg in the game.'), {});
+  assert.deepEqual(about('Level 3', 'Full of easter eggs from the show and easter eggs for fans.'), {});
+  assert.deepEqual(about('The Easter Egg Hunt'), { easter: 'sure' });
+  assert.deepEqual(about('The Hunt', 'The family hides easter eggs for the kids.'), { easter: 'likely' });
   // A doubtful word needs the air date to be sure.
   assert.deepEqual(about('Independence Day'), { july4: 'likely' });
   assert.deepEqual(about('Independence Day', '', '2020-07-02'), { july4: 'sure' });
@@ -149,7 +152,8 @@ test('holidays: the list is right, says what is there, and corrections are remem
   assert.deepEqual(after.removed.map((e) => e.episode), [3]);
 
   const buttons = (await app.api(`/api/holidays/shows/${SHOW}`)).data.holidays;
-  assert.deepEqual(buttons.map((h) => [h.id, h.inSeason]), [['halloween', false], ['christmas', true]]);
+  assert.deepEqual(buttons.map((h) => h.id), HOLIDAYS.map((h) => h.id), 'the owner can add by hand to any');
+  assert.deepEqual(buttons.filter((h) => h.count).map((h) => [h.id, h.inSeason]), [['halloween', false], ['christmas', true]]);
 });
 
 test('holidays: adding brings only the chosen missing episodes, after the size is shown', async (t) => {
@@ -172,7 +176,9 @@ test('holidays: adding brings only the chosen missing episodes, after the size i
 
   assert.equal((await post(app, `/api/holidays/plan/${planned.data.id}/add`, {})).status, 202);
   await app.services.holidayQueue.idle();
-  assert.match((await app.api(`/api/holidays/plan/${planned.data.id}`)).data.message, /^Added 2 downloads/);
+  const done = (await app.api(`/api/holidays/plan/${planned.data.id}`)).data;
+  assert.match(done.message, /^Added 2 downloads/);
+  assert.deepEqual(done.added, [`${SHOW}.1.3`, `${SHOW}.2.1`]);
   // Both wait for their file list, so that the other episodes can be switched off first.
   assert.deepEqual(added.map((a) => a.fields.get('stopCondition')), ['MetadataReceived', 'MetadataReceived']);
   assert.equal((await post(app, '/api/holidays/christmas/plan', { episodes: [pick(1, 1)] })).status, 400);
@@ -185,7 +191,7 @@ test('holidays: asked once a week before and once on the day, per holiday and ye
   const before = await settled(app, '/api/holidays');
   assert.equal(before.current.id, 'christmas');
   assert.deepEqual([before.question.id, before.question.have, before.question.missing], ['christmas:2026:before', 1, 2]);
-  assert.deepEqual(before.row.map((e) => [e.showTitle, e.key]), [['The Wire', '31']]);
+  assert.deepEqual(before.rows[0].episodes.map((e) => [e.showTitle, e.key]), [['The Wire', '31']]);
 
   assert.equal((await post(app, '/api/holidays/asked', { id: before.question.id })).data.ask, true);
   assert.equal((await post(app, '/api/holidays/asked', { id: before.question.id })).data.ask, false, 'another device');
@@ -201,7 +207,7 @@ test('holidays: asked once a week before and once on the day, per holiday and ye
 
   day = '2026-06-10';
   const june = (await app.api('/api/holidays')).data;
-  assert.deepEqual([june.current, june.question, june.row], [null, null, []]);
+  assert.deepEqual([june.current, june.question, june.rows], [null, null, []]);
 });
 
 test('holidays: switched off altogether or per holiday', async (t) => {
@@ -238,4 +244,68 @@ test('holidays: a member is asked too, may not add, and asks for the show instea
   assert.equal((await ask({ holiday: 'christmas' })).data.request.status, 'pending');
   const notices = (await owner('/api/notifications')).data;
   assert.match(JSON.stringify(notices), /asked for the Christmas episodes of The Wire/);
+});
+
+test('holidays: an ask repeats only while it waits, or within the same year', async (t) => {
+  let day = '2026-12-10';
+  const app = await startApp({ upstream: world().upstream, now: () => at(day)() });
+  t.after(() => app.close());
+  const ask = async (/** @type {string} */ holiday) => (await app.api(`/api/requests/tv/${SHOW}`, { method: 'PUT', body: { title: 'The Wire', holiday } })).data.request.status;
+  const approve = () => post(app, `/api/requests/tv/${SHOW}/decision`, { approve: true });
+  await ask('christmas');
+  await ask('halloween');
+  day = '2027-01-05';
+  assert.equal(await ask('christmas'), 'pending');
+  day = '2026-12-11';
+  await approve();
+  assert.equal(await ask('christmas'), 'approved', 'decided this year');
+  day = '2027-12-10';
+  assert.equal(await ask('christmas'), 'pending', 'next year');
+});
+
+test('holidays: Christmas leads December, and Hanukkah still has its own row', async (t) => {
+  const app = await startApp({ upstream: world().upstream, now: at('2027-12-20') });
+  t.after(() => app.close());
+  const data = await settled(app, '/api/holidays');
+  assert.equal(data.current.id, 'christmas');
+  assert.ok(data.active.some((s) => s.id === 'hanukkah'));
+  assert.deepEqual(data.rows.map((r) => r.holiday), ['christmas'], 'no Hanukkah episodes, so no row for it');
+});
+
+test('holidays: Plex not answering still leaves the icon and the settings', async (t) => {
+  const { upstream } = world();
+  const app = await startApp({ upstream: (call) => (call.url.port === '32400' ? json({}, 500) : upstream(call)), now: at('2026-12-18') });
+  t.after(() => app.close());
+  const { status, data } = await app.api('/api/holidays');
+  assert.equal(status, 200);
+  assert.deepEqual([data.current.id, data.question, data.rows, data.settings.off], ['christmas', null, [], false]);
+});
+
+test('holidays: shows known only from the watch history are the owner\'s', async (t) => {
+  const { upstream } = world();
+  const env = { ACCESS_MODE: 'tailscale', ACCESS_OWNERS: 'owner@example.com', ACCESS_MEMBERS: '*' };
+  const app = await startApp({
+    env,
+    now: at('2026-12-18'),
+    upstream: (call) => {
+      if (call.url.pathname.startsWith('/status/sessions/history')) return json({ MediaContainer: { Metadata: [{ type: 'episode', grandparentTitle: 'Gone Show' }] } });
+      if (call.url.pathname === '/3/search/tv') return json({ results: [{ id: 999, name: 'Gone Show' }] });
+      if (call.url.pathname === '/3/tv/999') {
+        return json({ name: 'Gone Show', seasons: [{ season_number: 1 }], 'season/1': { episodes: [episode(1, 1, 'A Christmas Goodbye')] } });
+      }
+      return upstream(call);
+    },
+  });
+  t.after(() => app.close());
+  const titles = async (/** @type {string} */ login) => {
+    const headers = { 'tailscale-user-login': login, 'x-forwarded-for': '100.64.0.9' };
+    for (let i = 0; i < 100; i += 1) {
+      const { data } = await app.api('/api/holidays/christmas/episodes', { headers });
+      if (!data.scanning) return data.shows.map((s) => s.title);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error('still reading the shows');
+  };
+  assert.deepEqual(await titles('owner@example.com'), ['Gone Show', 'The Wire']);
+  assert.deepEqual(await titles('member@example.com'), ['The Wire']);
 });

@@ -114,7 +114,9 @@ const IDS = HOLIDAYS.map((h) => h.id);
 const holidayById = (id) => HOLIDAYS.find((h) => h.id === id);
 
 /** Phrases that hold a holiday's word and are about something else. */
-const NOT_A_HOLIDAY = /\beaster (?:island|eggs?)\b|\bsanta (?:monica|barbara|fe|cruz|clara|ana|maria|rosa|anita)\b|\bchristmas island\b/gi;
+const NOT_A_HOLIDAY = /\beaster island\b|\bsanta (?:monica|barbara|fe|cruz|clara|ana|maria|rosa|anita)\b|\bchristmas island\b/gi;
+/** An "easter egg" that a description means as a hidden reference. A title's always counts. */
+const HIDDEN_REFERENCE = /\b(?:an easter egg in|easter eggs from|easter eggs for fans)\b/gi;
 
 /** How far from the day an air date may be and still count for a doubtful word. */
 const AIRED_BEFORE_DAYS = 45;
@@ -142,7 +144,7 @@ function airedAround(holiday, airDate) {
 function matchEpisode({ name = '', overview = '', air_date: airDate = '' }) {
   const clean = (/** @type {string} */ text) => String(text || '').replace(/\u2019/g, "'").replace(NOT_A_HOLIDAY, ' ');
   const title = clean(name);
-  const about = clean(overview);
+  const about = clean(overview).replace(HIDDEN_REFERENCE, ' ');
   /** @type {Record<string, 'sure' | 'likely'>} */
   const found = {};
   for (const holiday of HOLIDAYS) {

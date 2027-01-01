@@ -70,7 +70,7 @@ function createHolidayScanner({ tmdb, file, now = Date.now, logger }) {
 
   /** @param {number} id @returns {Promise<Scan>} */
   async function read(id) {
-    const show = await tmdb.get(`/tv/${id}`, {}, { ttlMs: FRESH_MS });
+    const show = await tmdb.get(`/tv/${id}`, {}, { keep: false });
     const numbers = (show?.seasons || []).map((/** @type {any} */ s) => s.season_number).filter((/** @type {unknown} */ n) => Number.isInteger(n));
     const today = dayOf(now());
     /** @type {Record<string, number>} */
@@ -79,7 +79,7 @@ function createHolidayScanner({ tmdb, file, now = Date.now, logger }) {
     const episodes = [];
     for (let i = 0; i < numbers.length; i += SEASONS_PER_CALL) {
       const batch = numbers.slice(i, i + SEASONS_PER_CALL);
-      const answer = await tmdb.get(`/tv/${id}`, { append_to_response: batch.map((/** @type {number} */ n) => `season/${n}`).join(',') }, { ttlMs: FRESH_MS });
+      const answer = await tmdb.get(`/tv/${id}`, { append_to_response: batch.map((/** @type {number} */ n) => `season/${n}`).join(',') }, { keep: false });
       for (const season of batch) {
         // One that has not aired cannot be added yet.
         const list = (answer?.[`season/${season}`]?.episodes || []).filter((/** @type {any} */ e) => e.air_date && e.air_date <= today);
@@ -165,7 +165,8 @@ function createHolidayScanner({ tmdb, file, now = Date.now, logger }) {
 /**
  * The shows a person watches: in the library, on their My List, or watched
  * before. A show that was watched and then deleted is known by name only, and
- * counts when TMDB has a show of exactly that name.
+ * counts when TMDB has a show of exactly that name. The history is the whole
+ * server's, so only the owner gets the shows known from it.
  *
  * @param {object} deps
  * @param {() => Promise<import('./library').Library>} deps.getLibrary
@@ -212,7 +213,7 @@ function createWatchedShows({ getLibrary, watchlists, plex, tmdb, now = Date.now
       const [lib, list] = await Promise.all([library(), watchlists.forUser(user).list()]);
       const inLibrary = (lib?.shows ?? []).map((s) => Number(s.tmdbId)).filter(Boolean);
       const names = new Set((lib?.shows ?? []).map((s) => s.title.toLowerCase()));
-      const gone = lib ? (await watchedNames()).filter((n) => !names.has(n.toLowerCase())).slice(0, MAX_HISTORY_SHOWS) : [];
+      const gone = lib && user.role === 'owner' ? (await watchedNames()).filter((n) => !names.has(n.toLowerCase())).slice(0, MAX_HISTORY_SHOWS) : [];
       const watched = (await Promise.all(gone.map(idByName))).filter(Boolean);
       return {
         ids: [...new Set([...inLibrary, ...list.filter((x) => x.media_type === 'tv').map((x) => x.id), ...watched])],

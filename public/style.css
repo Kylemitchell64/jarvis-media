@@ -507,6 +507,10 @@ html:not(.tv) .row-lazy { content-visibility: auto; contain-intrinsic-size: auto
 .lib-name { font-size: 12px; font-weight: 600; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lib-meta { display: flex; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--text-muted); margin-top: 2px; }
 
+.btn-danger { background: var(--red); color: #fff; }
+.btn-danger:hover { background: #f6121d; }
+.btn:disabled { opacity: 0.5; cursor: default; }
+
 .disk-facts { font-size: 12px; color: var(--text-muted); padding: 8px 0; overflow-wrap: anywhere; }
 .disk-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .lib-seasons { margin-top: 20px; border-top: 1px solid var(--border); }

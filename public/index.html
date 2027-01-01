@@ -250,17 +250,19 @@
           </div>
         </div>
 
-        <div v-if="!searchQuery && holidayStatus?.row.length" class="row-section holiday-row" data-nav-group>
-          <div class="row-header"><h2 class="row-title">{{ holidayStatus.current.name }} episodes</h2></div>
-          <div class="row-scroll" data-nav-row>
-            <template v-for="e in holidayStatus.row" :key="'h' + e.key">
-              <div v-if="e" class="card card-plex" tabindex="0" role="button" @click="openInPlex(e.key)">
-                <img v-if="e.still_path" class="card-img" :src="backdrop(e.still_path)" :alt="e.showTitle + ' ' + e.name" loading="lazy">
-                <div class="card-caption"><strong>{{ e.showTitle }}</strong><span>S{{ e.season }} · E{{ e.episode }} · {{ e.name }}</span></div>
-              </div>
-            </template>
+        <template v-for="r in (searchQuery ? [] : holidayStatus?.rows || [])" :key="r.holiday">
+          <div v-if="r" class="row-section holiday-row" data-nav-group>
+            <div class="row-header"><h2 class="row-title">{{ r.name }} episodes</h2></div>
+            <div class="row-scroll" data-nav-row>
+              <template v-for="e in r.episodes" :key="'h' + e.key">
+                <div v-if="e" class="card card-plex" tabindex="0" role="button" @click="openInPlex(e.key)">
+                  <img v-if="e.still_path" class="card-img" :src="backdrop(e.still_path)" :alt="e.showTitle + ' ' + e.name" loading="lazy">
+                  <div class="card-caption"><strong>{{ e.showTitle }}</strong><span>S{{ e.season }} · E{{ e.episode }} · {{ e.name }}</span></div>
+                </div>
+              </template>
+            </div>
           </div>
-        </div>
+        </template>
 
         <div v-if="!searchQuery && requestRow.length" class="row-section" data-nav-group>
           <div class="row-header">
@@ -1119,7 +1121,7 @@
 
     <holidays v-if="holidayView.open" :key="holidayView.mode + holidayView.holiday + holidayView.show" :mode="holidayView.mode" :holiday="holidayView.holiday" :show="holidayView.show"
       :auto="holidayView.auto" :question="holidayView.question" :status="holidayStatus" :can="can"
-      :computers="computers" :download-to="downloadTo" @close="goBack" @go="holidayGo" @play="openInPlex" @toast="showToast" @changed="loadHolidays"></holidays>
+      :computers="computers" :download-to="downloadTo" @close="goBack" @go="holidayGo" @play="openInPlex" @toast="showToast" @changed="holidaysChanged"></holidays>
 
     <!-- Settings: the theme for everybody, the rest for the owner -->
     <div class="notif-backdrop" data-layer="5" v-if="settingsPanel.open" @click.self="goBack">

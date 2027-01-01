@@ -9,7 +9,7 @@ const { holidayEpisodes } = require('../holidayShows');
 const MAX_SEASON = 200;
 const MAX_EPISODE = 999;
 const MAX_WANTED = 500;
-/** Episodes on the Home row. */
+/** Episodes on a Home row. */
 const ROW_SIZE = 30;
 
 /** @param {unknown} value */
@@ -55,17 +55,30 @@ function holidayRoutes({ store, scanner, watched, queue, now = Date.now }) {
   }
 
   // What the page needs on every visit: the season's icon, the question that is
-  // due, and the episodes for the Home row.
+  // due, and the episodes for the Home rows.
   router.get('/holidays', route(async (_req, res) => {
     const user = res.locals.user;
     const today = dayOf(now());
     const setting = await store.setting(user.id);
     const active = activeSeasons(today).filter((s) => wanted(s.id, setting));
-    const current = active[0] ?? null;
+    const current = active.find((s) => s.id === 'christmas') ?? active[0] ?? null;
     const settings = { ...setting, holidays: HOLIDAYS.map((h) => ({ id: h.id, name: h.name })) };
-    if (!current) return res.json({ current, active, question: null, row: [], scanning: 0, settings });
-    const { shows, scanning } = await listFor(user, current.id);
-    const there = shows.flatMap((s) => s.episodes.filter((e) => e.key && e.sure).map((e) => ({ ...e, showTitle: s.title })));
+    if (!current) return res.json({ current, active, question: null, rows: [], scanning: 0, settings });
+
+    /** @type {Map<string, Awaited<ReturnType<typeof listFor>> | null>} */
+    const lists = new Map();
+    /** @param {string} holiday */
+    const listOf = async (holiday) => {
+      if (!lists.has(holiday)) lists.set(holiday, await listFor(user, holiday).catch(() => null));
+      return lists.get(holiday);
+    };
+    const scanning = (await listOf(current.id))?.scanning ?? 0;
+
+    const rows = [];
+    for (const season of [current, ...active.filter((s) => s !== current && s.id === 'hanukkah')]) {
+      const there = ((await listOf(season.id))?.shows ?? []).flatMap((s) => s.episodes.filter((e) => e.key && e.sure).map((e) => ({ ...e, showTitle: s.title })));
+      if (there.length) rows.push({ holiday: season.id, name: season.name, episodes: there.slice(0, ROW_SIZE) });
+    }
 
     // Asked only once every show has been read, so the numbers in it are whole.
     /** @type {{ holiday: string, name: string, phase: string, daysUntil: number, id: string, have: number, missing: number } | null} */
@@ -74,8 +87,7 @@ function holidayRoutes({ store, scanner, watched, queue, now = Date.now }) {
       if (!season.phase) continue;
       const id = `${season.id}:${season.year}:${season.phase}`;
       if (await store.wasAsked(user.id, id)) continue;
-      const list = season === current ? shows : (await listFor(user, season.id)).shows;
-      const episodes = list.flatMap((s) => s.episodes.filter((e) => e.sure));
+      const episodes = ((await listOf(season.id))?.shows ?? []).flatMap((s) => s.episodes.filter((e) => e.sure));
       if (!episodes.length) continue;
       const have = episodes.filter((e) => e.key).length;
       // A week before is about adding: nothing to add, nothing to ask.
@@ -83,7 +95,7 @@ function holidayRoutes({ store, scanner, watched, queue, now = Date.now }) {
       question = { holiday: season.id, name: season.name, phase: season.phase, daysUntil: season.daysUntil, id, have, missing: episodes.length - have };
       break;
     }
-    res.json({ current, active, question, row: there.slice(0, ROW_SIZE), scanning, settings });
+    res.json({ current, active, question, rows, scanning, settings });
   }));
 
   // Claimed as it is shown, so one device asks and the others do not.
@@ -101,7 +113,7 @@ function holidayRoutes({ store, scanner, watched, queue, now = Date.now }) {
     res.json(await store.setSetting(res.locals.user.id, { off, offHolidays: [...new Set(offHolidays)] }));
   }));
 
-  // Which holidays one show has episodes for, for the buttons on its page.
+  // One show's holidays, for the buttons on its page. The owner gets those without episodes too, to add one by hand.
   router.get('/holidays/shows/:tmdbId', route(async (req, res) => {
     const id = intParam(req.params.tmdbId, 'show id');
     // Without Plex the buttons are still right; only what is there is not known, and they do not say.
@@ -111,7 +123,7 @@ function holidayRoutes({ store, scanner, watched, queue, now = Date.now }) {
       const { episodes, removed } = holidayEpisodes(scan ?? undefined, h.id, (await store.corrections(h.id))[id], library);
       return { id: h.id, name: h.name, count: episodes.length, removed: removed.length, inSeason: current.includes(h.id) };
     }));
-    res.json({ holidays: holidays.filter((h) => h.count || h.removed) });
+    res.json({ holidays: res.locals.user.role === 'owner' ? holidays : holidays.filter((h) => h.count) });
   }));
 
   router.get('/holidays/shows/:tmdbId/season/:season', route(async (req, res) => {
