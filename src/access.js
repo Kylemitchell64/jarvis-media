@@ -200,6 +200,9 @@ function createAccess({ mode, owners, members, tokenFile, now = Date.now, logger
     return writes;
   }
 
+  /** Resolves once every token save asked for so far has ended. A failed one counts as ended. */
+  const idle = () => writes.then(() => undefined, () => undefined);
+
   /**
    * @param {import('express').Request} req
    * @returns {Promise<User>}
@@ -249,6 +252,7 @@ function createAccess({ mode, owners, members, tokenFile, now = Date.now, logger
 
   return {
     mode,
+    idle,
 
     /**
      * Identify the caller and store it in res.locals.user. Mount on /api only:

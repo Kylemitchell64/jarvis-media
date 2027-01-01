@@ -50,10 +50,10 @@ test('release: a normal film, one in theaters, and an old one with thin dates', 
 });
 
 test('film search: episodes of a series are not the film', () => {
-  for (const name of ['Avengers.Secret.Wars.S04E17.1080p.WEB-DL', 'Avengers Secret Wars 4x17', 'Avengers.Secret.Wars.S04.1080p', 'Avengers Secret Wars Season 4', 'Avengers.Secret.Wars.S01-S05']) {
-    assert.equal(isSeriesRelease(name, 'Avengers: Secret Wars'), true, name);
+  for (const name of ['Avengers.Doomsday.S04E17.1080p.WEB-DL', 'Avengers Doomsday 4x17', 'Avengers.Doomsday.S04.1080p', 'Avengers Doomsday Season 4', 'Avengers.Doomsday.S01-S05']) {
+    assert.equal(isSeriesRelease(name, 'Avengers: Doomsday'), true, name);
   }
-  assert.equal(isSeriesRelease('Avengers.Secret.Wars.2027.1080p.WEB-DL.x264', 'Avengers: Secret Wars'), false);
+  assert.equal(isSeriesRelease('Avengers.Doomsday.2026.1080p.WEB-DL.x264', 'Avengers: Doomsday'), false);
   assert.equal(isSeriesRelease('Open.Season.2.2008.1080p.BluRay', 'Open Season 2'), false);
   assert.equal(isSeriesRelease('Season.2.2019.1080p', 'Season 2'), false, 'the title itself reads that way');
   assert.equal(isSeriesRelease('Season.2.S01E03.1080p', 'Season 2'), true);

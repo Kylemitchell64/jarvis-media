@@ -117,8 +117,10 @@ async function startApp({ upstream = () => undefined, env = {}, now, fileExists,
   const close = async ({ keepFiles = false } = {}) => {
     await new Promise((resolve) => server.close(resolve));
     // A write landing mid-delete would recreate the folder (ENOTEMPTY): the
-    // audit log writes after the response is sent, notifications on a timer.
+    // audit log writes after the response is sent, notifications on a timer,
+    // and a token's last use is saved without holding up its request.
     await services.audit.idle();
+    await services.access.idle();
     await services.notifier.close();
     if (!keepFiles) fs.rmSync(rootDir, { recursive: true, force: true });
   };
