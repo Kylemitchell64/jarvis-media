@@ -773,7 +773,7 @@ createApp({
     });
 
     // Why the open film cannot be had yet. Not said of one that is here or on its way.
-    const detailNotice = computed(() => (detail.value?.media_type === 'movie' && !detailOwned.value && !detailTorrents.value.length
+    const detailNotice = computed(() => (detail.value?.media_type === 'movie' && !detailOwned.value && !detailJellyfin.value && !detailTorrents.value.length
       ? releaseText(detail.value) : ''));
 
     const detailMissing = computed(() => detailSeasons.value.filter(s => s.missingList.length));
