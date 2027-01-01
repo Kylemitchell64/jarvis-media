@@ -111,6 +111,8 @@ it('on a title page the remote reaches Undo, and Back or an arrow returns to the
 }));
 
 it('a Library card held and added to My List is saved with its poster', () => onTv(async (page) => {
+  // The preview has no Movies folder, which the import box would report as a failed request.
+  await page.route('**/api/import', (r) => r.fulfill({ json: { folder: '', files: [] } }));
   await page.locator('.header button:has-text("Library")').first().click();
   await page.locator('.lib-card').first().dispatchEvent('contextmenu');
   await page.click('.hold-menu button:has-text("Add to My List")');

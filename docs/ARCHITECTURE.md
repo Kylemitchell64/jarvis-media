@@ -8,9 +8,9 @@ server.js ── src/app.js (createApp)
    guards: hostGuard → securityHeaders → express.json → originGuard → rate limit
    ├─ routes/catalog.js    /api/home, trending, popular, search, details, discover, now-playing, top-rated ─► src/tmdb.js ─► TMDB
    ├─ routes/downloads.js  /api/qbt/*, /api/library/*                                                ─► src/qbt.js  ─► qBittorrent :8080
-   ├─ routes/plex.js       /api/plex/library, owned, home, thumb, show, delete                       ─► src/plex.js ─► Plex :32400
-   ├─ routes/jellyfin.js   /api/jellyfin/library, thumb, item (read only)                            ─► src/jellyfin.js ─► Jellyfin :8096
-   └─ routes/system.js     /api/health, disk, notify/test, watchlist, tv   and   /tv.apk
+   ├─ routes/plex.js       /api/plex/library, owned, home, thumb, info, show, delete                 ─► src/plex.js ─► Plex :32400
+   ├─ routes/jellyfin.js   /api/jellyfin/library, thumb, item, info (read only)                      ─► src/jellyfin.js ─► Jellyfin :8096
+   └─ routes/system.js     /api/health, disk, notify/test, watchlist, ratings, tv   and   /tv.apk
    static: public/ (index.html, app.js, nav.js, style.css), /vendor/vue.js from node_modules
 ```
 
@@ -90,7 +90,7 @@ Vue 3 without a build step: `index.html` is the template, `app.js` the logic, `n
 - **Holding a title**: cards that open a title carry `v-hold` (`.out` on suggestions, which leave when turned down). `nav.js` tells a long press of OK or a finger, a right click or the menu key from a press, and `app.js` shows the menu. Such a card opens on release.
 - **Layers and Back**: every sheet, dialog and non-home tab is a layer. Opening one calls `pushLayer()` (a history entry); every close control calls `goBack()`. The browser Back button, Escape and the TV remote's Back all end up in `closeTop()`. Overlays carry `data-layer="N"`; the highest N is where arrow keys navigate.
 - **Focus**: anything clickable that is not a button needs `tabindex="0"` and `role="button"`; Enter and Space open it. `data-autofocus` marks what a layer focuses first (on a TV, and on a phone when a sheet opens). Focus returns to the opener when a layer closes, or to the card now in its place in the row.
-- **Arrows**: the template steers `nav.js` with attributes, not with code per page: `data-nav-bar` (header, notice, tab bar), `data-nav-row` (a row or grid of cards, which is re-entered on the card left), `data-nav-group` and `data-nav-side` (a section and its side buttons, which Up and Down pass by and Right reaches). Give a new row or side button the same.
+- **Arrows**: the template steers `nav.js` with attributes, not with code per page: `data-nav-bar` (header, notice, tab bar), `data-nav-row` (a row or grid of cards, which is re-entered on the card left), `data-nav-group` and `data-nav-side` (a section and its side buttons, which Up and Down pass by and Right reaches) and `data-nav-message` (a message with a button, such as Undo). Give a new row or side button the same.
 - **TV mode**: `nav.js` adds `html.tv` when the user agent is a TV, the Jarvis TV app, or the URL has `?tv=1`.
 - All `v-for` loops use a `<template v-for>` wrapper with `v-if` on the inner element.
 - On phones the header links are hidden; add new tabs to the bottom `.tabbar` as well.
