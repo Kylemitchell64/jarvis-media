@@ -4,9 +4,6 @@ What is being worked on, what comes after it, and what is only an idea so far. T
 
 A line is removed once it is released. To report a problem or suggest something, open an [issue](https://github.com/Kylemitchell64/jarvis-media/issues).
 
-## Next: finding and choosing
-
-
 ## Later
 
 - **Holiday episodes.** Shortly before a holiday, Jarvis offers the holiday episodes of the shows you watch, and asks again on the day. A seasonal icon in the header lists them, to add all at once, by show or one by one. A show's page gets a button for its holiday episodes too.
