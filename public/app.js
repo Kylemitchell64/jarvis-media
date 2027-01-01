@@ -1073,7 +1073,6 @@ createApp({
       else if (rm.show) closeRemove();
       else if (del.show) cancelDelete();
       else if (trailer.value) trailer.value = null;
-      else if (libItem.value) closeLibItem();
       else if (detail.value) closeDetail();
       else if (searchOpen.value) closeSearch();
       else if (tab.value !== 'home') { tab.value = 'home'; window.scrollTo(0, 0); }
@@ -1590,21 +1589,25 @@ createApp({
     function openHomeCard(card) {
       openPlexItem(card.libraryKey, card.kind, 'That title is no longer in the library');
     }
+    async function findPlexItem(key, kind) {
+      let data = library;
+      if (librarySource.value !== 'plex') data = tagLibrary('plex', await getJson('/api/plex/library'));
+      else if (!library.loaded) {
+        await loadLibrary();
+        if (!library.loaded) throw new Error(library.error || 'Could not reach Plex');
+      }
+      const find = () => (kind === 'movie' ? data.movies : data.shows).find(x => x.key === key);
+      let item = find();
+      if (!item && data === library) { // the home rows are newer than a Library opened a while ago
+        await loadLibrary();
+        if (library.error) throw new Error(library.error);
+        item = find();
+      }
+      return item;
+    }
     const openPlexItem = (key, kind, goneText) => once(`open:${key}`, async () => {
       try {
-        let data = library;
-        if (librarySource.value !== 'plex') data = tagLibrary('plex', await getJson('/api/plex/library'));
-        else if (!library.loaded) {
-          await loadLibrary();
-          if (!library.loaded) throw new Error(library.error || 'Could not reach Plex');
-        }
-        const find = () => (kind === 'movie' ? data.movies : data.shows).find(x => x.key === key);
-        let item = find();
-        if (!item && data === library) { // the home rows are newer than a Library opened a while ago
-          await loadLibrary();
-          if (library.error) throw new Error(library.error);
-          item = find();
-        }
+        const item = await findPlexItem(key, kind);
         if (item) openLibItem(item, kind);
         else showToast(goneText);
       } catch (err) {
@@ -1668,7 +1671,10 @@ createApp({
       if (libItem.value?.source !== source) return;
       const fresh = (libItem.value.kind === 'movie' ? data.movies : data.shows).find(x => x.key === libItem.value.key);
       if (fresh) libItem.value = { ...fresh, kind: libItem.value.kind, jellyfinUrl: libItem.value.jellyfinUrl };
-      else if (!del.show) { closeLibItem(); dropLayers(1); }
+      else if (!del.show) {
+        libItem.value = null;
+        if (!detail.value?.id) { closeDetail(); dropLayers(1); } // nothing else to show about it
+      }
     }
 
     let librarySeq = 0;
@@ -1735,14 +1741,38 @@ createApp({
       }
     }
 
+    // A title from the Library or the Plex rows: the same page as anywhere else.
+    // Without a TMDB match it says what Plex or Jellyfin says about it.
     function openLibItem(item, kind) {
-      for (const k of Object.keys(openSeasons)) delete openSeasons[k];
-      if (!libItem.value) pushLayer();
-      libItem.value = { ...item, kind };
-      document.body.style.overflow = 'hidden';
+      openDetail({
+        id: item.tmdbId || null, media_type: kind === 'show' ? 'tv' : 'movie',
+        title: item.title, name: item.title, release_date: item.year ? String(item.year) : '',
+      }, { ...item, kind });
+    }
+
+    // What the title's page says about the copy on disk.
+    const copy = reactive({ place: '', info: null });
+    function showCopy(item, request) {
+      libItem.value = item;
       if (item.source === 'jellyfin') findLibraryInJellyfin(item.key);
       else loadStorage(item.key);
+      const api = item.source === 'jellyfin' ? '/api/jellyfin' : '/api/plex';
+      getJson(`${api}/info/${encodeURIComponent(item.key)}`).then((info) => { if (request === detailRequest) copy.info = info; }).catch(() => {});
+      getJson(`/api/places?source=${item.source}`).then(({ choices, titles }) => {
+        if (request !== detailRequest) return;
+        const counts = titles[item.key] || {};
+        const on = choices.filter(c => counts[c.value] && !c.value.includes('+'));
+        copy.place = on.map(c => (item.kind === 'show' && on.length > 1 ? `${c.label} (${counts[c.value]} episodes)` : c.label)).join(', ');
+      }).catch(() => {});
     }
+    async function findCopy(type, id, request) {
+      const mine = owned[type === 'tv' ? 'shows' : 'movies'][id];
+      if (!mine) return;
+      const kind = type === 'tv' ? 'show' : 'movie';
+      const item = await findPlexItem(mine.key, kind).catch(() => null);
+      if (item && request === detailRequest && detail.value) showCopy({ ...item, kind }, request);
+    }
+    const plexKey = computed(() => (libItem.value?.source === 'plex' ? libItem.value.key : detailOwned.value?.key));
 
     const storage = reactive({ open: false });
     async function loadStorage(key) {
@@ -1771,11 +1801,6 @@ createApp({
         const stillOpen = libItem.value && libItem.value.key === key;
         if (stillOpen && /^https?:\/\//.test(data.url || '')) libItem.value = { ...libItem.value, jellyfinUrl: data.url };
       } catch { /* no button */ }
-    }
-
-    function closeLibItem() {
-      libItem.value = null;
-      if (!detail.value) document.body.style.overflow = '';
     }
 
     // "Get missing" on one season of the open show.
@@ -1853,26 +1878,6 @@ createApp({
         showToast(err.message);
       }
     });
-
-    // From a show in the Library: open its title page, where missing episodes can be fetched.
-    function openMissingFor(item) {
-      const entry = Object.entries(owned.shows).find(([, s]) => s.key === item.key);
-      if (!entry) return showToast("Couldn't match this show to TMDB, so missing episodes can't be checked.");
-      const id = Number(entry[0]);
-      // Opened from that show's title page ("Manage"): its page is right underneath.
-      if (detail.value?.id === id) { goBack(); return; }
-      closeLibItem();
-      dropLayers(1);
-      // Let the browser finish going back before the title page adds its own history entry.
-      setTimeout(() => openDetail({ id, media_type: 'tv', name: item.title }), 250);
-    }
-
-    // From a title's detail page: jump to the copy Plex has.
-    function manageOwned() {
-      const mine = detailOwned.value;
-      // Opens on top of the detail page; Back returns to it.
-      if (mine) openPlexItem(mine.key, mine.type === 'tv' ? 'show' : 'movie', 'Could not find it in the Plex library');
-    }
 
     // Delete targets. The title strings mirror the names server.js builds for each key.
     const pad2 = (n) => String(n).padStart(2, '0');
@@ -2102,7 +2107,7 @@ createApp({
           return;
         }
         const closeSheet = libItem.value?.key === del.target.key;
-        if (closeSheet) closeLibItem();
+        if (closeSheet) closeDetail();
         del.show = false;
         del.target = null;
         del.pin = '';
@@ -2195,7 +2200,10 @@ createApp({
       if (url) window.open(url, '_blank', 'noopener');
     }
 
-    async function openDetail(item) {
+    async function openDetail(item, onDisk) {
+      for (const k of Object.keys(openSeasons)) delete openSeasons[k];
+      libItem.value = null;
+      Object.assign(copy, { place: '', info: null });
       sourcesRequest += 1;
       sources.results = [];
       sources.loading = false;
@@ -2218,7 +2226,10 @@ createApp({
       detail.value = { ...item, media_type: type };
       detailLoading.value = true;
       document.body.style.overflow = 'hidden';
+      if (onDisk) showCopy(onDisk, request);
       if (!wasOpen) pushLayer();
+      if (!item.id) { detailLoading.value = false; return; }
+      if (!onDisk) findCopy(type, item.id, request);
       findInJellyfin(type, item.id, request);
       try {
         const res = await fetch(`/api/details/${type}/${item.id}`);
@@ -2254,11 +2265,12 @@ createApp({
       detailRequest += 1;
       sourcesRequest += 1;
       detail.value = null;
+      libItem.value = null;
       sources.results = [];
       sources.loading = false;
       sources.searchId = null; // stops any poll still running for this title
       sources.message = '';
-      if (!libItem.value) document.body.style.overflow = '';
+      document.body.style.overflow = '';
     }
 
     // Raised whenever the open title or the search changes, so a slow answer cannot land on another title.
@@ -2763,10 +2775,10 @@ createApp({
       openDetail, findSources, download, toggleSourceDetail,
       loadTorrents, refreshHotPicks, openBrowse, loadMoreBrowse,
       owned, library, disk, space, libItem, openSeasons, del, pinInput,
-      plexThumb, hideOwned, ownedLabel, detailOwned, airedSeasons, detailSeasons, detailMissing, getMissing, findSeason, catchUp, openMissingFor,
+      plexThumb, hideOwned, ownedLabel, detailOwned, airedSeasons, detailSeasons, detailMissing, getMissing, findSeason, catchUp,
       visibleSources, bestSource, hiddenSources, hiddenSingles, seasonResults, episodeChosen, toggleEpisode, partialPack, audioUnstated, checkAudio, shownSizeGB, showBundle, hasComplete, allSeasonsWanted, catchUpState, qualityNotice, setSeeding,
       sortedLibrary, libraryTotals, canFree, showCanFree, STALE_DAYS, formatRes, formatDate,
-      setTab, loadLibrary, openLibItem, manageOwned,
+      setTab, loadLibrary, openLibItem, copy, plexKey,
       confirmDelete,
       delMovie, delShow, delSeason, delEpisode, storage, openStorage,
       places, placeOptions, onPlace,

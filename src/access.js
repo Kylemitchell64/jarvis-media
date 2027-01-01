@@ -99,14 +99,14 @@ const RULES = [
   { methods: ['GET'], path: /^\/plex\/(library|owned|home|thumb|upcoming|recommendations)$/, roles: ['owner', 'member', 'agent'] },
   // Which computer and drive each title is on, without paths.
   { methods: ['GET'], path: /^\/places$/, roles: ['owner', 'member', 'agent'] },
-  { methods: ['GET'], path: /^\/plex\/playable\/[^/]+$/, roles: ['owner', 'member'] },
+  { methods: ['GET'], path: /^\/plex\/(playable|info)\/[^/]+$/, roles: ['owner', 'member'] },
   // At most, a member can open a title page on a TV in the house that is not
   // playing from this Plex server (a paused title is stopped first). Playback
   // from another source is not detected.
   { methods: ['POST'], path: /^\/plex\/show$/, roles: ['owner', 'member'] },
   // The same library from Jellyfin, for people who chose it. Read only: deleting stays Plex's.
   { methods: ['GET'], path: /^\/jellyfin\/(library|thumb)$/, roles: ['owner', 'member', 'agent'] },
-  { methods: ['GET'], path: /^\/jellyfin\/item\/[^/]+$/, roles: ['owner', 'member'] },
+  { methods: ['GET'], path: /^\/jellyfin\/(item|info)\/[^/]+$/, roles: ['owner', 'member'] },
   // Each person's own choice of library (Plex or Jellyfin).
   { methods: ['PUT'], path: /^\/me\/library$/, roles: ['owner', 'member'] },
   // Live TV. A stream can be read only by the person who started it.

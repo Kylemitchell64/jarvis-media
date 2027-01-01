@@ -345,6 +345,22 @@ function plexRoutes({ plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileE
     res.json({ ...start, machineId: id, watch });
   }));
 
+  // What a title's page says about the copy on disk. Nothing found is an empty answer.
+  router.get('/plex/info/:key', route(async (req, res) => {
+    const item = await libraryItem(itemKey(req.params.key)).catch((err) => {
+      if (err?.status === 404) return {};
+      throw err;
+    });
+    const media = item.Media?.[0] || {};
+    const subtitles = (media.Part?.[0]?.Stream || []).filter((/** @type {any} */ s) => s.streamType === 3).map((/** @type {any} */ s) => String(s.language || 'Unknown'));
+    res.json({
+      summary: String(item.summary || ''),
+      video: String(media.videoCodec || '').toUpperCase(),
+      audio: [String(media.audioCodec || '').toUpperCase(), media.audioChannels ? `${Number(media.audioChannels)}ch` : ''].filter(Boolean).join(' '),
+      subtitles: [...new Set(subtitles)],
+    });
+  }));
+
   // The TV app has just opened Plex: bring the player on that TV to the title.
   router.post('/plex/show', route(async (req, res) => {
     const key = itemKey(req.body?.key);

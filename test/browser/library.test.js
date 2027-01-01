@@ -429,3 +429,45 @@ describe('the place filter', () => {
     assert.equal(await page.locator('select.lib-place').count(), 0);
   }));
 });
+
+describe('one page for a downloaded title', () => {
+  const film = (/** @type {Record<string, any>} */ more) => ({ key: '100', title: 'Harbour Lights', year: 1990, tmdbId: 1000, size: 2 * GB, resolution: '1080', addedAt: 1700000000, lastViewedAt: 0, thumb: '', ...more });
+  const stub = async (/** @type {import('playwright-core').Page} */ page, /** @type {any} */ movie) => {
+    await play(page, '/api/import', () => ({ folder: '', files: [] }));
+    await play(page, '/api/plex/library', () => ({ movies: [movie], shows: [], canDelete: true }));
+    await play(page, '/api/plex/info/100', () => ({ summary: 'From Plex itself.', video: 'HEVC', audio: 'AC3 6ch', subtitles: ['English'] }));
+    await play(page, '/api/places', () => ({ choices: [{ value: 'drive', label: 'Den (external)', part: true, off: false }], titles: { 100: { drive: 1 } } }));
+    await page.route(/\/api\/storage\//, (r) => r.fulfill({ json: { where: '' } }));
+  };
+
+  it('is the searched title page with the copy on disk, and Delete is not the first button', () => onHome(async (page) => {
+    await stub(page, film({}));
+    await openHome(page, `${preview.url}/?tv=1`);
+    await openLibrary(page);
+    await page.click('.lib-card');
+    const sheet = page.locator('.detail-modal');
+    await sheet.locator('text=On Den (external)').waitFor();
+    await sheet.locator('.detail-cast').waitFor(); // TMDB's own
+    for (const text of ['Video: HEVC', 'Audio: AC3 6ch', 'Subtitles: English', 'Delete movie', '+ My List']) assert.equal(await sheet.locator(`text=${text}`).count(), 1, text);
+    await page.waitForFunction(() => document.activeElement?.textContent?.includes('Play in Plex'));
+  }));
+
+  it('shows what Plex says about a title that is not matched', () => onHome(async (page) => {
+    await stub(page, film({ tmdbId: null }));
+    await openHome(page, preview.url);
+    await openLibrary(page);
+    await page.click('.lib-card');
+    await page.locator('.detail-modal >> text=From Plex itself.').waitFor();
+    assert.equal(await page.locator('.detail-modal button:has-text("My List")').count(), 0);
+  }));
+
+  it('shows a member where it is, without a delete button', () => onHome(async (page) => {
+    await stub(page, film({}));
+    await play(page, '/api/me', () => ({ id: 'ts:m', name: 'Member', login: 'm', role: 'member', can: { download: false, delete: false, manage: false, watchlist: true, libraryChoice: true, request: true }, library: 'plex', access: { mode: 'tailscale' } }));
+    await openHome(page, preview.url);
+    await openLibrary(page);
+    await page.click('.lib-card');
+    await page.locator('.detail-modal >> text=On Den (external)').waitFor();
+    assert.equal(await page.locator('.detail-modal button:has-text("Delete")').count(), 0);
+  }));
+});

@@ -616,61 +616,6 @@
       </div>
     </div>
 
-    <!-- Library item sheet -->
-    <div class="detail-backdrop lib-backdrop" data-layer="2" v-if="libItem" @click.self="goBack">
-      <div class="detail-modal lib-sheet" role="dialog" aria-modal="true" :aria-label="libItem.title">
-        <button class="detail-close" @click="goBack" aria-label="Close">&times;</button>
-        <div class="lib-sheet-head">
-          <img v-if="libItem.thumb" class="lib-sheet-poster" :src="libThumb(libItem)" :alt="libItem.title">
-          <div class="lib-sheet-info">
-            <h2 class="lib-sheet-title">{{ libItem.title }}</h2>
-            <div class="lib-facts">
-              <span v-if="libItem.year">{{ libItem.year }}</span>
-              <span>{{ formatBytes(libItem.size) }}</span>
-              <span v-if="libItem.kind === 'movie' && libItem.resolution">{{ formatRes(libItem.resolution) }}</span>
-              <span v-if="libItem.kind === 'show'">{{ libItem.episodeCount }} episodes</span>
-            </div>
-            <div class="lib-facts dim">
-              <span>Added {{ formatDate(libItem.addedAt) }}</span>
-              <span v-if="libItem.source === 'plex'">Last watched {{ formatDate(libItem.lastViewedAt) }}</span>
-            </div>
-            <button v-if="libItem.source === 'plex'" class="btn btn-white btn-sm" data-autofocus @click="openInPlex(libItem.key)">&#9654; Play in Plex</button>
-            <button v-else-if="libItem.jellyfinUrl" class="btn btn-white btn-sm" data-autofocus @click="openInJellyfin(libItem.jellyfinUrl)">&#9654; Play in Jellyfin</button>
-            <button v-if="libItem.canDelete && can.delete && libItem.kind === 'movie'" class="btn btn-danger btn-sm" @click="delMovie(libItem)">Delete movie</button>
-            <button v-if="libItem.kind === 'show' && libItem.source === 'plex'" class="btn btn-accent btn-sm" @click="openMissingFor(libItem)">Missing episodes</button>
-            <button v-if="libItem.source === 'plex' && can.manage" class="btn btn-ghost btn-sm" @click="openStorage">Storage{{ storage.where ? ': ' + storage.where : '' }}</button>
-            <button v-if="libItem.canDelete && can.delete && libItem.kind === 'show'" class="btn btn-danger btn-sm" @click="delShow(libItem)">Delete whole show</button>
-          </div>
-        </div>
-
-        <div class="lib-seasons" v-if="libItem.kind === 'show'">
-          <template v-for="sn in libItem.seasons" :key="sn.key">
-            <div v-if="sn.episodes.length" class="lib-season">
-              <div class="lib-season-row" tabindex="0" role="button" :aria-expanded="openSeasons[sn.key] ? 'true' : 'false'" @click="openSeasons[sn.key] = !openSeasons[sn.key]">
-                <span class="lib-chevron" :class="{ open: openSeasons[sn.key] }">&#9656;</span>
-                <span class="lib-season-name">{{ sn.title }}</span>
-                <span class="lib-season-meta">{{ sn.episodes.length }} ep · {{ formatBytes(sn.size) }}</span>
-                <button v-if="libItem.canDelete && can.delete" class="btn btn-danger-ghost btn-sm" @click.stop="delSeason(libItem, sn)">Delete</button>
-              </div>
-              <div v-if="openSeasons[sn.key]" class="lib-episodes">
-                <template v-for="e in sn.episodes" :key="e.key">
-                  <div v-if="e" class="lib-episode">
-                    <span class="lib-ep-num">E{{ e.index }}</span>
-                    <span class="lib-ep-title">{{ e.title }}</span>
-                    <span class="lib-ep-seen" v-if="e.watched" title="Watched">&#10003;</span>
-                    <span class="lib-ep-size">{{ formatBytes(e.size) }}</span>
-                    <button v-if="libItem.canDelete && can.delete" class="lib-ep-del" @click="delEpisode(libItem, sn, e)" :aria-label="'Delete episode ' + e.index">&times;</button>
-                  </div>
-                </template>
-              </div>
-            </div>
-          </template>
-        </div>
-        <div class="lib-note" v-if="libItem.source === 'plex' && !libItem.canDelete && can.delete">Deleting is off. Add DELETE_PIN to .env on the PC to turn it on.</div>
-        <div class="lib-note" v-if="libItem.source === 'jellyfin' && isTvApp">Play it in the Jellyfin app on this TV.</div>
-      </div>
-    </div>
-
     <!-- Removing an unfinished download: warn that the partial file is deleted -->
     <div class="confirm-backdrop" data-layer="4" v-if="rm.show && rm.torrent" @click.self="goBack">
       <form class="confirm-box" role="dialog" aria-modal="true" aria-labelledby="rm-title" @submit.prevent="confirmRemove">
@@ -731,7 +676,7 @@
 
     <div class="detail-backdrop" data-layer="1" v-if="detail" @click.self="goBack">
       <div class="detail-modal" role="dialog" aria-modal="true" :aria-label="detail.title || detail.name">
-        <div class="detail-hero" :style="{ backgroundImage: 'url(' + backdrop(detail.backdrop_path) + ')' }">
+        <div class="detail-hero" :style="{ backgroundImage: 'url(' + (backdrop(detail.backdrop_path) || (libItem ? libThumb(libItem) : '')) + ')' }">
           <button class="detail-close" @click="goBack" aria-label="Close">&times;</button>
         </div>
         <div class="detail-body">
@@ -744,7 +689,7 @@
             <span class="detail-tag" v-if="detailRating">{{ detailRating }}</span>
           </div>
           <div v-if="detailLoading && !detail.genres"><span class="sk-sr" role="status">Loading details…</span><div aria-hidden="true"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line short"></div></div></div>
-          <p class="detail-overview">{{ detail.overview }}</p>
+          <p class="detail-overview">{{ detail.overview || copy.info?.summary }}</p>
           <div class="detail-genres" v-if="detail.genres">
             Genres: <span>{{ detail.genres.map(g => g.name).join(', ') }}</span>
           </div>
@@ -753,13 +698,13 @@
           </div>
 
           <div class="detail-actions">
-            <button v-if="detailOwned" class="btn btn-white" data-autofocus @click="openInPlex(detailOwned.key)">&#9654; Play in Plex</button>
-            <button v-if="detailJellyfin" class="btn btn-gray" @click="openInJellyfin(detailJellyfin)">&#9654; Play in Jellyfin</button>
+            <button v-if="plexKey" class="btn btn-white" data-autofocus @click="openInPlex(plexKey)">&#9654; Play in Plex</button>
+            <button v-if="libItem?.jellyfinUrl || detailJellyfin" :class="['btn', plexKey ? 'btn-gray' : 'btn-white']" :data-autofocus="plexKey ? null : ''" @click="openInJellyfin(libItem?.jellyfinUrl || detailJellyfin)">&#9654; Play in Jellyfin</button>
             <button v-if="trailerKey" class="btn btn-gray" @click="openTrailer">Trailer</button>
-            <button class="btn btn-gray" @click="toggleMyList(detail, detail.media_type)">
+            <button v-if="detail.id" class="btn btn-gray" @click="toggleMyList(detail, detail.media_type)">
               {{ inMyList(detail, detail.media_type) ? '&#10003; In My List' : '+ My List' }}
             </button>
-            <button v-if="can.request && !detailOwned" class="btn btn-gray" @click="toggleRequest(detail, detail.media_type)">{{ requestButton }}</button>
+            <button v-if="can.request && detail.id && !detailOwned && !libItem" class="btn btn-gray" @click="toggleRequest(detail, detail.media_type)">{{ requestButton }}</button>
           </div>
           <!-- A request waiting for the owner -->
           <div class="request-box" v-if="can.manage && titleRequest">
@@ -776,18 +721,24 @@
           </div>
           <div class="detail-genres" v-if="providers.length">Streaming on: <span>{{ providers.join(', ') }}</span> <small>(JustWatch)</small></div>
 
-          <!-- Already in Plex -->
-          <div class="owned-box" v-if="detailOwned">
+          <!-- The copy on disk -->
+          <div class="owned-box" v-if="detailOwned || libItem">
             <div class="owned-head">
               <span class="owned-tick">&#10003;</span>
-              <span v-if="detailOwned.type === 'movie'">
-                In your library<template v-if="detailOwned.size"> · {{ formatBytes(detailOwned.size) }}</template><template v-if="detailOwned.resolution"> · {{ formatRes(detailOwned.resolution) }}</template>
+              <span v-if="detail.media_type === 'movie'">
+                In your library<template v-if="(libItem || detailOwned).size"> · {{ formatBytes((libItem || detailOwned).size) }}</template><template v-if="(libItem || detailOwned).resolution"> · {{ formatRes((libItem || detailOwned).resolution) }}</template>
               </span>
               <span v-else>
-                In your library: {{ detailOwned.have }}<template v-if="detailOwned.aired"> of {{ detailOwned.aired }} aired</template> episodes
+                In your library: <template v-if="detailOwned">{{ detailOwned.have }}<template v-if="detailOwned.aired"> of {{ detailOwned.aired }} aired</template></template><template v-else>{{ libItem.episodeCount }}</template> episodes<template v-if="libItem?.size"> · {{ formatBytes(libItem.size) }}</template>
               </span>
               <button v-if="can.download && detailMissing.length" class="btn btn-accent btn-sm owned-manage" @click="catchUp" :disabled="!canAdd || busy.has('catchup')">{{ busy.has('catchup') ? 'Starting…' : 'Catch up' }}</button>
-              <button class="btn btn-ghost btn-sm" :class="{ 'owned-manage': !detailMissing.length }" @click="manageOwned">Manage</button>
+            </div>
+            <div class="disk-facts" v-if="libItem">
+              <div v-if="copy.place">On {{ copy.place }}</div>
+              <div v-if="copy.info?.video">Video: {{ copy.info.video }}</div>
+              <div v-if="copy.info?.audio">Audio: {{ copy.info.audio }}</div>
+              <div v-if="copy.info?.subtitles.length">Subtitles: {{ copy.info.subtitles.join(', ') }}</div>
+              <div>Added {{ formatDate(libItem.addedAt) }}<template v-if="libItem.source === 'plex'"> · Last watched {{ formatDate(libItem.lastViewedAt) }}</template></div>
             </div>
             <div class="owned-seasons" v-if="detailSeasons.length">
               <template v-for="s in detailSeasons" :key="s.number">
@@ -799,6 +750,38 @@
                 </div>
               </template>
             </div>
+            <template v-if="libItem">
+              <div class="disk-actions">
+                <button v-if="libItem.source === 'plex' && can.manage" class="btn btn-ghost btn-sm" @click="openStorage">Storage{{ storage.where ? ': ' + storage.where : '' }}</button>
+                <button v-if="libItem.canDelete && can.delete && libItem.kind === 'movie'" class="btn btn-danger btn-sm" @click="delMovie(libItem)">Delete movie</button>
+                <button v-if="libItem.canDelete && can.delete && libItem.kind === 'show'" class="btn btn-danger btn-sm" @click="delShow(libItem)">Delete whole show</button>
+              </div>
+              <div class="lib-seasons" v-if="libItem.kind === 'show'">
+                <template v-for="sn in libItem.seasons" :key="sn.key">
+                  <div v-if="sn.episodes.length" class="lib-season">
+                    <div class="lib-season-row" tabindex="0" role="button" :aria-expanded="openSeasons[sn.key] ? 'true' : 'false'" @click="openSeasons[sn.key] = !openSeasons[sn.key]">
+                      <span class="lib-chevron" :class="{ open: openSeasons[sn.key] }">&#9656;</span>
+                      <span class="lib-season-name">{{ sn.title }}</span>
+                      <span class="lib-season-meta">{{ sn.episodes.length }} ep · {{ formatBytes(sn.size) }}</span>
+                      <button v-if="libItem.canDelete && can.delete" class="btn btn-danger-ghost btn-sm" @click.stop="delSeason(libItem, sn)">Delete</button>
+                    </div>
+                    <div v-if="openSeasons[sn.key]" class="lib-episodes">
+                      <template v-for="e in sn.episodes" :key="e.key">
+                        <div v-if="e" class="lib-episode">
+                          <span class="lib-ep-num">E{{ e.index }}</span>
+                          <span class="lib-ep-title">{{ e.title }}</span>
+                          <span class="lib-ep-seen" v-if="e.watched" title="Watched">&#10003;</span>
+                          <span class="lib-ep-size">{{ formatBytes(e.size) }}</span>
+                          <button v-if="libItem.canDelete && can.delete" class="lib-ep-del" @click="delEpisode(libItem, sn, e)" :aria-label="'Delete episode ' + e.index">&times;</button>
+                        </div>
+                      </template>
+                    </div>
+                  </div>
+                </template>
+              </div>
+              <div class="lib-note" v-if="libItem.source === 'plex' && !libItem.canDelete && can.delete">Deleting is off. Add DELETE_PIN to .env on the PC to turn it on.</div>
+              <div class="lib-note" v-if="libItem.source === 'jellyfin' && isTvApp">Play it in the Jellyfin app on this TV.</div>
+            </template>
           </div>
 
           <!-- Already in qBittorrent: show its progress instead of offering it again -->
@@ -828,7 +811,7 @@
             </div>
           </div>
 
-          <button v-if="can.download && (detailTorrents.length || detailOwned)" class="btn btn-ghost btn-sm" @click="findSources" :disabled="sources.loading">
+          <button v-if="can.download && (detailTorrents.length || detailOwned || libItem)" class="btn btn-ghost btn-sm" @click="findSources" :disabled="sources.loading">
             {{ sources.loading ? 'Searching...' : 'Find another version' }}
           </button>
           <button v-else-if="can.download" class="btn btn-accent" @click="findSources" :disabled="sources.loading">

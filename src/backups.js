@@ -420,7 +420,7 @@ function createBackups({
       { value: its.map((p) => p.id).join('+'), label, part: false, off: its.every((p) => !p.online), ids: its.map((p) => p.id) },
       ...(its.length > 1 ? its.map((p) => ({ value: p.id, label: p.name, part: true, off: !p.online, ids: [p.id] })) : []),
     ]);
-    const leaves = source === 'jellyfin'
+    const leaves = !choices.length ? [] : source === 'jellyfin'
       ? ((await jellyfinFiles?.()) || []).map(({ title, files }) => ({ title, on: files.map(placeOf) }))
       : (await libraries()).flatMap((library) => library.items.map((item) => ({ title: titleKey(item), on: drives.filter((p) => isThere(item, p, library)).map((p) => p.id) })));
     /** @type {Record<string, Record<string, number>>} */
