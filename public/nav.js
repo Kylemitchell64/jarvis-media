@@ -5,9 +5,18 @@
  * (spatial navigation), Enter or Space activates it. This is what makes the site usable
  * with a TV remote's D-pad; it also works with a keyboard on a computer.
  *
+ * The template steers it with attributes, not with code per page:
+ *   data-nav-bar    a fixed bar (header, tab bar): Up and Down reach it only when
+ *                   nothing else lies that way; Down from "top" goes to the first item
+ *   data-nav-row    a row or grid of cards: coming back returns to the card left
+ *   data-nav-group  a section with its own side buttons
+ *   data-nav-side   a side button (Clear, See all): Up and Down pass it by, and
+ *                   Right from the end of the section's first row reaches it
+ *
  * Exposes window.JarvisNav:
  *   isTV          true on a TV (the Jarvis TV app, a TV browser, or ?tv=1)
  *   focusFirst()  focus the first sensible element in the current layer
+ *   bookmark()    note where focus is; the function it returns goes back there
  *   motion        'auto' when the person asks for reduced motion, else 'smooth'
  *   back          set by app.js; called by the TV app when Back is pressed
  */
@@ -19,6 +28,12 @@
   const ROW_TOLERANCE = 40;
   /** How far one press scrolls the server log, in pixels. */
   const LOG_STEP = 120;
+  const BAR = '[data-nav-bar]';
+  const ROW = '[data-nav-row]';
+  const GROUP = '[data-nav-group]';
+  const SIDE = '[data-nav-side]';
+  /** How hard a scroll is pulled to its target, per second. About a quarter second for one press. */
+  const PULL = 18;
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 
   const params = new URLSearchParams(location.search);
@@ -49,11 +64,116 @@
     });
   }
 
+  // A held button asks for a new place many times a second. One motion per
+  // scroller follows the newest target; a smooth scroll per press would keep
+  // interrupting the last one, which shows as stutter and doubled posters.
+  /** @type {Map<Element, Record<string, {at: number, speed: number, to: number, seen: number}>>} */
+  const glides = new Map();
+  let frame = 0;
+  let then = 0;
+
+  function glide(now) {
+    const dt = then ? Math.min((now - then) / 1000, 0.05) : 1 / 60;
+    then = now;
+    const fade = Math.exp(-PULL * dt);
+    for (const [box, axes] of glides) {
+      for (const [key, g] of Object.entries(axes)) {
+        // Something else scrolled it, or it is gone: let go.
+        if (!box.isConnected || Math.abs(box[key] - g.seen) > 1) { delete axes[key]; continue; }
+        // A critically damped spring: eases in and out, and keeps its speed when the target moves on.
+        const off = g.at - g.to;
+        const pull = (g.speed + PULL * off) * dt;
+        g.at = g.to + (off + pull) * fade;
+        g.speed = (g.speed - PULL * pull) * fade;
+        const done = Math.abs(g.at - g.to) < 0.5 && Math.abs(g.speed) < 10;
+        box[key] = done ? g.to : g.at;
+        g.seen = box[key];
+        if (done) delete axes[key];
+      }
+      if (!Object.keys(axes).length) glides.delete(box);
+    }
+    frame = glides.size ? requestAnimationFrame(glide) : 0;
+    if (!frame) then = 0;
+  }
+
+  /** Bring an element to the middle of everything that scrolls around it. */
+  function center(el) {
+    // Off the TV the rows snap, and the browser's own scrolling handles that.
+    if (!isTV || motion === 'auto') {
+      el.scrollIntoView({ block: 'center', inline: 'center', behavior: motion });
+      return;
+    }
+    const root = document.documentElement;
+    const rect = el.getBoundingClientRect();
+    /** What the inner scrollers will move it by, so the outer ones aim at where it will be. */
+    const moved = { x: 0, y: 0 };
+    for (let box = el.parentElement; box; box = box.parentElement) {
+      if (box === document.body) continue;
+      const style = getComputedStyle(box);
+      const view = box === root ? { left: 0, top: 0, width: root.clientWidth, height: root.clientHeight } : box.getBoundingClientRect();
+      for (const [axis, key, size, full, start, end, overflow] of [
+        ['x', 'scrollLeft', 'width', 'scrollWidth', 'Left', 'Right', style.overflowX],
+        ['y', 'scrollTop', 'height', 'scrollHeight', 'Top', 'Bottom', style.overflowY],
+      ]) {
+        const most = box[full] - (size === 'width' ? box.clientWidth : box.clientHeight);
+        if (most <= 0 || (box !== root && !/auto|scroll/.test(overflow))) continue;
+        const before = parseFloat(style[`scrollPadding${start}`]) || 0;
+        const after = parseFloat(style[`scrollPadding${end}`]) || 0;
+        const middle = view[start.toLowerCase()] + before + (view[size] - before - after) / 2;
+        const from = box[key];
+        const to = Math.round(Math.min(most, Math.max(0, from + rect[start.toLowerCase()] - moved[axis] + rect[size] / 2 - middle)));
+        moved[axis] += to - from;
+        const axes = glides.get(box) || {};
+        const g = axes[key];
+        if (g) g.to = to;
+        else if (to !== Math.round(from)) axes[key] = { at: from, speed: 0, to, seen: from };
+        if (Object.keys(axes).length) glides.set(box, axes);
+      }
+      if (style.position === 'fixed') break; // a sheet: the page under it stays
+    }
+    if (glides.size && !frame) frame = requestAnimationFrame(glide);
+  }
+
   function focus(el) {
     el.focus({ preventScroll: true });
-    if (!el.closest('.header, .tabbar')) {
-      el.scrollIntoView({ block: 'center', inline: 'center', behavior: motion });
-    }
+    if (!el.closest(BAR)) center(el);
+  }
+
+  /** A side button steps aside only while its section has something else to land on. */
+  function isSide(el, all) {
+    if (!el.matches(SIDE)) return false;
+    const group = el.closest(GROUP);
+    return Boolean(group) && all.some((other) => !other.matches(SIDE) && group.contains(other));
+  }
+
+  /** The first thing on the page itself, in reading order. */
+  const firstItem = (all) => all.find((el) => !el.closest(BAR) && !isSide(el, all));
+
+  // The card each row was left on, and what the row held then.
+  /** @type {WeakMap<Element, {card: Element, cards: Element[]}>} */
+  const memory = new WeakMap();
+  const cardsIn = (row) => [...row.querySelectorAll(FOCUSABLE)];
+
+  function note(el) {
+    const row = el.closest(ROW);
+    if (row) memory.set(row, { card: el, cards: cardsIn(row) });
+  }
+
+  /** The card to enter a row on: the one left there, unless the row has changed since. */
+  function entry(pick, all) {
+    const row = pick.closest(ROW);
+    const was = row && memory.get(row);
+    if (!was || !all.includes(was.card)) return pick;
+    const cards = cardsIn(row);
+    if (cards.length !== was.cards.length || cards.some((card, i) => card !== was.cards[i])) return pick;
+    // A grid has several lines: do not jump past the one being entered.
+    return Math.abs(was.card.getBoundingClientRect().top - pick.getBoundingClientRect().top) <= ROW_TOLERANCE ? was.card : pick;
+  }
+
+  function goTo(el) {
+    focus(el);
+    note(el);
+    return true;
   }
 
   function focusFirst() {
@@ -61,7 +181,7 @@
     const preferred = [...scope().querySelectorAll('[data-autofocus]')].find((el) => all.includes(el));
     // Prefer real content over the header and over a sheet's close button. A text box is
     // only focused when marked: focusing one opens the on-screen keyboard on a phone.
-    const inContent = all.find((el) => !el.closest('.header, .tabbar') && !el.classList.contains('detail-close') && !el.matches('input, select, textarea'));
+    const inContent = firstItem(all.filter((el) => !el.classList.contains('detail-close') && !el.matches('input, select, textarea')));
     const target = preferred || inContent || all[0];
     // On a phone, focusing a sheet must not scroll the page under it.
     if (target && isTV) focus(target);
@@ -84,7 +204,30 @@
     left = null;
     trail = [];
     for (let el = event.target; el && el !== document.body; el = el.parentElement) trail.push(el);
+    if (event.target !== document.body) note(event.target);
   });
+
+  /**
+   * Where focus is now, to come back to when a sheet closes. If that element is
+   * gone by then, its neighbour at the same place in the row takes it.
+   * @returns {() => void}
+   */
+  function bookmark() {
+    const el = /** @type {HTMLElement | null} */ (document.activeElement);
+    const row = el?.closest(ROW);
+    const at = row ? cardsIn(row).indexOf(el) : -1;
+    return () => {
+      let to = el && el !== document.body && el.isConnected ? el : null;
+      if (!to && at >= 0 && row.isConnected) {
+        const cards = cardsIn(row);
+        to = /** @type {HTMLElement} */ (cards[Math.min(at, cards.length - 1)]) || null;
+      }
+      if (!to) { if (isTV) focusFirst(); return; }
+      to.focus({ preventScroll: true });
+      const box = to.getBoundingClientRect();
+      if (isTV && !to.closest(BAR) && (box.bottom <= 0 || box.top >= window.innerHeight)) center(to);
+    };
+  }
 
   /** The place focus was lost from: the element itself, or what is left around it. */
   function lostPlace() {
@@ -140,15 +283,25 @@
     const sign = direction === 'right' || direction === 'down' ? 1 : -1;
     const fromCenter = { x: from.left + from.width / 2, y: from.top + from.height / 2 };
 
+    note(current);
+    const inBar = current.closest(BAR);
+
     if (!horizontal) {
+      if (inBar?.dataset.navBar === 'top' && direction === 'down') {
+        const first = firstItem(all);
+        if (first) return goTo(first);
+      }
       // Up/down go to the nearest row first, then to the item in it closest
       // to where focus is. Scoring every item at once used to skip a short row
       // (My List with one poster at the far left) for a fuller row below it.
-      const ahead = all.filter((el) => {
-        if (el === current) return false;
+      let ahead = all.filter((el) => {
+        if (el === current || isSide(el, all)) return false;
         const r = el.getBoundingClientRect();
         return (r.top + r.height / 2 - fromCenter.y) * sign > 1;
       });
+      // A fixed bar lies over rows that are still scrolling past it, so it comes last.
+      const content = ahead.filter((el) => !el.closest(BAR));
+      if (!inBar && content.length) ahead = content;
       if (!ahead.length) return false;
       const gap = (/** @type {DOMRect} */ r) => Math.max(0, sign > 0 ? r.top - from.bottom : from.top - r.bottom);
       const nearest = Math.min(...ahead.map((el) => gap(el.getBoundingClientRect())));
@@ -164,8 +317,8 @@
         }
       }
       if (!pick) return false;
-      focus(pick);
-      return true;
+      const row = pick.closest(ROW);
+      return goTo(row && row !== current.closest(ROW) ? entry(pick, all) : pick);
     }
 
     // Left/right: the nearest item in the same row; never jump to another row.
@@ -182,9 +335,26 @@
         best = el;
       }
     }
-    if (!best) return false;
-    focus(best);
-    return true;
+    if (best) return goTo(best);
+    return sideways(current, direction, all);
+  }
+
+  /** Right past the end of a section's first row reaches its side button, and Left goes back. */
+  function sideways(current, direction, all) {
+    const leaving = direction === 'left' && isSide(current, all);
+    if (!leaving && (direction !== 'right' || isSide(current, all))) return false;
+    for (let group = current.closest(GROUP); group; group = group.parentElement?.closest(GROUP)) {
+      const inside = all.filter((el) => group.contains(el));
+      const side = inside.find((el) => el.matches(SIDE) && el.closest(GROUP) === group);
+      if (!side) continue;
+      const main = inside.filter((el) => !el.matches(SIDE));
+      if (!main.length) return false;
+      const top = Math.min(...main.map((el) => el.getBoundingClientRect().top));
+      const line = main.filter((el) => el.getBoundingClientRect().top <= top + ROW_TOLERANCE);
+      if (leaving) return goTo(entry(line[line.length - 1], all));
+      return line.includes(current) ? goTo(side) : false;
+    }
+    return false;
   }
 
   const ARROWS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
@@ -224,5 +394,5 @@
     }
   });
 
-  window.JarvisNav = { isTV, focusFirst, move, motion, back: null };
+  window.JarvisNav = { isTV, focusFirst, bookmark, move, motion, back: null };
 })();
