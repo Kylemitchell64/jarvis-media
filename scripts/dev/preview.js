@@ -271,6 +271,7 @@ async function startPreview({ root = path.join(__dirname, '..', '..'), port = 0,
     if (url.pathname.endsWith('/sync/maindata')) return json(qbt.sync);
     if (url.pathname.endsWith('/torrents/info')) return json(qbt.list);
     if (url.pathname.endsWith('/auth/login')) return new Response('Ok.');
+    if (url.pathname.endsWith('/app/version')) return new Response('v5.0.0'); // /api/health reads it
     if (url.pathname.startsWith('/api/v2/')) return json({});
     throw new TypeError('fetch failed');
   };
