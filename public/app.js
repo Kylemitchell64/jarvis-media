@@ -37,8 +37,17 @@ const loadPart = (name, made) => new Promise((resolve, reject) => {
 });
 const LiveTv = Vue.defineAsyncComponent(() => loadPart('livetv', 'JarvisLiveTv'));
 
+// v-hold="title" lets a title be held (nav.js); .out marks a suggestion, which leaves when turned down.
+const holdTitle = (el, { value, modifiers }) => {
+  el.jarvisTitle = value;
+  el.toggleAttribute('data-hold', !!value);
+  el.toggleAttribute('data-out', !!modifiers.out);
+};
+const LEAVE_MS = 250;
+
 createApp({
   components: { LiveTv },
+  directives: { hold: holdTitle },
   setup() {
     const liveOn = ref(false);
     function watchLive() {
@@ -74,7 +83,7 @@ createApp({
     const qbt = reactive({ connected: false, version: '' });
     // The WARP tunnel for torrents and searches: 'on', 'off', 'unconfigured' (no dot), or '' (not checked yet).
     const vpn = reactive({ state: '' });
-    const toast = reactive({ show: false, message: '', error: false });
+    const toast = reactive({ show: false, message: '', error: false, undo: null });
     const loading = reactive({ trendingMovies: true, trendingTV: true, popularMovies: true });
 
     const hotPicks = ref([]);
@@ -605,7 +614,9 @@ createApp({
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Could not save that');
         await loadRatings();
-        loadHome();
+        // Taking a thumb down back brings the title into the rows again. A new one
+        // only hides it: reading the rows now would move them under the selection.
+        if (again && value === 'down') loadHome();
         loadRecommended();
       } catch (err) {
         showToast(err.message);
@@ -1052,12 +1063,13 @@ createApp({
     // early by the previous one's. Failures get the error style.
     let toastTimer = null;
     const FAILURE = /^(failed|error|could not|couldn't|not enough|too many|wrong pin)|refused|expired|offline/i;
-    function showToast(msg) {
+    function showToast(msg, undo = null) {
+      toast.undo = undo;
       toast.message = msg;
       toast.error = FAILURE.test(msg);
       toast.show = true;
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => { toast.show = false; }, toast.error ? 5000 : 3000);
+      toastTimer = setTimeout(() => { toast.show = false; }, undo ? 8000 : toast.error ? 5000 : 3000);
     }
 
     function formatBytes(bytes) {
@@ -1067,6 +1079,58 @@ createApp({
       const i = Math.floor(Math.log(bytes) / Math.log(k));
       return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
     }
+
+    // --- Holding a title ---
+    // What a Library or Plex card is, as the rest of the page names a title.
+    // Without a TMDB match its menu has Details only.
+    const held = (item, type, more) => ({ ...item, media_type: type, ...more });
+    const heldCopy = (item, kind) => ({ id: item.tmdbId, media_type: kind === 'show' ? 'tv' : 'movie', title: item.title, release_date: item.year ? String(item.year) : '' });
+    const heldCard = (card) => {
+      const type = card.kind === 'show' ? 'tv' : 'movie';
+      const id = Object.entries(owned[type === 'tv' ? 'shows' : 'movies']).find(([, mine]) => mine.key === card.libraryKey)?.[0];
+      return { id: Number(id) || null, media_type: type, title: card.title };
+    };
+    const holding = ref(null);
+    let afterHold = null;
+    document.addEventListener('jarvis-hold', (event) => {
+      const el = event.target;
+      if (holding.value) return;
+      el.focus({ preventScroll: true }); // where Back returns to
+      holding.value = { el, item: el.jarvisTitle, type: el.jarvisTitle.media_type };
+      pushLayer();
+    });
+    function closeHold() {
+      holding.value = null;
+      if (afterHold) setTimeout(afterHold); // once the card has the focus again
+      afterHold = null;
+    }
+    function holdThen(run) {
+      const what = holding.value;
+      if (!what || afterHold) return;
+      afterHold = () => run(what);
+      goBack();
+    }
+    const holdList = () => holdThen(({ item, type }) => toggleMyList(item, type));
+    const holdUp = () => holdThen(({ item, type }) => rate(item, type, 'up'));
+    const holdDetails = () => holdThen(({ el }) => el.click());
+    const holdDislike = () => holdThen(async ({ el, item, type }) => {
+      if (thumbOf(item, type) === 'down') return rate(item, type, 'down'); // "Recommend again"
+      const leaves = el.hasAttribute('data-out');
+      const row = leaves ? [...el.parentElement.querySelectorAll(':scope > [data-hold]')] : [];
+      const next = row[row.indexOf(el) + 1] || row[row.indexOf(el) - 1];
+      if (leaves) {
+        el.classList.add('card-leaving');
+        await new Promise((resolve) => setTimeout(resolve, LEAVE_MS));
+      }
+      await rate(item, type, 'down');
+      el.classList.remove('card-leaving'); // still there when saving failed
+      if (thumbOf(item, type) !== 'down') return;
+      showToast('Not recommended any more', () => rate(item, type, 'down'));
+      await nextTick();
+      if (!leaves) return;
+      if (next?.isConnected) next.focus();
+      else if (isTV) JarvisNav.focusFirst();
+    });
 
     // --- Back handling ---
     // Every sheet, dialog and non-home tab is a "layer". Opening one adds a
@@ -1101,6 +1165,7 @@ createApp({
     // Close whatever is on top. Returns false when there was nothing to close.
     function closeTop() {
       if (window.JarvisStorage?.close());
+      else if (holding.value) closeHold();
       else if (liveOn.value) liveOn.value = false;
       else if (guide.open) closeGuide();
       else if (about.open) about.open = false;
@@ -2824,6 +2889,7 @@ createApp({
       delMovie, delShow, delSeason, delEpisode, storage, openStorage,
       places, placeOptions, onPlace,
       thumbOf, rate, turnedDown, turnedDownKeys,
+      held, heldCopy, heldCard, holding, holdList, holdUp, holdDislike, holdDetails,
       health, notice, plexHome, myList, trailer, trailerKey, providers, freeProviders,
       heroPool, heroIndex, heroGo, heroLoading, heroHold, homeFailed, offline, loadHome, detailLoading,
       goBack, inMyList, toggleMyList, openInPlex, plexNote, openHomeCard, openTrailer, detailJellyfin, openInJellyfin,

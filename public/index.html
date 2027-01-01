@@ -130,11 +130,11 @@
             </div>
             <p class="hero-overview">{{ hero.overview }}</p>
             <div class="hero-actions">
-              <button class="btn btn-white" @click="openDetail(hero)">
+              <button class="btn btn-white" @click="openDetail(hero)" v-hold="hero">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg>
                 More Info
               </button>
-              <button class="btn btn-gray" @click="openDetail(hero)">
+              <button class="btn btn-gray" @click="openDetail(hero)" v-hold="hero">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
                 Details
               </button>
@@ -169,7 +169,7 @@
           </div>
           <div class="row-scroll">
             <template v-for="m in libraryMatches" :key="'lm' + m.item.key">
-              <div v-if="m" class="card card-plex" tabindex="0" role="button" @click="openLibItem(m.item, m.kind)">
+              <div v-if="m" class="card card-plex" tabindex="0" role="button" @click="openLibItem(m.item, m.kind)" v-hold="heldCopy(m.item, m.kind)">
                 <img v-if="m.item.thumb" class="card-img" :src="libThumb(m.item)" :alt="m.item.title" loading="lazy">
                 <div v-else class="card-img lib-poster-blank">{{ m.item.title }}</div>
                 <div class="card-caption"><strong>{{ m.item.title }}</strong><span>{{ m.kind === 'movie' ? (m.item.year || 'Movie') : 'TV show' }}{{ turnedDownKeys.has(m.item.key) ? ' · 👎' : '' }}</span></div>
@@ -186,7 +186,7 @@
           </div>
           <div class="search-grid">
             <template v-for="item in searchResults" :key="item.id">
-              <div class="card" tabindex="0" role="button" v-if="item.poster_path" @click="openDetail(item)">
+              <div class="card" tabindex="0" role="button" v-if="item.poster_path" @click="openDetail(item)" v-hold="item">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.title || item.name" loading="lazy">
                 <span v-if="ownedLabel(item, item.media_type)" class="card-owned">{{ ownedLabel(item, item.media_type) }}</span>
                 <span v-if="thumbOf(item, item.media_type)" class="card-rank" :aria-label="thumbOf(item, item.media_type) === 'up' ? 'Thumbs up' : 'Thumbs down'">{{ thumbOf(item, item.media_type) === 'up' ? '👍' : '👎' }}</span>
@@ -227,7 +227,7 @@
           <div class="row-header"><h2 class="row-title">Continue Watching</h2></div>
           <div class="row-scroll">
             <template v-for="c in plexHome.continueWatching" :key="'cw' + c.key">
-              <div v-if="c" class="card card-plex" tabindex="0" role="button" @click="openHomeCard(c)">
+              <div v-if="c" class="card card-plex" tabindex="0" role="button" @click="openHomeCard(c)" v-hold="heldCard(c)">
                 <img v-if="c.thumb" class="card-img" :src="plexThumb(c.thumb)" :alt="c.title" loading="lazy">
                 <div class="card-caption"><strong>{{ c.title }}</strong><span>{{ c.subtitle }}</span></div>
                 <div class="card-progress" v-if="c.progress"><div :style="{ width: (c.progress * 100) + '%' }"></div></div>
@@ -242,7 +242,7 @@
           </div>
           <div class="row-scroll">
             <template v-for="r in requestRow" :key="'rq' + r.media_type + r.id">
-              <div v-if="r" class="card" tabindex="0" role="button" @click="openDetail(r)">
+              <div v-if="r" class="card" tabindex="0" role="button" @click="openDetail(r)" v-hold="r">
                 <img v-if="r.poster_path" class="card-img" :src="poster(r.poster_path)" :alt="r.title" loading="lazy">
                 <div v-else class="card-img lib-poster-blank">{{ r.title }}</div>
                 <span class="card-owned">{{ ownedLabel(r, r.media_type) || (can.manage ? askers(r) : requestLabel(r)) }}</span>
@@ -257,7 +257,7 @@
           </div>
           <div class="row-scroll">
             <template v-for="u in upcoming" :key="'up' + u.id">
-              <div v-if="u && thumbOf(u, 'tv') !== 'down'" class="card" tabindex="0" role="button" @click="openDetail(u)" :title="u.name">
+              <div v-if="u && thumbOf(u, 'tv') !== 'down'" class="card" tabindex="0" role="button" @click="openDetail(u)" v-hold.out="u" :title="u.name">
                 <img v-if="u.poster_path" class="card-img" :src="poster(u.poster_path)" :alt="u.title" loading="lazy">
                 <div v-else class="card-img lib-poster-blank">{{ u.title }}</div>
                 <span class="card-owned">{{ airLabel(u) }}</span>
@@ -273,7 +273,7 @@
           </div>
           <div class="row-scroll">
             <template v-for="w in myList" :key="'ml' + w.media_type + w.id">
-              <div v-if="w && w.poster_path" class="card" tabindex="0" role="button" @click="openDetail(w)">
+              <div v-if="w && w.poster_path" class="card" tabindex="0" role="button" @click="openDetail(w)" v-hold="w">
                 <img class="card-img" :src="poster(w.poster_path)" :alt="w.title" loading="lazy">
                 <span v-if="ownedLabel(w, w.media_type)" class="card-owned">{{ ownedLabel(w, w.media_type) }}</span>
               </div>
@@ -285,7 +285,7 @@
           <div class="row-header"><h2 class="row-title">Recently Added to Your Library</h2></div>
           <div class="row-scroll">
             <template v-for="c in plexHome.recentlyAdded" :key="'ra' + c.key">
-              <div v-if="c && !turnedDownKeys.has(c.libraryKey)" class="card card-plex" tabindex="0" role="button" @click="openHomeCard(c)">
+              <div v-if="c && !turnedDownKeys.has(c.libraryKey)" class="card card-plex" tabindex="0" role="button" @click="openHomeCard(c)" v-hold.out="heldCard(c)">
                 <img v-if="c.thumb" class="card-img" :src="plexThumb(c.thumb)" :alt="c.title" loading="lazy">
                 <div class="card-caption"><strong>{{ c.title }}</strong><span>{{ c.subtitle }}</span></div>
               </div>
@@ -301,7 +301,7 @@
           <div v-if="heroLoading" class="row-scroll" aria-hidden="true"><div class="sk sk-card" v-for="n in 6" :key="n"></div></div>
           <div v-else class="row-scroll">
             <template v-for="(item, i) in trendingMovies" :key="item.id">
-              <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })">
+              <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })" v-hold.out="held(item, 'movie')">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.title" loading="lazy">
                 <span v-if="i < 10" class="card-rank">{{ i + 1 }}</span>
               </div>
@@ -317,7 +317,7 @@
           <div v-if="loading.trendingTV && !trendingTV.length" class="row-scroll" aria-hidden="true"><div class="sk sk-card" v-for="n in 6" :key="n"></div></div>
           <div v-else class="row-scroll">
             <template v-for="(item, i) in trendingTV" :key="item.id">
-              <div v-if="item && !hideOwned(item, 'tv')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'tv' })">
+              <div v-if="item && !hideOwned(item, 'tv')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'tv' })" v-hold.out="held(item, 'tv')">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.name" loading="lazy">
                 <span v-if="i < 10" class="card-rank">{{ i + 1 }}</span>
                 <span v-if="ownedLabel(item, 'tv')" class="card-owned">{{ ownedLabel(item, 'tv') }}</span>
@@ -334,7 +334,7 @@
           <div v-if="loading.popularMovies && !popularMovies.length" class="row-scroll" aria-hidden="true"><div class="sk sk-card" v-for="n in 6" :key="n"></div></div>
           <div v-else class="row-scroll">
             <template v-for="item in popularMovies" :key="item.id">
-              <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })">
+              <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })" v-hold.out="held(item, 'movie')">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.title" loading="lazy">
               </div>
             </template>
@@ -354,7 +354,7 @@
           <div v-else-if="failed.hotPicks && !hotPicks.length" class="loading-bar">These didn't load. Try Shuffle in a minute.</div>
           <div v-else class="row-scroll">
             <template v-for="item in hotPicks" :key="item.id">
-              <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })">
+              <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })" v-hold.out="held(item, 'movie')">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.title" loading="lazy">
               </div>
             </template>
@@ -367,7 +367,7 @@
           </div>
           <div class="row-scroll">
             <template v-for="item in recommended" :key="'rc' + item.media_type + item.id">
-              <div v-if="item && !hideOwned(item, item.media_type)" class="card" tabindex="0" role="button" @click="openDetail(item)">
+              <div v-if="item && !hideOwned(item, item.media_type)" class="card" tabindex="0" role="button" @click="openDetail(item)" v-hold.out="item">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.title || item.name" loading="lazy">
               </div>
             </template>
@@ -382,7 +382,7 @@
             </div>
             <div class="row-scroll">
               <template v-for="item in row.items" :key="item.id">
-                <div v-if="item && !hideOwned(item, row.type)" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: row.type })">
+                <div v-if="item && !hideOwned(item, row.type)" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: row.type })" v-hold.out="held(item, row.type)">
                   <img class="card-img" :src="poster(item.poster_path)" :alt="item.title || item.name" loading="lazy">
                   <span v-if="ownedLabel(item, row.type)" class="card-owned">{{ ownedLabel(item, row.type) }}</span>
                 </div>
@@ -401,7 +401,7 @@
           </div>
           <div v-if="showBrowse" class="search-grid">
             <template v-for="item in browseMovies" :key="item.id">
-              <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })">
+              <div v-if="item && !hideOwned(item, 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: 'movie' })" v-hold.out="held(item, 'movie')">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.title" loading="lazy">
               </div>
             </template>
@@ -419,7 +419,7 @@
           </div>
           <div class="row-scroll">
             <template v-for="item in recommendations" :key="item.id">
-              <div v-if="item && !hideOwned(item, item.media_type || 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: item.media_type || 'movie' })">
+              <div v-if="item && !hideOwned(item, item.media_type || 'movie')" class="card" tabindex="0" role="button" @click="openDetail({ ...item, media_type: item.media_type || 'movie' })" v-hold.out="held(item, item.media_type || 'movie')">
                 <img class="card-img" :src="poster(item.poster_path)" :alt="item.title || item.name" loading="lazy">
                 <span v-if="ownedLabel(item, item.media_type || 'movie')" class="card-owned">{{ ownedLabel(item, item.media_type || 'movie') }}</span>
               </div>
@@ -576,7 +576,7 @@
       </div>
       <div v-else class="lib-grid">
         <template v-for="item in sortedLibrary" :key="item.key">
-          <div v-if="item" class="lib-card" tabindex="0" role="button" @click="openLibItem(item, library.view === 'movies' ? 'movie' : 'show')">
+          <div v-if="item" class="lib-card" tabindex="0" role="button" @click="openLibItem(item, library.view === 'movies' ? 'movie' : 'show')" v-hold="heldCopy(item, library.view === 'movies' ? 'movie' : 'show')">
             <div class="lib-poster">
               <img v-if="item.thumb" :src="libThumb(item)" :alt="item.title" loading="lazy">
               <div v-else class="lib-poster-blank">{{ item.title }}</div>
@@ -608,7 +608,7 @@
       </div>
       <div v-else class="search-grid mylist-grid">
         <template v-for="w in myList" :key="w.media_type + w.id">
-          <div v-if="w" class="card" tabindex="0" role="button" @click="openDetail(w)">
+          <div v-if="w" class="card" tabindex="0" role="button" @click="openDetail(w)" v-hold="w">
             <img v-if="w.poster_path" class="card-img" :src="poster(w.poster_path)" :alt="w.title" loading="lazy">
             <div v-else class="card-img lib-poster-blank">{{ w.title }}</div>
             <span v-if="ownedLabel(w, w.media_type)" class="card-owned">{{ ownedLabel(w, w.media_type) }}</span>
@@ -980,7 +980,7 @@
             <h3 class="quality-title">{{ collection.name }}</h3>
             <div class="row-scroll" style="padding:0;">
               <template v-for="part in collection.parts" :key="'cp' + part.id">
-                <div v-if="part" class="card" :class="{ 'card-current': part.id === detail.id }" tabindex="0" role="button" @click="part.id !== detail.id && openDetail({ ...part, media_type: 'movie' })">
+                <div v-if="part" class="card" :class="{ 'card-current': part.id === detail.id }" tabindex="0" role="button" @click="part.id !== detail.id && openDetail({ ...part, media_type: 'movie' })" v-hold="held(part, 'movie')">
                   <img v-if="part.poster_path" class="card-img" :src="poster(part.poster_path)" :alt="part.title" loading="lazy">
                   <div v-else class="card-img lib-poster-blank">{{ part.title }}</div>
                   <span v-if="ownedLabel(part, 'movie')" class="card-owned">{{ ownedLabel(part, 'movie') }}</span>
@@ -995,7 +995,7 @@
             <h3 class="quality-title">More Like This</h3>
             <div class="row-scroll" style="padding:0;">
               <template v-for="item in detail.recommendations.results.slice(0, 12)" :key="item.id">
-                <div class="card" tabindex="0" role="button" v-if="item.poster_path && !hideOwned(item, item.media_type || detail.media_type || 'movie')" @click="openDetail({ ...item, media_type: item.media_type || detail.media_type || 'movie' })">
+                <div class="card" tabindex="0" role="button" v-if="item.poster_path && !hideOwned(item, item.media_type || detail.media_type || 'movie')" @click="openDetail({ ...item, media_type: item.media_type || detail.media_type || 'movie' })" v-hold.out="held(item, item.media_type || detail.media_type || 'movie')">
                   <img class="card-img" :src="poster(item.poster_path)" :alt="item.title || item.name" loading="lazy">
                   <span v-if="ownedLabel(item, item.media_type || detail.media_type || 'movie')" class="card-owned">{{ ownedLabel(item, item.media_type || detail.media_type || 'movie') }}</span>
                 </div>
@@ -1003,6 +1003,20 @@
             </div>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- A held title -->
+    <div class="confirm-backdrop hold-menu" data-layer="6" v-if="holding" @click.self="goBack">
+      <div class="confirm-box" role="dialog" aria-modal="true" :aria-label="holding.item.title || holding.item.name">
+        <h3 class="confirm-title">{{ holding.item.title || holding.item.name }}</h3>
+        <template v-if="holding.item.id">
+          <button class="btn btn-gray" data-autofocus @click="holdList">{{ inMyList(holding.item, holding.type) ? 'Remove from My List' : 'Add to My List' }}</button>
+          <button class="btn btn-gray" @click="holdUp">{{ thumbOf(holding.item, holding.type) === 'up' ? 'Take back thumbs up' : 'Thumbs up' }}</button>
+          <button class="btn btn-gray" @click="holdDislike">{{ thumbOf(holding.item, holding.type) === 'down' ? 'Recommend again' : 'Do not recommend' }}</button>
+        </template>
+        <button class="btn btn-gray" :data-autofocus="holding.item.id ? null : ''" @click="holdDetails">Details</button>
+        <button class="btn btn-ghost" @click="goBack">Cancel</button>
       </div>
     </div>
 
@@ -1389,7 +1403,7 @@
     </nav>
 
     <!-- Toast -->
-    <div class="toast" :class="{ error: toast.error }" v-if="toast.show" role="status" aria-live="polite">{{ toast.message }}</div>
+    <div class="toast" :class="{ error: toast.error }" v-if="toast.show" role="status" aria-live="polite">{{ toast.message }}<button v-if="toast.undo" class="btn btn-ghost btn-xs" @click="toast.undo(); toast.show = false">Undo</button></div>
   </div>
 
   <script src="/vendor/vue.js"></script>

@@ -188,6 +188,62 @@
     return true;
   }
 
+  // Holding a title ([data-hold]) asks what to do with it: a long press of OK or
+  // of a finger, a right click or the menu key. A press opens on release.
+  const HOLD_MS = 500;
+  /** A finger that moved this far is scrolling, not holding. */
+  const HOLD_MOVE_PX = 10;
+  let holdTimer = 0;
+  /** The title held by OK or Space, until the menu opens for it. @type {HTMLElement | null} */
+  let pressed = null;
+  /** OK or Space has not been let go: its repeats must not press what the menu focused. */
+  let keyDown = false;
+  /** @type {{ x: number, y: number } | null} */
+  let finger = null;
+  /** The click that ends a long press is not a second press. */
+  let swallow = false;
+  const stopHold = () => { clearTimeout(holdTimer); pressed = null; };
+  const hold = (/** @type {Element} */ el) => el.dispatchEvent(new CustomEvent('jarvis-hold', { bubbles: true }));
+  const held = (/** @type {any} */ event) => event.target.closest?.('[data-hold]');
+  const isPress = (/** @type {KeyboardEvent} */ event) => event.key === 'Enter' || event.key === ' ';
+
+  document.addEventListener('keyup', (event) => {
+    if (!keyDown || !isPress(event)) return;
+    event.preventDefault();
+    const el = pressed;
+    keyDown = false;
+    stopHold();
+    if (el && el === document.activeElement) el.click();
+  });
+  document.addEventListener('pointerdown', (event) => {
+    swallow = false;
+    const el = event.pointerType === 'touch' && held(event);
+    if (!el) return;
+    stopHold();
+    finger = { x: event.clientX, y: event.clientY };
+    holdTimer = setTimeout(() => { swallow = true; hold(el); }, HOLD_MS);
+  });
+  document.addEventListener('pointermove', (event) => {
+    if (finger && Math.hypot(event.clientX - finger.x, event.clientY - finger.y) > HOLD_MOVE_PX) stopHold();
+  });
+  for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => { if (finger) { finger = null; stopHold(); } });
+  // A right click, the menu key, and a touch screen's own long press.
+  document.addEventListener('contextmenu', (event) => {
+    const el = held(event);
+    // The menu may already be under the finger: no browser menu over it either.
+    if (!el) { if (/** @type {Element} */ (event.target).closest?.('.hold-menu')) event.preventDefault(); return; }
+    event.preventDefault();
+    if (finger) swallow = true;
+    stopHold();
+    hold(el);
+  });
+  document.addEventListener('click', (event) => {
+    if (!swallow || !event.detail) return; // not from a pointer
+    swallow = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
+
   const ARROWS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 
   document.addEventListener('keydown', (event) => {
@@ -198,7 +254,20 @@
     const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
     const direction = ARROWS[event.key];
 
+    if (isPress(event)) {
+      if (event.repeat && keyDown) { event.preventDefault(); return; }
+      stopHold();
+      keyDown = Boolean(el?.matches('[data-hold]'));
+      if (keyDown) {
+        event.preventDefault();
+        pressed = /** @type {HTMLElement} */ (el);
+        holdTimer = setTimeout(() => { pressed = null; hold(/** @type {Element} */ (el)); }, HOLD_MS);
+        return;
+      }
+    }
+
     if (direction) {
+      stopHold();
       // In a text box, left and right move the caret; a select keeps up and down.
       if (typing && (direction === 'left' || direction === 'right')) return;
       if (el && el.tagName === 'SELECT' && (direction === 'up' || direction === 'down')) return;

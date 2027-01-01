@@ -87,6 +87,7 @@ Naming trap: `/api/library/*` is the qBittorrent search/add API. The Plex librar
 Vue 3 without a build step: `index.html` is the template, `app.js` the logic, `nav.js` the remote-control navigation.
 
 - **Loading screen**: `#app` has `v-cloak`, so the raw template never shows. Its `.boot` block is what is on screen until `app.js` has run; keep its placeholders like the home screen's. `boot.js` offers a retry when a script did not load.
+- **Holding a title**: cards that open a title carry `v-hold` (`.out` on suggestions, which leave when turned down). `nav.js` tells a long press of OK or a finger, a right click or the menu key from a press, and `app.js` shows the menu. Such a card opens on release.
 - **Layers and Back**: every sheet, dialog and non-home tab is a layer. Opening one calls `pushLayer()` (a history entry); every close control calls `goBack()`. The browser Back button, Escape and the TV remote's Back all end up in `closeTop()`. Overlays carry `data-layer="N"`; the highest N is where arrow keys navigate.
 - **Focus**: anything clickable that is not a button needs `tabindex="0"` and `role="button"`; Enter and Space open it. `data-autofocus` marks what a layer focuses first (on a TV, and on a phone when a sheet opens). Focus returns to the opener when a layer closes.
 - **TV mode**: `nav.js` adds `html.tv` when the user agent is a TV, the Jarvis TV app, or the URL has `?tv=1`.
