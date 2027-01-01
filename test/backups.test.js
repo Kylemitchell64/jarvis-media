@@ -423,13 +423,14 @@ test('places: each computer, then its drives, with what each title has on them a
 });
 
 test('places: a computer with two drives counts an episode once, and members may ask', async (t) => {
+  let listings = 0;
   const mover = createBackups({
     places: async () => [
       { id: 'this', name: 'Den (internal)', computer: 'Den', how: 'direct', online: true, receives: true, free: 1, keep: 0 },
       { id: 'drive', name: 'Den (external)', computer: 'Den', how: 'direct', online: true, receives: true, free: 1, keep: 0 },
     ],
     placeOf: (f) => (f.startsWith('/ssd/') ? 'drive' : 'this'),
-    jellyfinFiles: async () => [{ title: 'show', files: ['/own/1.mkv', '/ssd/1.mkv'] }, { title: 'show', files: ['/ssd/2.mkv'] }],
+    jellyfinFiles: async () => { listings += 1; return [{ title: 'show', files: ['/own/1.mkv', '/ssd/1.mkv'] }, { title: 'show', files: ['/ssd/2.mkv'] }]; },
     libraries: async () => [], downloads: async () => [], idle: async () => true, watchedElsewhere: async () => null,
     send: async () => ({ state: 'done' }), deleteItem: async () => new Response(''), scanFolder: async () => undefined,
     dataFile: path.join(os.tmpdir(), `jarvis-places-${process.pid}.json`),
@@ -437,6 +438,12 @@ test('places: a computer with two drives counts an episode once, and members may
   const { choices, titles } = await mover.spread('jellyfin');
   assert.deepEqual(choices.map((c) => [c.value, c.label, c.part]), [['this+drive', 'Den', false], ['this', 'Den (internal)', true], ['drive', 'Den (external)', true]]);
   assert.deepEqual(titles, { show: { 'this+drive': 2, this: 1, drive: 2 } });
+  await mover.spread('jellyfin');
+  assert.equal(listings, 1, 'the listing is not read for every title opened');
+  await mover.spread('jellyfin', { fresh: true });
+  mover.forgetListings();
+  await mover.spread('jellyfin');
+  assert.equal(listings, 3, 'Refresh, a delete or a scan reads it again');
 
   const app = await startApp({ env: { ACCESS_MODE: 'tailscale', ACCESS_OWNERS: 'owner@example.com', ACCESS_MEMBERS: '*' } });
   t.after(() => app.close());

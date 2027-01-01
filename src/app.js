@@ -377,7 +377,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     const left = files.filter((f) => !deviceFiles.isGone(f));
     return left.length ? deviceMedia.hidden(left) : files.length > 0;
   };
-  const plexApi = plexRoutes({ ratings, plex, tmdb, pinGuard, logger, now, sleep, fileExists, recycleBin, deviceFiles, isHidden, live: plexEvents.connected, plexBaseUrl: config.plexBaseUrl });
+  const plexApi = plexRoutes({ ratings, plex, tmdb, pinGuard, logger, now, sleep, fileExists, recycleBin, deviceFiles, isHidden, live: plexEvents.connected, plexBaseUrl: config.plexBaseUrl, onInvalidate: () => backups.forgetListings() });
   const jellyfinApi = jellyfinRoutes({ jellyfin, isHidden, now });
   const system = systemRoutes({
     config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier, watchlists, ratings, pinGuard, now, statfs,
@@ -526,7 +526,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
   if (!config.mainServer) api.use(backups.router);
   // Which computer and drive each title is on: the Library's filter and a title's page. Members too.
   api.get('/places', async (req, res) => {
-    res.json(await backups.spread(req.query.source === 'jellyfin' && jellyfin.configured ? 'jellyfin' : 'plex'));
+    res.json(await backups.spread(req.query.source === 'jellyfin' && jellyfin.configured ? 'jellyfin' : 'plex', { fresh: req.query.fresh === '1' }));
   });
   api.use(copyRoutes({ snapshot, keptCopies, computers }));
   api.use(setupRoutes({ rootDir: config.rootDir }));

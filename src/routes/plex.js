@@ -67,8 +67,9 @@ const defaultFileExists = (file) => fsp.access(file).then(() => true, () => fals
  * @param {ReturnType<typeof import('../deviceFiles').createDeviceFiles>} [deps.deviceFiles]
  * @param {() => boolean} [deps.live] whether Plex's event stream is connected
  * @param {string} deps.plexBaseUrl
+ * @param {() => void} [deps.onInvalidate] the library changed
  */
-function plexRoutes({ ratings, plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileExists = defaultFileExists, recycleBin, deviceFiles, isHidden, live = () => false, plexBaseUrl }) {
+function plexRoutes({ ratings, plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileExists = defaultFileExists, recycleBin, deviceFiles, isHidden, live = () => false, plexBaseUrl, onInvalidate }) {
   const router = express.Router();
   const wait = sleep ?? ((/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const player = createPlexPlayer({ plex, baseUrl: plexBaseUrl, sleep: wait });
@@ -112,6 +113,7 @@ function plexRoutes({ ratings, plex, tmdb, pinGuard, logger, now = Date.now, sle
     library = null;
     if (!keepBuild) libraryInFlight = null; // it may still list what was just deleted
     homeCache.clear();
+    onInvalidate?.();
   }
 
   /** One cached TMDB answer per show serves both the aired count and the next episode. @param {number} tmdbId */

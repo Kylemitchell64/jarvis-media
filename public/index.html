@@ -1413,7 +1413,7 @@
     </nav>
 
     <!-- Toast -->
-    <div class="toast" :class="{ error: toast.error }" v-if="toast.show" role="status" aria-live="polite">{{ toast.message }}<button v-if="toast.undo" class="btn btn-ghost btn-xs" @click="toast.undo(); toast.show = false">Undo</button></div>
+    <div class="toast" :class="{ error: toast.error }" v-if="toast.show" role="status" aria-live="polite" data-nav-message>{{ toast.message }}<button v-if="toast.undo" class="btn btn-ghost btn-xs" @click="toast.undo(); closeToast()">Undo</button></div>
   </div>
 
   <script src="/vendor/vue.js"></script>

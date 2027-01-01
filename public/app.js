@@ -597,18 +597,21 @@ createApp({
         console.error('Ratings error:', err);
       }
     }
+    /** A Library or Plex card has no TMDB artwork or date of its own, which a saved list needs. */
+    const withArtwork = async (item, type) => (item.poster_path ? item : { ...item, ...await getJson(`/api/details/${type}/${item.id}`) });
     // The same thumb again takes it back.
     const rate = (item, type, value) => once(`rate:${type}:${item.id}`, async () => {
       const again = thumbOf(item, type) === value;
       try {
+        const what = again ? item : await withArtwork(item, type).catch(() => item);
         const res = await fetch(`/api/ratings/${type}/${item.id}`, again ? { method: 'DELETE' } : {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             rating: value,
-            title: item.title || item.name,
-            poster_path: item.poster_path,
-            year: (item.release_date || item.first_air_date || item.year || '').slice(0, 4),
+            title: what.title || what.name,
+            poster_path: what.poster_path,
+            year: (what.release_date || what.first_air_date || what.year || '').slice(0, 4),
           }),
         });
         const data = await res.json();
@@ -740,7 +743,9 @@ createApp({
     const homeFailed = computed(() => !!catalogError.value && !trendingMovies.value.length && !loading.trendingMovies);
     const heroHold = ref(false);
     const pageHidden = ref(document.hidden);
-    const sheetOpen = computed(() => !!(liveOn.value || detail.value || libItem.value || trailer.value || del.show || rm.show || notif.open || settingsPanel.open || storage.open || connectOpen.value || about.open || guide.open));
+    /** The held title while its menu is up. */
+    const holding = ref(null);
+    const sheetOpen = computed(() => !!(holding.value || liveOn.value || detail.value || libItem.value || trailer.value || del.show || rm.show || notif.open || settingsPanel.open || storage.open || connectOpen.value || about.open || guide.open));
     const heroAuto = computed(() => !isTV && !REDUCED_MOTION && !pageHidden.value && !sheetOpen.value && !heroHold.value && heroPool.value.length > 1);
     function heroGo(i) {
       const n = heroPool.value.length;
@@ -1023,11 +1028,11 @@ createApp({
         return { ...c, count, text: `${c.part ? '\u2003' : ''}${c.label}${c.off ? ' (off)' : ''} \u00b7 ${count}` };
       });
     });
-    async function loadPlaces() {
+    async function loadPlaces(fresh = false) {
       const source = librarySource.value;
       let data = null;
       try {
-        const res = await fetch(`/api/places?source=${source}`);
+        const res = await fetch(`/api/places?source=${source}${fresh ? '&fresh=1' : ''}`);
         if (res.ok) data = await res.json();
       } catch { /* the filter just stays hidden */ }
       if (source !== librarySource.value) return;
@@ -1077,14 +1082,30 @@ createApp({
     // One toast at a time: a new one restarts the timer instead of being hidden
     // early by the previous one's. Failures get the error style.
     let toastTimer = null;
+    /** On a TV, where the remote goes back to from a message with Undo. */
+    let afterToast = null;
+    const onMessage = () => !!document.activeElement?.closest('.toast');
+    function closeToast() {
+      clearTimeout(toastTimer);
+      toast.show = false;
+      if (onMessage()) {
+        document.activeElement.blur();
+        afterToast?.();
+      }
+      afterToast = null;
+    }
     const FAILURE = /^(failed|error|could not|couldn't|not enough|too many|wrong pin)|refused|expired|offline/i;
     function showToast(msg, undo = null) {
+      closeToast();
       toast.undo = undo;
       toast.message = msg;
       toast.error = FAILURE.test(msg);
       toast.show = true;
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => { toast.show = false; }, undo ? 8000 : toast.error ? 5000 : 3000);
+      toastTimer = setTimeout(closeToast, undo ? 8000 : toast.error ? 5000 : 3000);
+      if (undo && isTV) {
+        afterToast = JarvisNav.bookmark();
+        nextTick(() => document.querySelector('.toast button')?.focus({ preventScroll: true }));
+      }
     }
 
     function formatBytes(bytes) {
@@ -1105,7 +1126,6 @@ createApp({
       const id = Object.entries(owned[type === 'tv' ? 'shows' : 'movies']).find(([, mine]) => mine.key === card.libraryKey)?.[0];
       return { id: Number(id) || null, media_type: type, title: card.title };
     };
-    const holding = ref(null);
     let afterHold = null;
     document.addEventListener('jarvis-hold', (event) => {
       const el = event.target;
@@ -1140,11 +1160,12 @@ createApp({
       await rate(item, type, 'down');
       el.classList.remove('card-leaving'); // still there when saving failed
       if (thumbOf(item, type) !== 'down') return;
-      showToast('Not recommended any more', () => rate(item, type, 'down'));
       await nextTick();
-      if (!leaves) return;
-      if (next?.isConnected) next.focus();
-      else if (isTV) JarvisNav.focusFirst();
+      if (leaves) {
+        if (next?.isConnected) next.focus();
+        else if (isTV) JarvisNav.focusFirst();
+      }
+      showToast('Not recommended any more', () => rate(item, type, 'down'));
     });
 
     // --- Back handling ---
@@ -1203,6 +1224,7 @@ createApp({
 
     // What every close button and the Back key call.
     function goBack() {
+      if (onMessage()) { closeToast(); return true; }
       if (layers > 0) { history.back(); return true; }
       return closeTop();
     }
@@ -1586,16 +1608,17 @@ createApp({
       if (!item) return;
       const saved = inMyList(item, type);
       try {
+        const what = saved ? item : await withArtwork(item, type);
         const res = await fetch(`/api/watchlist/${type}/${item.id}`, saved ? { method: 'DELETE' } : {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            title: item.title || item.name,
-            poster_path: item.poster_path,
-            backdrop_path: item.backdrop_path,
-            year: (item.release_date || item.first_air_date || '').slice(0, 4),
-            vote_average: item.vote_average,
-            release_date: item.release_date,
+            title: what.title || what.name,
+            poster_path: what.poster_path,
+            backdrop_path: what.backdrop_path,
+            year: (what.release_date || what.first_air_date || '').slice(0, 4),
+            vote_average: what.vote_average,
+            release_date: what.release_date,
           }),
         });
         const data = await res.json();
@@ -1821,7 +1844,7 @@ createApp({
         library.canDelete = next.canDelete;
         library.loaded = true;
         renewLibItem(source, library);
-        loadPlaces();
+        loadPlaces(skipCache);
       } catch (err) {
         if (source === librarySource.value && seq > libraryShown) library.error = err.message;
       } finally {
@@ -2906,7 +2929,7 @@ createApp({
       delMovie, delShow, delSeason, delEpisode, storage, openStorage,
       places, placeOptions, onPlace,
       thumbOf, rate, turnedDown, turnedDownKeys,
-      held, heldCopy, heldCard, holding, holdList, holdUp, holdDislike, holdDetails,
+      closeToast, held, heldCopy, heldCard, holding, holdList, holdUp, holdDislike, holdDetails,
       health, notice, plexHome, myList, trailer, trailerKey, providers, freeProviders,
       heroPool, heroIndex, heroGo, heroLoading, heroHold, homeFailed, offline, loadHome, detailLoading,
       goBack, inMyList, toggleMyList, openInPlex, plexNote, openHomeCard, openTrailer, detailJellyfin, openInJellyfin,
