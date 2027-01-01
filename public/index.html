@@ -86,6 +86,9 @@
         <button v-if="!isTvApp" class="icon-btn" @click="openConnect" aria-label="Connect apps">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
         </button>
+        <button v-if="holidayStatus?.current" class="icon-btn holiday-btn" @click="openHoliday('page')" :aria-label="holidayStatus.current.name + ' episodes'">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="holidayStatus.current.icon"/></svg>
+        </button>
         <button class="icon-btn" @click="openSettings" aria-label="Settings">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
         </button>
@@ -232,6 +235,18 @@
                 <img v-if="c.thumb" class="card-img" :src="plexThumb(c.thumb)" :alt="c.title" loading="lazy">
                 <div class="card-caption"><strong>{{ c.title }}</strong><span>{{ c.subtitle }}</span></div>
                 <div class="card-progress" v-if="c.progress"><div :style="{ width: (c.progress * 100) + '%' }"></div></div>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <div v-if="!searchQuery && holidayStatus?.row.length" class="row-section holiday-row" data-nav-group>
+          <div class="row-header"><h2 class="row-title">{{ holidayStatus.current.name }} episodes</h2></div>
+          <div class="row-scroll" data-nav-row>
+            <template v-for="e in holidayStatus.row" :key="'h' + e.key">
+              <div v-if="e" class="card card-plex" tabindex="0" role="button" @click="openInPlex(e.key)">
+                <img v-if="e.still_path" class="card-img" :src="backdrop(e.still_path)" :alt="e.showTitle + ' ' + e.name" loading="lazy">
+                <div class="card-caption"><strong>{{ e.showTitle }}</strong><span>S{{ e.season }} · E{{ e.episode }} · {{ e.name }}</span></div>
               </div>
             </template>
           </div>
@@ -857,6 +872,17 @@
             </button>
             <span class="season-pick-label">Best quality, every season, no list to pick from</span>
           </div>
+          <div class="whole-show holiday-show" v-if="detail.media_type === 'tv' && (seasonHolidays.length || otherHolidays.length)">
+            <template v-for="h in seasonHolidays" :key="h.id">
+              <button class="btn btn-white btn-sm" @click="openHoliday('page', h.id, detail.id, can.download)">{{ can.download ? 'Add' : 'Ask for' }} {{ h.name }} episodes</button>
+            </template>
+            <button v-if="otherHolidays.length" class="btn btn-ghost btn-sm" @click="holidayMenu = !holidayMenu" :aria-expanded="holidayMenu ? 'true' : 'false'">Holiday episodes &#9662;</button>
+            <template v-if="holidayMenu">
+              <template v-for="h in otherHolidays" :key="h.id">
+                <button class="btn btn-ghost btn-sm" @click="openHoliday('page', h.id, detail.id, can.download)">{{ can.download ? 'Add' : 'Ask for' }} {{ h.name }} episodes</button>
+              </template>
+            </template>
+          </div>
           <div class="season-pick" v-if="airedSeasons.length > 1">
             <span class="season-pick-label">Or one season:</span>
             <template v-for="s in airedSeasons" :key="s.number">
@@ -1078,18 +1104,27 @@
       </section>
     </div>
 
+    <holidays v-if="holidayView.open" :key="holidayView.mode + holidayView.holiday + holidayView.show" :mode="holidayView.mode" :holiday="holidayView.holiday" :show="holidayView.show"
+      :auto="holidayView.auto" :question="holidayView.question" :status="holidayStatus" :can="can"
+      :computers="computers" :download-to="downloadTo" @close="goBack" @go="holidayGo" @play="openInPlex" @toast="showToast" @changed="loadHolidays"></holidays>
+
     <!-- Settings: the theme for everybody, the rest for the owner -->
     <div class="notif-backdrop" data-layer="5" v-if="settingsPanel.open" @click.self="goBack">
       <section class="notif-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <div class="notif-head">
           <div>
             <h3 class="notif-title" id="settings-title">{{ SETTINGS_PAGES[settingsPanel.page]?.[0] || 'Settings' }}</h3>
-            <div class="panel-sub">{{ settingsPanel.page === 'theme' ? 'Saved on this device' : settingsPanel.page === 'turned' ? 'Only yours' : 'For the whole server' }}</div>
+            <div class="panel-sub">{{ settingsPanel.page === 'theme' ? 'Saved on this device' : ['turned', 'holidays'].includes(settingsPanel.page) ? 'Only yours' : 'For the whole server' }}</div>
           </div>
-          <button class="btn btn-ghost btn-sm" @click="goBack">{{ settingsPanel.page && can.manage ? 'Back' : 'Done' }}</button>
+          <button class="btn btn-ghost btn-sm" @click="goBack">{{ settingsPanel.page && (can.manage || settingsPanel.page === 'holidays') ? 'Back' : 'Done' }}</button>
         </div>
         <div class="notif-list" style="padding: 4px 16px 16px">
-          <div v-if="!settingsPanel.loaded && !settingsPanel.error && settingsPanel.page !== 'theme'" class="panel-sub">Loading…</div>
+          <div v-if="!settingsPanel.loaded && !settingsPanel.error && !['theme', 'holidays'].includes(settingsPanel.page)" class="panel-sub">Loading…</div>
+          <holidays v-if="settingsPanel.page === 'holidays'" mode="settings" :status="holidayStatus" :can="can" @toast="showToast" @changed="loadHolidays"></holidays>
+          <button v-if="!can.manage && settingsPanel.page === 'theme'" class="toggle-row nav-row" @click="openSettingsPage('holidays')">
+            <span>Holidays<small>Holiday episodes, and when to ask</small></span>
+            <span aria-hidden="true">&rsaquo;</span>
+          </button>
           <div v-show="!settingsPanel.page">
             <button v-for="(p, id) in SETTINGS_PAGES" :key="id" class="toggle-row nav-row" :data-autofocus="id === 'storage' ? '' : null" @click="openSettingsPage(id)">
               <span>{{ p[0] }}<small>{{ id === 'status' && serverStatus.alerts?.alerts.length ? serverStatus.alerts.alerts.length + ' to look at' : p[1] }}</small></span>

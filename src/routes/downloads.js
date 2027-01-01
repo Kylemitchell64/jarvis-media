@@ -1010,15 +1010,16 @@ function downloadRoutes({
    * on another one. The link is always checked and resolved here, where it was
    * found; the other computer gets the magnet link or the .torrent itself.
    * @param {any} input url, title, engine, tmdbId, mediaType, year, releaseName, season, wantEpisodes, computer
+   * @param {{ sizeBytes?: number }} [known] how much of it will be downloaded, when that is less than all
    * @returns {Promise<{ success: true, hash?: string, duplicate?: boolean }>}
    */
-  async function addTorrent(input) {
+  async function addTorrent(input, known = {}) {
     const url = textParam(input?.url, 'torrent url', { max: MAX_URL_LENGTH });
     const title = textParam(input?.title, 'title', { max: 300, required: false }) || 'Unknown';
     const elsewhere = otherComputer(input);
     if (elsewhere) await elsewhere.assertOnline(input.computer);
     const { target, torrentFile } = await resolveLink(url, title, input?.engine);
-    const sizeBytes = sizes.get(url) || 0;
+    const sizeBytes = known.sizeBytes ?? (sizes.get(url) || 0);
     if (!elsewhere) return addResolved(input, { title, target, torrentFile, sizeBytes });
     const answer = await elsewhere.send(input.computer, {
       title, sizeBytes,
@@ -1469,7 +1470,7 @@ function downloadRoutes({
 
   /** Write lazily saved state (the accepted links) before the server stops. */
   const flush = () => seenUrls.flush();
-  return Object.assign(router, { flush });
+  return Object.assign(router, { flush, bestForSeason, addTorrent });
 }
 
 module.exports = { ownPaths, lostItsFiles, downloadRoutes, isReleaseOf, JARVIS_TAG };

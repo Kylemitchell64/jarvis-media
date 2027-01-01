@@ -3,6 +3,7 @@
 const express = require('express');
 const { route, intParam, mediaType } = require('../security');
 const { AppError } = require('../errors');
+const { holidayById } = require('../holidays');
 
 /** @param {{ title: string, year: string }} r */
 const label = (r) => (r.year ? `${r.title} (${r.year})` : r.title);
@@ -32,7 +33,9 @@ function requestRoutes({ requests, notifier }) {
     const user = res.locals.user;
     const { request, created, joined } = await requests.ask(user, type, id, req.body);
     if ((created || joined) && user.role !== 'owner') {
-      await notifier.send(`${user.name} asked for ${label(request)}.`, { audience: 'owner' });
+      const holiday = holidayById(String(req.body?.holiday));
+      const what = holiday ? `the ${holiday.name} episodes of ${label(request)}` : label(request);
+      await notifier.send(`${user.name} asked for ${what}.`, { audience: 'owner' });
     }
     res.json({ request: shownTo(user, request) });
   }));

@@ -36,6 +36,7 @@ const loadPart = (name, made) => new Promise((resolve, reject) => {
   document.head.append(style, script);
 });
 const LiveTv = Vue.defineAsyncComponent(() => loadPart('livetv', 'JarvisLiveTv'));
+const Holidays = Vue.defineAsyncComponent(() => loadPart('holidays', 'JarvisHolidays'));
 
 // v-hold="title" lets a title be held (nav.js); .out marks a suggestion, which leaves when turned down.
 const holdTitle = (el, { value, modifiers }) => {
@@ -46,7 +47,7 @@ const holdTitle = (el, { value, modifiers }) => {
 const LEAVE_MS = 250;
 
 createApp({
-  components: { LiveTv },
+  components: { LiveTv, Holidays },
   directives: { hold: holdTitle },
   setup() {
     const liveOn = ref(false);
@@ -242,6 +243,7 @@ createApp({
       livetv: ['Live TV', 'Shows, movies and ads on the channel'],
       devices: ['Devices', 'Your computers running Jarvis'],
       turned: ['Turned down', 'Titles that are not suggested again'],
+      holidays: ['Holidays', 'Holiday episodes, and when to ask'],
       theme: ['Theme', 'Colors, effects and text size'],
       status: ['Server status', 'Services, crashes and the log'],
     };
@@ -745,7 +747,7 @@ createApp({
     const pageHidden = ref(document.hidden);
     /** The held title while its menu is up. */
     const holding = ref(null);
-    const sheetOpen = computed(() => !!(holding.value || liveOn.value || detail.value || libItem.value || trailer.value || del.show || rm.show || notif.open || settingsPanel.open || storage.open || connectOpen.value || about.open || guide.open));
+    const sheetOpen = computed(() => !!(holding.value || liveOn.value || detail.value || libItem.value || trailer.value || holidayView.open || del.show || rm.show || notif.open || settingsPanel.open || storage.open || connectOpen.value || about.open || guide.open));
     const heroAuto = computed(() => !isTV && !REDUCED_MOTION && !pageHidden.value && !sheetOpen.value && !heroHold.value && heroPool.value.length > 1);
     function heroGo(i) {
       const n = heroPool.value.length;
@@ -1206,13 +1208,14 @@ createApp({
       else if (guide.open) closeGuide();
       else if (about.open) about.open = false;
       else if (connectOpen.value) connectOpen.value = false;
-      else if (settingsPanel.open && settingsPanel.page && can.value.manage) settingsPanel.page = '';
+      else if (settingsPanel.open && settingsPanel.page && (can.value.manage || settingsPanel.page === 'holidays')) settingsPanel.page = can.value.manage ? '' : 'theme';
       else if (settingsPanel.open) settingsPanel.open = false;
       else if (storage.open) storage.open = false;
       else if (notif.open) notif.open = false;
       else if (plexNote.show) plexNote.show = false;
       else if (rm.show) closeRemove();
       else if (del.show) cancelDelete();
+      else if (holidayView.open) holidayView.open = false;
       else if (trailer.value) trailer.value = null;
       else if (detail.value) closeDetail();
       else if (searchOpen.value) closeSearch();
@@ -1547,6 +1550,67 @@ createApp({
       const when = inDays === 0 ? 'Today' : inDays === 1 ? 'Tomorrow' : inDays > 0 && inDays <= DAYS_SHOWN_AS_WEEKDAY ? WEEKDAY.format(day) : MONTH_DAY.format(day);
       return `${when} \u00b7 S${u.season} E${u.episode}`;
     }
+
+    // --- Holiday episodes (holidays.js) ---
+
+    const holidayStatus = ref(null);
+    const holidayView = reactive({ open: false, mode: 'page', holiday: '', show: 0, auto: false, question: null });
+    const showHolidays = ref([]); // the open show's
+    const holidayMenu = ref(false);
+    let holidayTimer = 0;
+    let dueQuestion = null; // claimed, and waiting for a clear screen
+    let claiming = false;
+
+    async function loadHolidays() {
+      clearTimeout(holidayTimer);
+      try {
+        const res = await fetch('/api/holidays');
+        if (!res.ok) return;
+        holidayStatus.value = await res.json();
+        if (holidayStatus.value.scanning) holidayTimer = setTimeout(loadHolidays, 5000);
+        tryAsk();
+      } catch { /* no icon until the server answers */ }
+    }
+
+    // Never over something playing, another dialog or what somebody is doing.
+    const mayAsk = () => !document.hidden && tab.value === 'home' && !sheetOpen.value && !searchOpen.value && !busy.size && !document.querySelector('[data-layer]');
+
+    async function tryAsk() {
+      const question = dueQuestion || holidayStatus.value?.question;
+      if (!question || claiming || !mayAsk()) return;
+      claiming = true;
+      try {
+        if (!dueQuestion) {
+          const res = await fetch('/api/holidays/asked', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: question.id }) });
+          // Another device asked it first.
+          if (!res.ok || !(await res.json()).ask) { if (holidayStatus.value) holidayStatus.value.question = null; return; }
+          dueQuestion = question;
+        }
+        if (!mayAsk()) return;
+        dueQuestion = null;
+        holidayView.question = question; // as it was asked: the next look at the server has none
+        openHoliday('ask', question.holiday);
+      } catch { /* asked again at the next look */ } finally {
+        claiming = false;
+      }
+    }
+
+    function openHoliday(mode, holiday = holidayStatus.value?.current?.id, show = 0, auto = false) {
+      const wasOpen = holidayView.open;
+      Object.assign(holidayView, { open: true, mode, holiday, show, auto });
+      if (!wasOpen) pushLayer();
+    }
+    // From the question, or from one holiday to another: the same layer.
+    const holidayGo = ({ holiday, auto }) => openHoliday('page', holiday || holidayView.holiday, holidayView.show, Boolean(auto));
+
+    async function loadShowHolidays(id) {
+      const res = await fetch(`/api/holidays/shows/${id}`).catch(() => null);
+      const found = res?.ok ? (await res.json()).holidays : [];
+      if (detail.value?.id === id && detail.value.media_type === 'tv') showHolidays.value = found;
+    }
+    // In season first and on the page; the others behind a menu.
+    const seasonHolidays = computed(() => showHolidays.value.filter(h => h.inSeason));
+    const otherHolidays = computed(() => showHolidays.value.filter(h => !h.inSeason));
 
     // --- Requests: members ask for a title, the owner approves or declines ---
 
@@ -2360,11 +2424,14 @@ createApp({
       detailRating.value = '';
       detailJellyfin.value = '';
       collection.value = null;
+      showHolidays.value = [];
+      holidayMenu.value = false;
       loadTorrents(); // so a title that is downloading shows its progress at once
 
       const type = item.media_type === 'tv' ? 'tv' : 'movie';
       Object.assign(catchUpState, { id: 0, active: false, message: '' });
       if (type === 'tv') setTimeout(() => pollCatchUp(item.id), 0); // a show being added shows what it's doing
+      if (type === 'tv' && item.id) loadShowHolidays(item.id);
       const request = ++detailRequest;
       const wasOpen = !!detail.value;
       // Show what we already know at once; the full details replace it below.
@@ -2881,7 +2948,10 @@ createApp({
         scrolled.value = window.scrollY > 20;
       });
       JarvisNav.back = goBack;
-      loadMe().then(() => { loadRequests(); loadNowPlaying(); });
+      loadMe().then(() => { loadRequests(); loadNowPlaying(); loadHolidays(); });
+      setInterval(() => { if (!document.hidden) loadHolidays(); }, 5 * 60 * 1000);
+      // Once whatever was in the way is closed.
+      watch(() => sheetOpen.value || searchOpen.value || tab.value !== 'home', (inTheWay) => { if (!inTheWay) setTimeout(tryAsk, 1000); });
       checkTvApp();
       setInterval(checkTvApp, 60 * 60 * 1000);
       loadNotifications();
@@ -2906,7 +2976,7 @@ createApp({
       setInterval(loadOwned, 5 * 60 * 1000);
       setInterval(pollTorrents, 1000); // decides itself whether a fetch is due
       // A phone coming back to the tab checks for an update straight away.
-      document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadHealth(); loadNotifications({ announce: true }); loadRequests(); refreshOldHome(); } });
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadHealth(); loadNotifications({ announce: true }); loadRequests(); refreshOldHome(); loadHolidays(); } });
       pollTorrents();
     });
 
@@ -2935,6 +3005,7 @@ createApp({
       goBack, inMyList, toggleMyList, openInPlex, plexNote, openHomeCard, openTrailer, detailJellyfin, openInJellyfin,
       librarySource, librarySourceName, jellyfinUp, chooseLibrary, libThumb,
       detailTorrents, torrentDone, torrentLabel, formatEta, resultInDownloads, viewInDownloads, highlightHash,
+      holidayStatus, holidayView, openHoliday, holidayGo, loadHolidays, seasonHolidays, otherHolidays, holidayMenu, showToast,
       liveOn, watchLive, computers, takers, downloadTo, computerName, canAdd, computersOff,
       busy, torrentsState, openTorrent, askDeleteTorrent, refreshLibrary, removeTorrent, autoRemoveText, resultTorrent,
       rm, confirmRemove, togglePause, torrentPaused, seedsText, slowText,

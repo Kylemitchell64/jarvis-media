@@ -10,6 +10,7 @@ server.js ── src/app.js (createApp)
    ├─ routes/downloads.js  /api/qbt/*, /api/library/*                                                ─► src/qbt.js  ─► qBittorrent :8080
    ├─ routes/plex.js       /api/plex/library, owned, home, thumb, info, show, delete                 ─► src/plex.js ─► Plex :32400
    ├─ routes/jellyfin.js   /api/jellyfin/library, thumb, item, info (read only)                      ─► src/jellyfin.js ─► Jellyfin :8096
+   ├─ routes/holidays.js   /api/holidays/* (holiday episodes)                                        ─► TMDB, Plex, qBittorrent
    └─ routes/system.js     /api/health, disk, notify/test, watchlist, ratings, tv   and   /tv.apk
    static: public/ (index.html, app.js, nav.js, style.css), /vendor/vue.js from node_modules
 ```
@@ -55,6 +56,8 @@ Naming trap: `/api/library/*` is the qBittorrent search/add API. The Plex librar
 | `routes/setup.js` | Committed code and the Linux setup script, for setting up another computer from this one. Owner only |
 | `tailnet.js` | Reads `tailscale status` for the owner's own computers; the only place a new device's address comes from |
 | `requests.js` | Requests: one entry per title in `data/requests.json` with everyone who asked; the owner approves or declines. Deciding only records it and tells the askers (per-person notices, audience `user:<id>`); nothing is added by itself |
+| `holidays.js`, `holidayShows.js` | Holiday episodes. `holidays.js` is pure: each holiday's day (United States dates), its season, and which episode titles and descriptions are about it. `holidayShows.js` reads the shows a person watches (library, My List, Plex's watch history) from TMDB once a day, keeping only the matches in `data/holiday-scan.json` |
+| `holidayStore.js`, `holidayQueue.js` | `data/holidays.json`: who was asked what, each person's setting and the episodes corrected by hand. The queue finds downloads for the chosen missing episodes, reports their size, and adds them one at a time. The page part is `public/holidays.js`, loaded when first shown |
 | `watchlist.js` | My List: one JSON file in `data/`, serialised atomic writes |
 | `taste.js` | Thumbs up and down: one `ratings.json` per person, kept as My List is. Turned down titles leave the suggestion rows (`/api/home`, filled up from the next page), TMDB's similar ones rank lower, and Recommended for you is personal. The Library, Continue watching, Downloads, collections and search are not touched |
 | `replaceFile.js` | How every small state file is saved: whole or not at all, also through a power cut or while another program has it open |

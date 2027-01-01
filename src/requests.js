@@ -2,6 +2,7 @@
 
 const fs = require('node:fs/promises');
 const { AppError } = require('./errors');
+const { holidayById } = require('./holidays');
 const { readPatiently, saveFile } = require('./replaceFile');
 
 const FILE_VERSION = 1;
@@ -13,6 +14,7 @@ const IMAGE_PATH = /^\/[A-Za-z0-9]{8,64}\.(?:jpg|png)$/;
  * @property {string} id the person's access id
  * @property {string} name
  * @property {number} at epoch ms
+ * @property {string} [holiday] asked for this holiday's episodes
  *
  * @typedef {object} TitleRequest
  * @property {number} id TMDB id
@@ -99,17 +101,21 @@ function createRequests({ file, now = Date.now, logger }) {
      * @param {import('./access').User} user
      * @param {'movie' | 'tv'} type
      * @param {number} id
-     * @param {any} body title, poster_path, year from the page
+     * @param {any} body title, poster_path, year and holiday from the page
      * @returns {Promise<{ request: TitleRequest, created: boolean, joined: boolean }>}
      */
     ask(user, type, id, body) {
       return serialise(async () => {
         const current = await load();
         const existing = current.find((r) => same(r, type, id));
-        if (existing?.askers.some((a) => a.id === user.id)) return { request: existing, created: false, joined: false };
-        const asker = { id: user.id, name: user.name, at: now() };
+        const holiday = holidayById(String(body?.holiday))?.id;
+        const mine = existing?.askers.find((a) => a.id === user.id);
+        // Holiday episodes are a new ask, even of a show already asked for or decided on.
+        if (existing && mine && (!holiday || mine.holiday === holiday)) return { request: existing, created: false, joined: false };
+        const asker = { id: user.id, name: user.name, at: now(), ...(holiday ? { holiday } : {}) };
         if (existing) {
-          const updated = { ...existing, askers: [...existing.askers, asker] };
+          /** @type {TitleRequest} */
+          const updated = { ...existing, askers: [...existing.askers.filter((a) => a !== mine), asker], ...(holiday ? { status: 'pending', decidedAt: null } : {}) };
           await save(current.map((r) => (r === existing ? updated : r)));
           return { request: updated, created: false, joined: true };
         }

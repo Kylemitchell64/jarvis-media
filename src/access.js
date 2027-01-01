@@ -128,6 +128,10 @@ const RULES = [
   { methods: ['PUT', 'DELETE'], path: /^\/ratings\/(movie|tv)\/\d+$/, roles: ['owner', 'member'] },
   { methods: ['GET'], path: /^\/notifications$/, roles: ['owner', 'member'] },
   { methods: ['POST'], path: /^\/notifications\/read$/, roles: ['owner', 'member'] },
+  // Holiday episodes: reading them, being asked once and each person's own setting. Corrections and adding are owner-only.
+  { methods: ['GET'], path: /^\/holidays(\/[a-z0-9]+\/episodes|\/shows\/\d+)?$/, roles: ['owner', 'member'] },
+  { methods: ['POST'], path: /^\/holidays\/asked$/, roles: ['owner', 'member'] },
+  { methods: ['PUT'], path: /^\/holidays\/settings$/, roles: ['owner', 'member'] },
   // Requests: anyone may ask for a title or take back their ask; only the owner decides.
   { methods: ['GET'], path: /^\/requests$/, roles: ['owner', 'member'] },
   { methods: ['PUT', 'DELETE'], path: /^\/requests\/(movie|tv)\/\d+$/, roles: ['owner', 'member'] },
