@@ -15,6 +15,7 @@ const titleOf = (v) => (typeof v === 'string' && v.trim() ? v.trim() : '');
 /** @type {Array<{ method: string, path: RegExp, text: (d: Record<string, unknown>) => string }>} */
 const SENTENCES = [
   { method: 'POST', path: /^\/api\/library\/add$/, text: (d) => `added ${titleOf(d.title) || 'a download'}` },
+  { method: 'DELETE', path: /^\/api\/library\/catchup\/\d+$/, text: () => 'cancelled adding a show' },
   { method: 'POST', path: /^\/api\/library\/catchup$/, text: (d) => `queued the missing episodes of ${titleOf(d.title) || 'a show'}` },
   { method: 'POST', path: /^\/api\/plex\/delete$/, text: (d) => `deleted ${titleOf(d.title) || 'a title'} from Plex` },
   { method: 'POST', path: /^\/api\/storage\/backup-drive$/, text: () => 'chose the backup drive' },

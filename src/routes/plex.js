@@ -69,8 +69,9 @@ const defaultFileExists = (file) => fsp.access(file).then(() => true, () => fals
  * @param {string} deps.plexBaseUrl
  * @param {() => void} [deps.onInvalidate] the library changed
  * @param {() => void} [deps.onListed] a new listing of the library was built
+ * @param {(tmdbId: number) => void} [deps.onShowDelete] a show, or part of one, is about to be deleted
  */
-function plexRoutes({ ratings, plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileExists = defaultFileExists, recycleBin, deviceFiles, isHidden, live = () => false, plexBaseUrl, onInvalidate, onListed }) {
+function plexRoutes({ ratings, plex, tmdb, pinGuard, logger, now = Date.now, sleep, fileExists = defaultFileExists, recycleBin, deviceFiles, isHidden, live = () => false, plexBaseUrl, onInvalidate, onListed, onShowDelete }) {
   const router = express.Router();
   const wait = sleep ?? ((/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const player = createPlexPlayer({ plex, baseUrl: plexBaseUrl, sleep: wait });
@@ -456,6 +457,10 @@ function plexRoutes({ ratings, plex, tmdb, pinGuard, logger, now = Date.now, sle
     if (openOn.length) {
       throw new AppError(409, `${item.title} is open in Plex on ${openOn.join(' and ')}. Stop it there (Back out of the player), then delete.`);
     }
+
+    // A show still being added would bring back what is deleted here.
+    const show = lib.shows.find((s) => s.key === key || s.seasons.some((season) => season.key === key || season.episodes.some((e) => e.key === key)));
+    if (show?.tmdbId) onShowDelete?.(Number(show.tmdbId));
 
     const startedAt = now();
     // Read again rather than taken from the library, which leaves out what is on a computer that is off.

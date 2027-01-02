@@ -22,9 +22,10 @@ function hashOf(body) {
  * @param {ReturnType<typeof import('../computers').createComputers>} deps.computers
  * @param {ReturnType<typeof import('../share').createShare>} deps.share
  * @param {import('../logger').Logger} [deps.logger]
+ * @param {(hash: string) => void} [deps.onStopped] a download there was paused, removed or deleted
  * @param {() => Promise<{ freeGB: string, totalGB: string, low: boolean, downloads?: boolean, extraGB?: string, extraTotalGB?: string }>} deps.diskUsage
  */
-function computerRoutes({ computers, share, diskUsage, logger }) {
+function computerRoutes({ computers, share, diskUsage, logger, onStopped }) {
   const router = express.Router();
 
   router.get('/computers', route(async (_req, res) => {
@@ -38,18 +39,27 @@ function computerRoutes({ computers, share, diskUsage, logger }) {
   }));
 
   router.post('/computers/:id/pause', route(async (req, res) => {
-    res.json(await computers.pause(req.params.id, { hash: hashOf(req.body), paused: req.body?.paused !== false }));
+    const hash = hashOf(req.body);
+    const paused = req.body?.paused !== false;
+    const answer = await computers.pause(req.params.id, { hash, paused });
+    if (paused) onStopped?.(hash);
+    res.json(answer);
   }));
 
   router.post('/computers/:id/remove', route(async (req, res) => {
-    res.json(await computers.remove(req.params.id, { hash: hashOf(req.body), confirmPartial: req.body?.confirmPartial === true }));
+    const hash = hashOf(req.body);
+    const answer = await computers.remove(req.params.id, { hash, confirmPartial: req.body?.confirmPartial === true });
+    onStopped?.(hash);
+    res.json(answer);
   }));
 
   router.post('/computers/:id/delete', route(async (req, res) => {
-    res.json(await computers.delete(req.params.id, { hash: hashOf(req.body), pin: String(req.body?.pin ?? '').slice(0, 100) }));
+    const hash = hashOf(req.body);
+    const answer = await computers.delete(req.params.id, { hash, pin: String(req.body?.pin ?? '').slice(0, 100) });
+    onStopped?.(hash);
+    res.json(answer);
   }));
 
-  // Adding and removing devices, from Settings (owner).
   router.get('/computers/found', route(async (_req, res) => {
     res.json(await computers.candidates());
   }));

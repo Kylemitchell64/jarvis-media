@@ -482,6 +482,11 @@
           :class="health.stopSeedingWhenDone ? 'btn-ghost' : 'btn-white'" :disabled="busy.has('seeding')" @click="setSeeding(false)">Share for {{ health.seedRemoveMinutes || 30 }} min</button>
         <span class="seed-choice-hint">{{ health.stopSeedingWhenDone ? 'Nothing is uploaded once a download is complete.' : 'Others can download from you until it leaves qBittorrent (the file stays).' }}</span>
       </div>
+      <div v-for="j in addingShows" :key="j.tmdbId" class="catchup-status adding-row" role="status" data-nav-row>
+        <span class="spinner-sm"></span>
+        <span class="adding-text"><strong>{{ j.title }}</strong> {{ j.message }}</span>
+        <button class="btn btn-ghost btn-sm catchup-cancel" @click="cancelAdding(j.tmdbId)" :disabled="busy.has('cancel-adding')" :aria-label="'Cancel adding ' + j.title">Cancel</button>
+      </div>
       <p class="dl-off" v-if="computersOff.length" role="status">Off, so downloads there are not listed: {{ computersOff.join(', ') }}.</p>
       <div v-if="torrentsState === 'loading' && !torrents.length"><span class="sk-sr" role="status">Loading downloads…</span><div class="dl-grid" aria-hidden="true"><div class="sk sk-dl" v-for="n in 3" :key="n"></div></div></div>
       <div v-else-if="torrentsState !== 'ok' && !torrents.length" class="empty state" role="status">
@@ -880,6 +885,7 @@
             <span v-if="catchUpState.active" class="spinner-sm"></span>
             <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>
             <span>{{ catchUpState.message }}</span>
+            <button v-if="catchUpState.active" class="btn btn-ghost btn-sm catchup-cancel" @click="cancelAdding(detail.id)" :disabled="busy.has('cancel-adding')">Cancel</button>
           </div>
           <div class="whole-show" v-else-if="detail.media_type === 'tv' && !detailOwned && !detailTorrents.length && airedSeasons.length">
             <button class="btn btn-white btn-sm" @click="catchUp({ all: true })" :disabled="!canAdd || busy.has('catchup')">

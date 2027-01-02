@@ -299,6 +299,9 @@ html:not(.tv) .row-lazy { content-visibility: auto; contain-intrinsic-size: auto
   border-radius: 14px; background: rgb(var(--fg-rgb) / 0.08); color: var(--text); font-size: 14px;
 }
 .catchup-status.done { color: var(--text-dim); }
+.catchup-cancel { margin-left: auto; flex: none; }
+.adding-row { margin: 0 0 12px; }
+.adding-text { min-width: 0; overflow-wrap: anywhere; }
 .whole-show { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
 .results-stack { display: flex; flex-direction: column; }
 .bundle-row { margin-bottom: 10px; border: 1px dashed var(--accent, #6366f1); }

@@ -389,7 +389,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     library: () => plexApi.getLibrary(),
     changed: () => plexApi.invalidate(),
   });
-  const plexApi = plexRoutes({ ratings: thumbs, plex, tmdb, pinGuard, logger, now, sleep, fileExists, recycleBin, deviceFiles, isHidden, live: plexEvents.connected, plexBaseUrl: config.plexBaseUrl, onInvalidate: () => backups.forgetListings(), onListed: () => { thumbs.flush(); } });
+  const plexApi = plexRoutes({ ratings: thumbs, plex, tmdb, pinGuard, logger, now, sleep, fileExists, recycleBin, deviceFiles, isHidden, live: plexEvents.connected, plexBaseUrl: config.plexBaseUrl, onInvalidate: () => backups.forgetListings(), onListed: () => { thumbs.flush(); }, onShowDelete: (tmdbId) => downloads.showDeleted(tmdbId) });
   const jellyfinApi = jellyfinRoutes({ jellyfin, isHidden, now });
   const system = systemRoutes({
     config, tmdb, tmdbBreaker, plex, qbt, jellyfin, notifier, watchlists, ratings: thumbs, pinGuard, now, statfs,
@@ -531,7 +531,7 @@ function createApp({ config, logger, fetchImpl, sleep, now, readPlexToken, fileE
     sections: async () => (config.mediaFolders.length ? config.mediaFolders : (await plex.json('/library/sections')).Directory || [])
       .map((/** @type {any} */ s) => ({ type: String(s.type), paths: s.paths || (s.Location || []).map((/** @type {any} */ l) => String(l.path)) })),
   });
-  api.use(computerRoutes({ computers, share, diskUsage: system.diskUsage, logger }));
+  api.use(computerRoutes({ computers, share, diskUsage: system.diskUsage, logger, onStopped: downloads.downloadStopped }));
   api.use(shareRoutes({ computers, share }));
   api.use(incoming.router);
   api.use(createRestart({ name: computers.name, idle: nothingPlaying, logger, ...restartOptions }).router);

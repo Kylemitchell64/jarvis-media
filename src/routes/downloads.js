@@ -569,6 +569,7 @@ function downloadRoutes({
     const torrent = Array.isArray(found) ? found.find((t) => t?.hash === hash) : undefined;
     if (!torrent) throw new AppError(404, 'That download is no longer in qBittorrent');
 
+    downloadStopped(hash);
     const paths = await ownPaths(torrent, () => qbt.call(`/api/v2/torrents/files?hash=${hash}`));
     const startedAt = now();
     const answer = await qbt.call('/api/v2/torrents/delete', {
@@ -609,6 +610,7 @@ function downloadRoutes({
     const hash = String(req.body?.hash ?? '').toLowerCase();
     if (!/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(hash)) throw new AppError(400, 'Missing download id');
     const pause = req.body?.paused !== false;
+    if (pause) downloadStopped(hash);
     await setPaused(hash, pause);
     torrents?.markStale(); // the next list shows the change
     res.json({ success: true, paused: pause });
@@ -639,6 +641,7 @@ function downloadRoutes({
         throw new AppError(409, `${done.length === 1 ? 'One video of it is' : `${done.length} videos of it are`} finished and would be deleted too. Pause it to keep them, or use Delete, which asks for the PIN.`);
       }
     }
+    downloadStopped(hash);
     const startedAt = now();
     assertAccepted(await qbt.call('/api/v2/torrents/delete', {
       method: 'POST',
@@ -1010,7 +1013,8 @@ function downloadRoutes({
    * on another one. The link is always checked and resolved here, where it was
    * found; the other computer gets the magnet link or the .torrent itself.
    * @param {any} input url, title, engine, tmdbId, mediaType, year, releaseName, season, wantEpisodes, computer
-   * @param {{ sizeBytes?: number }} [known] how much of it will be downloaded, when that is less than all
+   * @param {{ sizeBytes?: number, stop?: () => void }} [known] how much of it will be downloaded, when
+   *   that is less than all; `stop` throws when the add is no longer wanted
    * @returns {Promise<{ success: true, hash?: string, duplicate?: boolean }>}
    */
   async function addTorrent(input, known = {}) {
@@ -1020,7 +1024,8 @@ function downloadRoutes({
     if (elsewhere) await elsewhere.assertOnline(input.computer);
     const { target, torrentFile } = await resolveLink(url, title, input?.engine);
     const sizeBytes = known.sizeBytes ?? (sizes.get(url) || 0);
-    if (!elsewhere) return addResolved(input, { title, target, torrentFile, sizeBytes });
+    if (!elsewhere) return addResolved(input, { title, target, torrentFile, sizeBytes, stop: known.stop });
+    known.stop?.();
     const answer = await elsewhere.send(input.computer, {
       title, sizeBytes,
       ...(torrentFile ? { torrent: Buffer.from(torrentFile).toString('base64') } : { magnet: target }),
@@ -1059,7 +1064,7 @@ function downloadRoutes({
   /**
    * Give qBittorrent a checked link or .torrent.
    * @param {any} input
-   * @param {{ title: string, target: string, torrentFile: ArrayBuffer | null, sizeBytes: number }} resolved
+   * @param {{ title: string, target: string, torrentFile: ArrayBuffer | null, sizeBytes: number, stop?: () => void }} resolved
    * @returns {Promise<{ success: true, hash?: string, duplicate?: boolean }>}
    */
   function addResolved(input, resolved) {
@@ -1073,7 +1078,7 @@ function downloadRoutes({
   }
 
   /** @type {typeof addResolved} */
-  async function addNow(input, { title, target, torrentFile, sizeBytes }) {
+  async function addNow(input, { title, target, torrentFile, sizeBytes, stop }) {
     // Which title this is for, so Plex can be matched to it once it's in.
     const tmdbId = Number(input?.tmdbId);
     const year = Number(input?.year);
@@ -1113,6 +1118,7 @@ function downloadRoutes({
       torrents?.markStale();
     };
     const list = await listTorrents();
+    stop?.(); // the wait for its turn may have been long
     const known = listedHash({ target, torrentFile });
     const before = new Set(list.map((t) => t?.hash).filter(Boolean));
     if (known && before.has(known)) {
@@ -1189,6 +1195,7 @@ function downloadRoutes({
     } else {
       body = new URLSearchParams({ urls: target, ...fields }).toString();
     }
+    stop?.(); // last look: after this it is in qBittorrent
     const answer = await qbt.call('/api/v2/torrents/add', { method: 'POST', headers: torrentFile ? {} : FORM, body });
     let duplicate = false;
     // qBittorrent 5.1+ answers with JSON counts; older versions with "Ok." / "Fails.".
@@ -1295,9 +1302,11 @@ function downloadRoutes({
    * its results for this title, ranked best first, each with its episodes
    * and the part of the show it holds.
    * @param {string} pattern @param {string} title @param {{ year?: number, country?: string }} show @param {number} [seasonCount]
+   * @param {() => void} [stop] throws when the results are no longer wanted
    * @returns {Promise<any[]>}
    */
-  async function searchRanked(pattern, title, show, seasonCount = 0) {
+  async function searchRanked(pattern, title, show, seasonCount = 0, stop = undefined) {
+    stop?.();
     const started = await qbt.call('/api/v2/search/start', {
       method: 'POST', headers: FORM, body: `pattern=${encodeURIComponent(pattern)}&plugins=enabled&category=all`,
     });
@@ -1307,6 +1316,7 @@ function downloadRoutes({
     try {
       for (let i = 0; i < CATCHUP_SEARCH_CHECKS; i++) {
         await sleep(CATCHUP_SEARCH_CHECK_MS);
+        stop?.();
         const status = await qbt.call(`/api/v2/search/status?id=${id}`).catch(() => null);
         const state = Array.isArray(status) ? status[0]?.status : status?.status;
         if (/stopped/i.test(String(state || ''))) break;
@@ -1330,10 +1340,10 @@ function downloadRoutes({
 
   /**
    * The best single download that holds every season of a show, if any.
-   * @param {string} title @param {{ year?: number, country?: string }} show @param {number} seasonCount
+   * @param {string} title @param {{ year?: number, country?: string }} show @param {number} seasonCount @param {() => void} [stop]
    */
-  async function bestComplete(title, show, seasonCount) {
-    const ranked = await searchRanked(title, title, show, seasonCount);
+  async function bestComplete(title, show, seasonCount, stop) {
+    const ranked = await searchRanked(title, title, show, seasonCount, stop);
     const best = ranked.find((/** @type {any} */ r) => r.scope.kind === 'complete');
     if (best) remember([best]);
     return best || null;
@@ -1344,10 +1354,11 @@ function downloadRoutes({
    * or (when there's no pack, or only an episode or two is missing) the best
    * release of each missing episode.
    * @param {string} title @param {{ year?: number, country?: string }} show @param {number} season @param {number[]} missing
+   * @param {() => void} [stop]
    */
-  async function bestForSeason(title, show, season, missing) {
+  async function bestForSeason(title, show, season, missing, stop) {
     const missingSet = new Set(missing);
-    const candidates = (await searchRanked(`${title} S${String(season).padStart(2, '0')}`, title, show))
+    const candidates = (await searchRanked(`${title} S${String(season).padStart(2, '0')}`, title, show, 0, stop))
       .filter((/** @type {any} */ r) => r.eps && r.eps.season === season && seasonOf(r.fileName) === season);
     const packs = candidates.filter((/** @type {any} */ r) => !r.eps.episodes.length);
     /** @type {any[]} */
@@ -1366,22 +1377,112 @@ function downloadRoutes({
     return picks;
   }
 
-  /** One catch-up per show at a time. @type {Set<number>} */
-  const catchingUp = new Set();
   /**
-   * What each show's catch-up is doing, for the page to show: kept a few
-   * minutes after it ends so the result can be read.
-   * @type {Map<number, { active: boolean, message: string, at: number }>}
+   * A show being added season by season, by Catch up or Add whole show. One
+   * per show, kept a few minutes after it ends so the result can be read.
+   * @typedef {object} ShowJob
+   * @property {number} tmdbId
+   * @property {string} title
+   * @property {boolean} active
+   * @property {string} message
+   * @property {number} at
+   * @property {number} season how far it is: the season it is on, counted from 1
+   * @property {number} seasons
+   * @property {string} cancelled why it is to add nothing more, or ''
+   * @property {Set<number>} added seasons it added something for
+   * @property {Set<string>} hashes the downloads it added
+   * @property {Set<string>} stoppedMeanwhile downloads stopped while an add was under way
+   * @property {Promise<unknown> | null} adding the add under way
    */
-  const catchUpStatus = new Map();
-  /** @param {number} tmdbId @param {boolean} active @param {string} message */
-  const setCatchUpStatus = (tmdbId, active, message) => catchUpStatus.set(tmdbId, { active, message, at: now() });
+  /** @type {Map<number, ShowJob>} */
+  const jobs = new Map();
+  /** @param {ShowJob} job @param {boolean} active @param {string} message */
+  const setJob = (job, active, message) => {
+    if (!job.cancelled) Object.assign(job, { active, message, at: now() });
+  };
+  /** @param {ShowJob} job */
+  const stopIfCancelled = (job) => () => {
+    if (job.cancelled) throw new AppError(409, job.cancelled);
+  };
+
+  /**
+   * Add nothing more for this job. Resolves once an add already under way is
+   * over, so the message counts it and nothing arrives afterwards.
+   * @param {ShowJob} job @param {string} why
+   */
+  async function cancelJob(job, why) {
+    if (!job.active) return;
+    if (!job.cancelled) {
+      job.cancelled = why;
+      Object.assign(job, { message: 'Cancelling…', at: now() });
+    }
+    await job.adding?.catch(() => undefined);
+    const count = job.added.size;
+    const result = count
+      ? `${count} of ${job.seasons} season${job.seasons === 1 ? '' : 's'} had been added; downloads already started stay.`
+      : 'Nothing had been added.';
+    Object.assign(job, { active: false, message: `${job.cancelled} ${result}`, at: now() });
+  }
+
+  /** A download was stopped or deleted: the job that added it adds no more. @param {string} hash */
+  function downloadStopped(hash) {
+    for (const job of jobs.values()) {
+      if (job.hashes.has(hash)) cancelJob(job, 'Cancelled because one of its downloads was stopped or deleted.').catch(() => undefined);
+      else if (job.adding) job.stoppedMeanwhile.add(hash);
+    }
+  }
+
+  /** The show, or part of it, was deleted from the library. @param {number} tmdbId */
+  function showDeleted(tmdbId) {
+    const job = jobs.get(tmdbId);
+    if (job) cancelJob(job, 'Cancelled because the show was deleted.').catch(() => undefined);
+  }
+
+  /**
+   * One add of a job, noting what it added.
+   * @param {ShowJob} job @param {number[]} seasons @param {any} input
+   */
+  async function addForJob(job, seasons, input) {
+    stopIfCancelled(job)();
+    job.stoppedMeanwhile.clear();
+    job.adding = addTorrent(input, { stop: stopIfCancelled(job) }).then((result) => {
+      for (const s of seasons) job.added.add(s);
+      // One that was there already is not this job's download.
+      if (result.hash && !result.duplicate) {
+        job.hashes.add(result.hash);
+        if (job.stoppedMeanwhile.has(result.hash)) job.cancelled ||= 'Cancelled because one of its downloads was stopped or deleted.';
+      }
+    });
+    try {
+      await job.adding;
+    } finally {
+      job.adding = null;
+    }
+    if (job.cancelled) {
+      await cancelJob(job, job.cancelled);
+      stopIfCancelled(job)();
+    }
+  }
+
+  // The shows being added right now.
+  router.get('/library/catchup', route(async (_req, res) => {
+    res.json([...jobs.values()].filter((j) => j.active)
+      .map(({ tmdbId, title, message, season, seasons }) => ({ tmdbId, title, message, season, seasons })));
+  }));
 
   router.get('/library/catchup/:tmdbId', route(async (req, res) => {
     const tmdbId = intParam(req.params.tmdbId, 'show id');
-    const status = catchUpStatus.get(tmdbId);
-    if (!status || (!status.active && now() - status.at > CATCHUP_STATUS_MS)) return res.json({ active: false, message: '' });
-    res.json({ active: status.active, message: status.message });
+    const job = jobs.get(tmdbId);
+    if (!job || (!job.active && now() - job.at > CATCHUP_STATUS_MS)) return res.json({ active: false, message: '' });
+    res.json({ active: job.active, message: job.message });
+  }));
+
+  // Cancel a show's job. Harmless when it has ended.
+  router.delete('/library/catchup/:tmdbId', route(async (req, res) => {
+    const job = jobs.get(intParam(req.params.tmdbId, 'show id'));
+    if (!job?.active) return res.json({ success: true, cancelled: false, message: 'Nothing was being added for this show.' });
+    await cancelJob(job, 'Cancelled.');
+    res.json({ success: true, cancelled: true, message: job.message });
   }));
 
   /**
@@ -1404,8 +1505,14 @@ function downloadRoutes({
     if (!seasons.length) throw new AppError(400, 'Nothing is missing');
     const computer = req.body?.computer;
     await otherComputer(req.body)?.assertOnline(computer);
-    if (catchingUp.has(tmdbId)) throw new AppError(409, `Already catching up ${title}.`);
-    catchingUp.add(tmdbId);
+    if (jobs.get(tmdbId)?.active) throw new AppError(409, `Already catching up ${title}.`);
+    /** @type {ShowJob} */
+    const job = {
+      tmdbId, title: String(title), active: true, message: 'Starting…', at: now(), season: 0, seasons: seasons.length,
+      cancelled: '', added: new Set(), hashes: new Set(), stoppedMeanwhile: new Set(), adding: null,
+    };
+    jobs.set(tmdbId, job);
+    const stop = stopIfCancelled(job);
     res.status(202).json({ success: true, seasons: seasons.length });
 
     // Add whole show: every season wanted in full. One complete package beats a download per season.
@@ -1417,35 +1524,41 @@ function downloadRoutes({
       /** Seasons where some of the picks could not be added. @type {number[]} */
       const incomplete = [];
       if (whole) {
-        setCatchUpStatus(tmdbId, true, 'Searching for a complete package…');
+        setJob(job, true, 'Searching for a complete package…');
         try {
-          const pack = await bestComplete(title, show, seasons.length);
+          const pack = await bestComplete(title, show, seasons.length, stop);
           if (pack) {
-            setCatchUpStatus(tmdbId, true, 'Found a complete package. Adding it…');
-            await addTorrent({ computer, url: pack.fileUrl, title, engine: pack.engineName, tmdbId, mediaType: 'tv', year, releaseName: pack.fileName });
+            setJob(job, true, 'Found a complete package. Adding it…');
+            await addForJob(job, seasons.map((/** @type {{ season: number }} */ s) => s.season),
+              { computer, url: pack.fileUrl, title, engine: pack.engineName, tmdbId, mediaType: 'tv', year, releaseName: pack.fileName });
             logger?.info('added a whole show as one complete package', { title, release: pack.fileName });
-            setCatchUpStatus(tmdbId, false, `Added a complete package of every season (${pack.quality?.label || 'best quality'}).`);
+            setJob(job, false, `Added a complete package of every season (${pack.quality?.label || 'best quality'}).`);
             notifier.send(`"${title}": the complete show has been added to downloads.`).catch(() => false);
             return;
           }
         } catch (/** @type {any} */ err) {
+          stop();
           logger?.warn('whole show: no complete package could be added, adding season by season', { title, error: String(err?.message || err) });
         }
       }
       for (const [n, s] of seasons.entries()) {
-        setCatchUpStatus(tmdbId, true, `${whole ? 'No complete package, so building one: finding' : 'Finding'} season ${s.season} (${n + 1} of ${seasons.length})…`);
+        stop();
+        job.season = n + 1;
+        setJob(job, true, `${whole ? 'No complete package, so building one: finding' : 'Finding'} season ${s.season} (${n + 1} of ${seasons.length})…`);
         try {
-          const picks = await bestForSeason(title, show, s.season, s.missing);
+          const picks = await bestForSeason(title, show, s.season, s.missing, stop);
           if (!picks.length) { notFound.push(s.season); continue; }
           let failed = 0;
           for (const pick of picks) {
             try {
-              await addTorrent({
+              await addForJob(job, [s.season], {
                 computer, url: pick.fileUrl, title, engine: pick.engineName, tmdbId, mediaType: 'tv', year,
                 releaseName: pick.fileName, season: s.season, wantEpisodes: s.missing,
               });
               added.push(pick.fileName);
-            } catch (/** @type {any} */ err) { // one site that does not answer must not cost the other episodes
+            } catch (/** @type {any} */ err) {
+              stop();
+              // One site that does not answer must not cost the other episodes
               failed += 1;
               logger?.warn('catch up: a download could not be added', { title, release: pick.fileName, error: String(err?.message || err) });
             }
@@ -1453,6 +1566,7 @@ function downloadRoutes({
           if (failed === picks.length) notFound.push(s.season);
           else if (failed) incomplete.push(s.season);
         } catch (/** @type {any} */ err) {
+          stop();
           logger?.warn('catch up: a season could not be added', { title, season: s.season, error: String(err?.message || err) });
           notFound.push(s.season);
         }
@@ -1460,17 +1574,21 @@ function downloadRoutes({
       logger?.info('caught up a show', { title, added: added.length, notFound, incomplete });
       const missingText = (notFound.length ? ` Nothing found for season ${notFound.join(', ')}.` : '')
         + (incomplete.length ? ` Some episodes of season ${incomplete.join(', ')} could not be added.` : '');
-      setCatchUpStatus(tmdbId, false, `Added ${added.length} download${added.length === 1 ? '' : 's'}.${missingText}`);
+      setJob(job, false, `Added ${added.length} download${added.length === 1 ? '' : 's'}.${missingText}`);
       notifier.send(`Catch up "${title}": ${added.length} download${added.length === 1 ? '' : 's'} added.${missingText}`).catch(() => false);
     })().catch((/** @type {any} */ err) => {
+      if (job.cancelled) {
+        logger?.info('stopped adding a show', { title, why: job.cancelled, seasonsAdded: job.added.size });
+        return cancelJob(job, job.cancelled);
+      }
       logger?.warn('catch up stopped', { title, error: String(err?.message || err) });
-      setCatchUpStatus(tmdbId, false, "Couldn't finish adding this show. Try again in a minute.");
-    }).finally(() => catchingUp.delete(tmdbId));
+      setJob(job, false, "Couldn't finish adding this show. Try again in a minute.");
+    });
   }));
 
   /** Write lazily saved state (the accepted links) before the server stops. */
   const flush = () => seenUrls.flush();
-  return Object.assign(router, { flush, bestForSeason, addTorrent });
+  return Object.assign(router, { flush, bestForSeason, addTorrent, downloadStopped, showDeleted });
 }
 
 module.exports = { ownPaths, lostItsFiles, downloadRoutes, isReleaseOf, JARVIS_TAG };

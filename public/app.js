@@ -2123,6 +2123,36 @@ createApp({
       }
     }
 
+    // The shows being added right now, listed on the Downloads page.
+    const addingShows = ref([]);
+    let addingInFlight = false;
+    async function loadAdding() {
+      if (addingInFlight || !can.value.download) return;
+      addingInFlight = true;
+      try {
+        const list = await getJson('/api/library/catchup');
+        if (Array.isArray(list)) addingShows.value = list;
+      } catch {
+        // Kept as it was; the next poll asks again.
+      } finally {
+        addingInFlight = false;
+      }
+    }
+
+    const cancelAdding = (tmdbId) => once('cancel-adding', async () => {
+      try {
+        const res = await fetch(`/api/library/catchup/${tmdbId}`, { method: 'DELETE' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Couldn't cancel (${res.status})`);
+        addingShows.value = addingShows.value.filter(j => j.tmdbId !== tmdbId);
+        showToast(data.message);
+        pollCatchUp(tmdbId);
+        loadTorrents();
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
     const catchUp = (opts) => once('catchup', async () => {
       const d = detail.value;
       const seasons = opts?.all ? allSeasonsWanted.value : detailMissing.value.map(s => ({ season: s.number, missing: s.missingList }));
@@ -2841,6 +2871,7 @@ createApp({
       if (torrentsInFlight) return;
       torrentsInFlight = true;
       loadOtherTorrents();
+      if (tab.value === 'downloads') loadAdding();
       try {
         const res = await fetch('/api/qbt/torrents');
         const list = await res.json();
@@ -3060,7 +3091,7 @@ createApp({
       loadTorrents, refreshHotPicks, openBrowse, loadMoreBrowse,
       owned, library, disk, space, libItem, openSeasons, del, pinInput,
       plexThumb, hideOwned, ownedLabel, posterLabel, notOut, releaseText, detailNotice, mostSeeds, topScore, detailOwned, airedSeasons, detailSeasons, detailMissing, getMissing, findSeason, catchUp,
-      visibleSources, bestSource, hiddenSources, hiddenSingles, seasonResults, episodeChosen, toggleEpisode, partialPack, audioUnstated, checkAudio, shownSizeGB, showBundle, hasComplete, allSeasonsWanted, catchUpState, qualityNotice, setSeeding,
+      visibleSources, bestSource, hiddenSources, hiddenSingles, seasonResults, episodeChosen, toggleEpisode, partialPack, audioUnstated, checkAudio, shownSizeGB, showBundle, hasComplete, allSeasonsWanted, catchUpState, addingShows, cancelAdding, qualityNotice, setSeeding,
       sortedLibrary, libraryTotals, canFree, showCanFree, STALE_DAYS, formatRes, formatDate,
       setTab, loadLibrary, openLibItem, copy, plexKey, fromJellyfin,
       confirmDelete,
