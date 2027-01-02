@@ -32,6 +32,25 @@ test('releaseScope: labels a release by the part of the show it holds', () => {
   assert.equal(releaseScope('Smiling Friends S01-S02', 3).kind, 'seasons');
 });
 
+test('releaseScope: one season named in words is not the whole show', () => {
+  for (const [name, season] of /** @type {[string, number][]} */ ([
+    ['Show - The Complete 1st Season - GRP', 1], ['Show First Season', 1], ['Show.2nd.Season.1080p', 2],
+    ['Show Season One', 1], ['Show Complete Second Season', 2], ['Show Season 1 Complete', 1], ['Show_Twentieth_Season', 20],
+  ])) {
+    assert.deepEqual(parseEpisodes(name), { season, episodes: [] }, name);
+    assert.equal(releaseScope(name, 30).kind, 'season', name);
+  }
+  assert.equal(releaseScope('Show The Complete First Season', 1).kind, 'complete', 'a one-season show');
+  for (const name of ['Show Complete Seasons One to Five', 'Show 1st to 5th Season Complete', 'Show First and Second Season']) {
+    assert.equal(parseEpisodes(name), null, name);
+    assert.equal(releaseScope(name, 8).kind, 'unknown', name);
+  }
+  for (const name of ['Show Complete Series', 'Show All Seasons', 'Show INTEGRALE']) {
+    assert.equal(releaseScope(name, 8).kind, 'complete', name);
+  }
+  assert.equal(parseEpisodes('[Group] Show 2nd Season - 05 (1080p)'), null, 'one episode, not a pack');
+});
+
 test('parseEpisodes: episodes, multi-episode files and season packs', () => {
   assert.deepEqual(parseEpisodes('Its.Always.Sunny.in.Philadelphia.S18E03.1080p.WEB.h264'), { season: 18, episodes: [3] });
   assert.deepEqual(parseEpisodes('Show S01E01-E03 1080p'), { season: 1, episodes: [1, 2, 3] });

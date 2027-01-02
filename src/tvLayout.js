@@ -17,7 +17,7 @@
 const fs = require('node:fs/promises');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
-const { manySeasons } = require('./episodes');
+const { manySeasons, wordSeason } = require('./episodes');
 const { replaceFile } = require('./replaceFile');
 
 /** @param {string} s */
@@ -41,7 +41,7 @@ function seasonOf(releaseName) {
   const name = String(releaseName || '').replace(/_/g, ' '); // "_" is a letter to \b
   if (manySeasons(name)) return null;
   const m = /\bS(\d{1,2})(?:E\d{1,3}|\b|[^a-z0-9])/i.exec(name) || /\bSeason[ ._-]?(\d{1,2})\b/i.exec(name);
-  return m ? Number(m[1]) : null;
+  return m ? Number(m[1]) : wordSeason(name);
 }
 
 /** @typedef {{ tmdbId: number | null, files: string[] }} ShowFiles */

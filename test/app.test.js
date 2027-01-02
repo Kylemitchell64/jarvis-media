@@ -657,6 +657,41 @@ test('catch up, whole show: one complete package is added instead of a download 
   assert.deepEqual(added, ['magnet:?xt=urn:btih:all']);
 });
 
+test('catch up, whole show: a complete 1st season is not a complete package, so every season is added', async (t) => {
+  /** @type {string[]} */
+  const added = [];
+  let pattern = '';
+  const r = (/** @type {string} */ fileName, /** @type {string} */ id) => ({ fileName, fileSize: 3e9, nbSeeders: 90, fileUrl: `magnet:?xt=urn:btih:${id}` });
+  const app = await startApp({
+    sleep: async () => undefined,
+    upstream: (call) => {
+      if (!isQbt(call)) return undefined;
+      if (call.url.pathname === '/api/v2/auth/login') return text('Ok.', 200, { 'set-cookie': 'SID=abc; HttpOnly' });
+      if (call.url.pathname === '/api/v2/search/start') { pattern = new URLSearchParams(call.body).get('pattern') || ''; return json({ id: 5 }); }
+      if (call.url.pathname === '/api/v2/search/status') return json([{ status: 'Stopped' }]);
+      if (call.url.pathname === '/api/v2/search/results') {
+        const first = r('Show - The Complete 1st Season - GRP', 's1');
+        if (pattern === 'Show S02') return json({ results: [r('Show S02 1080p WEB-DL', 's2')] });
+        if (pattern === 'Show S03') return json({ results: [r('Show S03 1080p WEB-DL', 's3')] });
+        return json({ results: [first] });
+      }
+      if (call.url.pathname === '/api/v2/torrents/add') { added.push(new URLSearchParams(call.body).get('urls') || ''); return text('Ok.'); }
+      if (call.url.pathname === '/api/v2/torrents/info') return json(added.map((_u, i) => ({ hash: `h${i + 1}` })));
+      return undefined;
+    },
+  });
+  t.after(app.close);
+  const seasons = [1, 2, 3].map((season) => ({ season, missing: [1, 2, 3, 4] }));
+  await app.api('/api/library/catchup', { method: 'POST', body: { tmdbId: 9, title: 'Show', seasons, whole: true } });
+  let status;
+  for (let i = 0; i < 100; i++) {
+    status = (await app.api('/api/library/catchup/9')).data;
+    if (!status.active) break;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.deepEqual(added, ['s1', 's2', 's3'].map((id) => `magnet:?xt=urn:btih:${id}`), status.message);
+});
+
 test('catch up: a site that does not answer costs one episode, not the rest of the season', async (t) => {
   /** @type {string[]} */
   const added = [];

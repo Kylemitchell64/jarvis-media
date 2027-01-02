@@ -20,6 +20,31 @@ const DASHED_EPISODE = /\bS(\d{1,2})\s+-\s+(\d{2,3})(?![0-9a-z])/i;
 /** What a package says behind its numbers: "S01 - 09 Complete" is nine seasons. */
 const PACKAGE = /\b(?:complete|seasons|pack|integrale)\b/i;
 
+const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth',
+  'eleventh', 'twelfth', 'thirteenth', 'fourteenth', 'fifteenth', 'sixteenth', 'seventeenth', 'eighteenth', 'nineteenth', 'twentieth'];
+const CARDINALS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
+  'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+const ORDINAL = `(?:\\d{1,2}(?:st|nd|rd|th)|${ORDINALS.join('|')})`;
+const CARDINAL = `(?:\\d{1,2}|${CARDINALS.join('|')})`;
+const JOIN = '[ ._]*(?:[-–&+,]|to|through|and)[ ._]*';
+/** "1st to 5th Season", "Seasons One to Five". */
+const WORD_RANGE = new RegExp(`\\b${ORDINAL}(?:[ ._]+season)?${JOIN}${ORDINAL}[ ._]+seasons?\\b|\\bseasons?[ ._]+${CARDINAL}${JOIN}${CARDINAL}\\b`, 'i');
+/** "1st Season" or "Season One". Not "2nd Season - 05", which is one episode. */
+const WORD_SEASON = new RegExp(`\\b(?:(${ORDINAL})[ ._]+season|season[ ._]+(${CARDINALS.join('|')}))\\b(?!\\s+-\\s+\\d{1,3}(?![0-9a-z]))`, 'gi');
+
+/**
+ * The one season a name says in words, or null.
+ * @param {string} text
+ */
+function wordSeason(text) {
+  if (WORD_RANGE.test(text)) return null;
+  const named = new Set([...text.matchAll(WORD_SEASON)].map(([, ordinal, cardinal]) => {
+    if (cardinal) return CARDINALS.indexOf(cardinal.toLowerCase()) + 1;
+    return parseInt(ordinal, 10) || ORDINALS.indexOf(ordinal.toLowerCase()) + 1;
+  }));
+  return named.size === 1 ? [...named][0] : null;
+}
+
 /** @param {string} text */
 function dashedEpisode(text) {
   const m = DASHED_EPISODE.exec(text);
@@ -74,7 +99,8 @@ function parseEpisodes(name) {
   if (dashed) return { season: Number(dashed[1]), episodes: [Number(dashed[2])] };
   if (manySeasons(text)) return null; // not a pack of one
   const pack = /\bS(\d{1,2})(?![0-9])(?![ ._-]?E\d)/i.exec(text) || /\bSeason[ ._-]?(\d{1,2})\b/i.exec(text);
-  return pack ? { season: Number(pack[1]), episodes: [] } : null;
+  const season = pack ? Number(pack[1]) : wordSeason(text);
+  return season === null ? null : { season, episodes: [] };
 }
 
 /** @param {string} name The season or episode a name carries, as a comparable mark; '' for none. */
@@ -134,7 +160,8 @@ function releaseScope(name, seasonCount = 0) {
     const all = seasonCount === 1 && eps.season === 1;
     return { kind: all ? 'complete' : 'season', label: all ? 'All seasons' : `S${eps.season}`, from: eps.season, to: eps.season };
   }
-  if (/\bCOMPLETE\b|\bCOMPLETE[ ._-]?SERIES\b|\bALL[ ._-]?SEASONS\b|\bINTEGRALE\b/i.test(text)) return { kind: 'complete', label: 'All seasons' };
+  const series = /\bCOMPLETE[ ._-]?SERIES\b|\bALL[ ._-]?SEASONS\b|\bINTEGRALE\b/i.test(text);
+  if (series || (/\bCOMPLETE\b/i.test(text) && !WORD_RANGE.test(text))) return { kind: 'complete', label: 'All seasons' };
   return { kind: 'unknown', label: '' };
 }
 
@@ -279,4 +306,4 @@ function createEpisodeSkips({ qbt, file, logger, now = Date.now }) {
   };
 }
 
-module.exports = { isSeriesRelease, manySeasons, parseEpisodes, releaseScope, createEpisodeSkips };
+module.exports = { isSeriesRelease, manySeasons, parseEpisodes, releaseScope, wordSeason, createEpisodeSkips };
